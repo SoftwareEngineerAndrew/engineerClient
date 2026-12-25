@@ -135,7 +135,10 @@ object SkullCache {
         }
     }
 
-    // True when a custom-textured skull has a valid texture URL hash and is still loading.
+    /**
+     * True when a custom-textured skull has a valid texture URL hash and is still asynchronously loading.
+     * Kicks off the lookup if not already started so it resolves as fast as possible.
+     */
     @JvmStatic
     fun isPendingCustom(cache: PlayerSkinRenderCache, profile: ResolvableProfile?): Boolean {
         val hash = profileTextureHash(profile) ?: return false

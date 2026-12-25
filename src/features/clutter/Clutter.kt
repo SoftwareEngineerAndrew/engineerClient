@@ -53,7 +53,7 @@ object Clutter : Feature("clutter") {
     @JvmStatic fun cleanScreenOn(): Boolean = enabled && cleanScreen
     @JvmStatic fun cleanupOn(): Boolean = enabled && cleanup
 
-    // Clean screen
+    // ---- Clean screen ----
 
     @JvmStatic fun drawsVignette(): Boolean = !cleanScreenOn()
     @JvmStatic fun drawsWaterOverlay(): Boolean = !cleanScreenOn()
@@ -180,7 +180,7 @@ object Clutter : Feature("clutter") {
         return byInfo.computeIfAbsent(info) { KeptAdvance(random, info) }
     }
 
-    // Cleanup
+    // ---- Cleanup ----
 
     @JvmStatic fun hidesEntityFire(): Boolean = cleanupOn()
     @JvmStatic fun hidesHurtFlash(): Boolean = cleanupOn()

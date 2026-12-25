@@ -3,14 +3,25 @@
   "id": "engineerclient",
   "version": "${version}",
   "name": "Engineer Client",
-  "description": "Hypixel SkyBlock dungeons mod.",
-  "authors": ["ascentSB"],
+  "description": "Clean-room Hypixel SkyBlock dungeons mod built on the Freshgineer architecture.",
+  "authors": ["engineerandrew", "undonecoffee"],
   "license": "All-Rights-Reserved",
   "environment": "client",
+  "accessWidener": "adm.accesswidener",
   "entrypoints": {
     "client": [{ "adapter": "kotlin", "value": "adm.Adm" }]
   },
-  "mixins": ["adm.mixins.json"],
+  "mixins": [
+    "adm.mixins.json",
+    "aeterna.mixins.json",
+    "engineerclient.sodium.mixins.json",
+    "engineerclient.mixins.json"
+  ],
+  "custom": {
+    "badoptimizations:cache_hooks": {
+      "lightmap": "com.engineerclient.render.FullbrightLightmapHook"
+    }
+  },
   "depends": {
     "fabricloader": ">=0.19.5",
     "fabric-api": "*",

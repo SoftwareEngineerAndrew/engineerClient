@@ -126,7 +126,7 @@ object TextLog {
         lastFadeOut = 0
     }
 
-    // Compact lossless Component codec
+    // ---- Compact lossless Component codec ----
 
     private fun namedColorIdx(c: TextColor): Int {
         for (i in NAMED_COLORS.indices) if (NAMED_COLORS[i] === c) return i
@@ -300,7 +300,7 @@ object TextLog {
         else -> error("unknown embedded component tag $tag")
     }
 
-    // 1. SystemChat
+    // ---- 1. SystemChat ----
 
     fun systemChat(p: ClientboundSystemChatPacket): Boolean {
         if (!Rooms.on) return false
@@ -343,7 +343,7 @@ object TextLog {
         return true
     }
 
-    // 2. SetPlayerTeam
+    // ---- 2. SetPlayerTeam ----
 
     private fun ensureTeam(name: String): Int {
         teamIds[name]?.let { return it }
@@ -499,7 +499,7 @@ object TextLog {
         return true
     }
 
-    // 3. SetObjective & SetDisplayObjective
+    // ---- 3. SetObjective & SetDisplayObjective ----
 
     private fun ensureObj(name: String): Int {
         objIds[name]?.let { return it }
@@ -564,7 +564,7 @@ object TextLog {
         return true
     }
 
-    // 4. SetScore & ResetScore
+    // ---- 4. SetScore & ResetScore ----
 
     private fun ensureOwner(name: String): Int {
         ownerIds[name]?.let { return it }
@@ -608,7 +608,7 @@ object TextLog {
         return true
     }
 
-    // 5. BossEvent
+    // ---- 5. BossEvent ----
 
     private fun ensureBoss(uuid: UUID): Int {
         bossIds[uuid]?.let { return it }
@@ -728,7 +728,7 @@ object TextLog {
         return true
     }
 
-    // 6. Titles
+    // ---- 6. Titles ----
 
     fun titleText(p: ClientboundSetTitleTextPacket): Boolean {
         if (!Rooms.on) return false

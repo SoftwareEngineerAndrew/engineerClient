@@ -128,13 +128,23 @@ object Adm : ClientModInitializer {
     private var open = false
     private var openHud = false
     private var rshiftDown = false
+    private val ecRenderBridge = object : Feature("ec_render_bridge", true) {}
 
     override fun onInitializeClient() {
         FastLaunch.markInit()
         Settings.load(features)
         ImportFeature.importIfFirstRun()
-        MenuHost.tabs = Layout.read(Adm::class.java.getResource("/features.txt")!!.readText(), features)
+        adm.ec.core.EngineerClientModules.registerAll()
+        MenuHost.tabs = Layout.read(Adm::class.java.getResource("/features.txt")!!.readText(), features) +
+            adm.ec.features.ModuleManager.buildTabs()
         MenuHost.init()
+        adm.ec.events.EventDispatcher.install()
+        adm.ec.features.ModuleManager.loadConfig()
+        adm.kit.WorldRender.register(ecRenderBridge) { ctx ->
+            if (adm.ec.events.core.EventBus.hasListeners(adm.ec.events.RenderExtractEvent::class.java)) {
+                adm.ec.events.EventDispatcher.dispatchRender(ctx)
+            }
+        }
         Hypixel.install()
         HypixelPack.init(FabricLoader.getInstance().gameDir)
         Log.dir = FabricLoader.getInstance().gameDir.resolve("adm/logs")
@@ -260,6 +270,7 @@ object Adm : ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register {
             Log.end()
             Log.awaitIdle(5_000L)
+            adm.ec.features.ModuleManager.saveConfig()
             Settings.flush()
         }
         HudElementRegistry.attachElementAfter(VanillaHudElements.PLAYER_LIST, Identifier.fromNamespaceAndPath("adm", "hud")) { g, _ ->

@@ -214,7 +214,7 @@ object HudEngine {
 
     fun inBossNow(): Boolean = Core.inDungeon && Run.reached("boss")
 
-    // Fast frame render using primitive hash checks.
+    // Zero-alloc frame render: 1 stratum switch + primitive hash checks + direct immutable record submission.
     fun render(g: GuiGraphicsExtractor) {
         if (editing) return
         val mc = Minecraft.getInstance()

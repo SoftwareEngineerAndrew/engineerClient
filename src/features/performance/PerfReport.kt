@@ -16,7 +16,10 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// Writes Markdown and JSON profiling reports to <gameDir>/adm/perf/.
+/**
+ * Exports comprehensive Markdown + JSON profiling reports to `<gameDir>/adm/perf/`
+ * focused on 0.1% low attribution, chunk-load spikes, packet cost, and GC pauses.
+ */
 object PerfReport {
     private val TS_FMT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
     private val GSON = GsonBuilder().setPrettyPrinting().create()
@@ -165,7 +168,7 @@ object PerfReport {
         }
         md.append("\n")
 
-        md.append("## Stage Breakdown (Sorted by @0.1% Impact)\n\n")
+        md.append("## Stage Breakdown (Mutually Exclusive, Sorted by @0.1% Impact)\n\n")
         md.append("| Stage | avg | p50 | p95 | p99 | **@0.1%** | max | % avg | % @0.1% |\n")
         md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
         for (r in stagesBy01) {

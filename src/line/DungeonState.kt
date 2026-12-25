@@ -2,7 +2,7 @@ package adm.line
 
 import kotlin.math.roundToInt
 
-// Shared dungeon state derived from log lines (chat, tab, boss bars, timeline).
+// Clean-room shared dungeon state derived purely from log lines (chat, tab, boss bars, timeline).
 object DungeonState {
     fun reset() {
         DungeonScore.reset()

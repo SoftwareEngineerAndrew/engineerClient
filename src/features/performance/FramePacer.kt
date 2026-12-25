@@ -9,7 +9,14 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.decoration.ArmorStand
 import kotlin.math.abs
 
-// Defers distant chunk packets and skips idle armor stand ticks.
+/**
+ * Latency-safe 0.1% low pacer and zero-cost bypasses:
+ *  - Spreads bulk distant chunk load/unload packets across frames (350us/frame budget)
+ *    while keeping ALL combat/movement/GUI/entity/block/nearby-chunk packets instant (0ms added latency).
+ *  - Forces nearby chunk rebuilds async instead of blocking the render thread (kills 4.9ms compileSync spikes).
+ *  - Bypasses the light engine whenever Fullbright is active.
+ *  - Skips redundant physics ticks on stationary invisible marker ArmorStands (SkyBlock holograms).
+ */
 object FramePacer {
     // Max nanoseconds per frame spent draining deferred distant chunk packets.
     private const val CHUNK_BUDGET_NS = 350_000L

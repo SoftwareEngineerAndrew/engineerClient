@@ -10,6 +10,7 @@ import adm.line.ChatPlain
 import adm.line.Core
 import adm.line.Encoder
 import adm.line.Login
+import adm.line.RoomPlaced
 import adm.line.Run
 import adm.line.TextPlain
 import adm.line.World
@@ -22,6 +23,15 @@ object Puzzles : Feature("puzzles") {
     val threeWeirdos by toggle("Three Weirdos", true)
     val ticTacToe by toggle("Tic Tac Toe", true)
     val puzzleHud by toggle("Puzzle HUD", true, moveable = true)
+    val creeperBeamsDing by toggle("Creeper Beams Ding", true)
+    val creeperHitSound by choice("Beams Hit Sound", CreeperBeams.SOUND_NAMES, "iron_xylophone")
+    val creeperLastSound by choice("Beams Last Sound", CreeperBeams.SOUND_NAMES, "level_up")
+    val creeperMuteHurt by toggle("Mute Creeper Hurt", false)
+    val creeperMuteExplosion by toggle("Mute Creeper Explosion", false)
+    val creeperHitPitch = numVal("creeperHitPitch", "Beams Hit Pitch", 1.0, 0.5, 2.0, 0.05)
+    val creeperHitVolume = numVal("creeperHitVolume", "Beams Hit Volume", 1.0, 0.1, 1.0, 0.05)
+    val creeperLastPitch = numVal("creeperLastPitch", "Beams Last Pitch", 1.0, 0.5, 2.0, 0.05)
+    val creeperLastVolume = numVal("creeperLastVolume", "Beams Last Volume", 1.0, 0.1, 1.0, 0.05)
 
     private val BLAZE_HP_RE = Regex("""Blaze\s+([\d,]+(?:\.\d+)?)([kKmM]?)\s*/""", RegexOption.IGNORE_CASE)
 
@@ -66,6 +76,7 @@ object Puzzles : Feature("puzzles") {
     fun reset() {
         statusText = ""
         version++
+        CreeperBeams.reset()
     }
 
     fun parseBlazeHp(raw: String): Long? {
@@ -151,6 +162,8 @@ object Puzzles : Feature("puzzles") {
         }
         on<ChatPlain> { e -> handleChat(e.text ?: "") }
         on<ChatMsg> { e -> if (e.overlay == 0) handleChat(TextPlain.blob(e.data)) }
+        on<RoomPlaced> { CreeperBeams.syncRoom() }
+        tick { CreeperBeams.onTick() }
 
         hudElement(
             id = "puzzles",

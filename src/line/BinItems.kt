@@ -18,7 +18,7 @@ import java.io.DataInputStream
 import java.util.zip.GZIPInputStream
 
 // Binary item template engine for lossless GUI & inventory logging.
-// Works alongside Items.kt (sharing Items.heads + Items.runHeads / head.def) while encoding
+// Works alongside Items.kt (sharing Items.heads + Items.runHeads / head.def seamlessly) while encoding
 // DataComponentPatch directly via MC's binary STREAM_CODEC with DYED_COLOR, PROFILE, and DAMAGE stripped.
 object BinItems {
     private class TplKey(val itemId: Int, val patch: ByteArray) {
@@ -237,8 +237,8 @@ object BinItems {
             encodeCache[pk] = tplIdx
         }
 
-        val headIdx = if (hasProf) ensureHeadJson(profJson, emit) else -1
-        return BinItem(tplIdx, stack.count, if (hasDye) dye.rgb else -1, headIdx, if (hasDmg) dmg else -1)
+        val headIdx = if (hasProf) ensureHeadJson(profJson!!, emit) else -1
+        return BinItem(tplIdx, stack.count, if (hasDye) dye!!.rgb else -1, headIdx, if (hasDmg) dmg!! else -1)
     }
 
     fun decode(b: BinItem): ItemStack {

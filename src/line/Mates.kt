@@ -226,8 +226,7 @@ object Mates {
         if (active.isEmpty()) return false
         val ids = p.entityIds()
         var allMates = ids.isNotEmpty()
-        val it = ids.intIterator()
-        while (it.hasNext()) if (!remove(it.nextInt())) allMates = false
+        for (id in ids) if (!remove(id)) allMates = false
         return allMates
     }
 

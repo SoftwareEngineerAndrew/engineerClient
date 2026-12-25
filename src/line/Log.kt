@@ -350,6 +350,18 @@ object Log {
         return rec.b.copyOf(rec.size)
     }
 
+    fun end(pack: Boolean) {
+        val prev = packAndCompress
+        packAndCompress = pack
+        try {
+            end()
+        } finally {
+            packAndCompress = prev
+        }
+    }
+
+    fun salvage(dir: Path, beforeMs: Long): List<Path> = emptyList()
+
     fun end() {
         Mobs.flush()
         Stands.flush()

@@ -1,0 +1,226 @@
+package adm.ec.features.dungeon
+
+import adm.ec.events.LevelEvent
+import adm.ec.events.MessageEvent
+import adm.ec.events.RenderExtractEvent
+import adm.ec.events.TickEvent
+import adm.ec.events.core.on
+import adm.ec.features.Category
+import adm.ec.features.Module
+import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.BooleanSetting
+import adm.ec.settings.impl.ColorSetting
+import adm.ec.skyblock.DoorType
+import adm.ec.skyblock.DungeonDoor
+import adm.ec.skyblock.DungeonScan
+import adm.ec.skyblock.DungeonUtils
+import adm.ec.utils.Color
+import adm.ec.utils.noControlCodes
+import adm.ec.utils.render.BoxStyle
+import adm.ec.utils.render.drawText
+import adm.ec.utils.render.renderBoundingBox
+import adm.ec.utils.sendCommand
+import adm.ec.utils.setTitle
+import adm.line.Catalogue
+import adm.line.Dungeon
+import adm.line.Run
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+
+object DoorHighlight : Module(
+    name = "Door Highlight",
+    category = Category.DUNGEON,
+    description = "Highlights wither, blood, and normal dungeon doors with tracers and key alerts.",
+) {
+    private val announceKeySpawn = +BooleanSetting("Announce Key Spawn", true, desc = "Announces in party chat when a Wither or Blood Key spawns.")
+    private val doorHighlightColor = +ColorSetting("Door Highlight Color", Color(255, 255, 255, 0.8f), allowAlpha = true, desc = "Fallback color for highlighted doors.")
+    private val openableDoorColor = +ColorSetting("Openable Door Color", Color(85, 255, 85, 0.85f), allowAlpha = true, desc = "Color for a Wither or Blood door when you hold its key.")
+    private val witherColor = +ColorSetting("Wither Color", Color(40, 40, 40, 0.85f), allowAlpha = true, desc = "Color for locked Wither doors.")
+    private val bloodColor = +ColorSetting("Blood Color", Color(255, 64, 64, 0.85f), allowAlpha = true, desc = "Color for locked Blood doors.")
+    private val predictedDoors = +BooleanSetting("Predicted Doors", true, desc = "Includes doors inferred from the dungeon room grid.")
+    private val highlightNormalDoors = +BooleanSetting("Highlight Normal Doors", false, desc = "Highlights normal doorways between rooms.")
+    private val hideDoneDoors = +BooleanSetting("Hide Done Doors", true, desc = "Hides doors that have already been opened.")
+    private val normalDoorColor = +ColorSetting("Normal Door Color", Color(170, 170, 170, 0.55f), allowAlpha = true, desc = "Color for normal doorways.").withDependency { highlightNormalDoors.value }
+    private val normalDoorLabels = +BooleanSetting("Normal Door Labels", false, desc = "Renders labels above normal doorways.").withDependency { highlightNormalDoors.value }
+    private val doorTracer = +BooleanSetting("Door Tracer", true, desc = "Draws a tracer line toward the nearest locked door when holding a key.")
+    private val alwaysShowTracer = +BooleanSetting("Always Show Tracer", false, desc = "Draws door tracers even when not holding a key.").withDependency { doorTracer.value }
+    private val keyTracer = +BooleanSetting("Key Tracer", true, desc = "Draws a tracer line to dropped Wither and Blood keys.")
+    private val keyPickupTitle = +BooleanSetting("Key Pickup Title", true, desc = "Shows a title when a Wither or Blood key is picked up.")
+
+    private data class TrackedDoor(
+        val x: Double,
+        val y: Double,
+        val z: Double,
+        val type: DoorType,
+        val opened: Boolean,
+        val predicted: Boolean,
+    )
+
+    private var trackedKeyEntity: Entity? = null
+    private var trackedKeyKind: String = ""
+    private var announcedKeyId: Int = -1
+    private var scanTick = 0
+
+    init {
+        on<LevelEvent.Load> {
+            trackedKeyEntity = null
+            trackedKeyKind = ""
+            announcedKeyId = -1
+        }
+
+        on<MessageEvent> {
+            if (!DungeonUtils.inDungeons) return@on
+            val clean = text.noControlCodes.trim()
+            if (keyPickupTitle.value) {
+                when {
+                    clean.contains("Wither Key!", ignoreCase = true) || clean.equals("A Wither Key was picked up!", ignoreCase = true) ->
+                        setTitle("§8Wither Key", "§7Picked up!", fadeIn = 2, stay = 25, fadeOut = 6)
+                    clean.contains("Blood Key!", ignoreCase = true) || clean.equals("A Blood Key was picked up!", ignoreCase = true) ->
+                        setTitle("§cBlood Key", "§7Picked up!", fadeIn = 2, stay = 25, fadeOut = 6)
+                }
+            }
+        }
+
+        on<TickEvent.End> {
+            if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) {
+                trackedKeyEntity = null
+                return@on
+            }
+            if (++scanTick < 4) return@on
+            scanTick = 0
+            scanForKeys()
+        }
+
+        on<RenderExtractEvent> {
+            if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@on
+            val player = mc.player ?: return@on
+            val eye = player.eyePosition
+            val look = player.lookAngle
+            val origin = eye.add(look.scale(1.2))
+
+            val doors = collectDoors()
+            val hasWitherKey = Run.witherKeys > 0
+            val hasBloodKey = Run.bloodKey
+
+            var tracerTarget: TrackedDoor? = null
+            var tracerDistSq = Double.MAX_VALUE
+
+            for (d in doors) {
+                if (hideDoneDoors.value && d.opened) continue
+                if (!predictedDoors.value && d.predicted) continue
+                if (d.type == DoorType.NORMAL && !highlightNormalDoors.value) continue
+                if (d.type == DoorType.ENTRANCE || d.type == DoorType.UNKNOWN) continue
+
+                val openable = (d.type == DoorType.WITHER && hasWitherKey) || (d.type == DoorType.BLOOD && hasBloodKey)
+                val color = when {
+                    openable -> openableDoorColor.value
+                    d.type == DoorType.WITHER -> witherColor.value
+                    d.type == DoorType.BLOOD -> bloodColor.value
+                    d.type == DoorType.NORMAL -> normalDoorColor.value
+                    else -> doorHighlightColor.value
+                }
+
+                val box = AABB(d.x - 1.5, d.y, d.z - 1.5, d.x + 1.5, d.y + 4.0, d.z + 1.5)
+                renderBoundingBox(box, color, BoxStyle.FILLED_OUTLINE, lineWidth = 2f, depth = false)
+
+                if (d.type == DoorType.NORMAL && normalDoorLabels.value) {
+                    drawText("§7Door", Vec3(d.x, d.y + 4.4, d.z), scale = 0.8f, depth = false)
+                }
+
+                if (doorTracer.value && (alwaysShowTracer.value || openable) && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD)) {
+                    val distSq = eye.distanceToSqr(d.x, d.y + 2.0, d.z)
+                    if (distSq < tracerDistSq) {
+                        tracerDistSq = distSq
+                        tracerTarget = d
+                    }
+                }
+            }
+
+            if (tracerTarget != null) {
+                val tc = if ((tracerTarget.type == DoorType.WITHER && hasWitherKey) || (tracerTarget.type == DoorType.BLOOD && hasBloodKey)) {
+                    openableDoorColor.value
+                } else if (tracerTarget.type == DoorType.BLOOD) bloodColor.value else witherColor.value
+                context.line(origin.x, origin.y, origin.z, tracerTarget.x, tracerTarget.y + 2.0, tracerTarget.z, tc.rgba, lineWidth = 2f, depth = false)
+            }
+
+            val keyEnt = trackedKeyEntity
+            if (keyTracer.value && keyEnt != null && keyEnt.isAlive) {
+                val kc = if (trackedKeyKind == "Blood") bloodColor.value else openableDoorColor.value
+                context.line(origin.x, origin.y, origin.z, keyEnt.x, keyEnt.y + 1.2, keyEnt.z, kc.rgba, lineWidth = 2.5f, depth = false)
+            }
+        }
+    }
+
+    private fun scanForKeys() {
+        val level = mc.level ?: return
+        var found: Entity? = null
+        var kind = ""
+        for (entity in level.entitiesForRendering()) {
+            if (entity !is ArmorStand || !entity.isAlive) continue
+            val name = entity.displayName?.string?.noControlCodes ?: continue
+            when {
+                name.contains("Wither Key", ignoreCase = true) -> {
+                    found = entity
+                    kind = "Wither"
+                    break
+                }
+                name.contains("Blood Key", ignoreCase = true) -> {
+                    found = entity
+                    kind = "Blood"
+                    break
+                }
+            }
+        }
+        trackedKeyEntity = found
+        trackedKeyKind = kind
+        if (found != null && found.id != announcedKeyId && announceKeySpawn.value) {
+            announcedKeyId = found.id
+            sendCommand("pc $kind Key Spawned!")
+        }
+    }
+
+    private fun collectDoors(): List<TrackedDoor> {
+        val out = ArrayList<TrackedDoor>()
+        val seen = HashSet<Long>()
+
+        // Source 1: Freshgineer live edge door table from adm.line.Dungeon
+        for (edge in Dungeon.doors.indices) {
+            val stamp = Dungeon.doors[edge]
+            if (stamp < 0) continue
+            val cellIdx = edge / 2
+            val isEast = (edge and 1) == 1
+            val i = cellIdx / 6
+            val j = cellIdx % 6
+            val x = DungeonScan.startX + i * DungeonScan.roomGap + (if (isEast) 16.0 else 0.0)
+            val z = DungeonScan.startY + j * DungeonScan.roomGap + (if (isEast) 0.0 else 16.0)
+            val kind = runCatching { Catalogue.door(stamp).lowercase() }.getOrDefault("")
+            val type = when {
+                kind.contains("blood") -> DoorType.BLOOD
+                kind.contains("wither") -> DoorType.WITHER
+                kind.contains("entrance") -> DoorType.ENTRANCE
+                else -> DoorType.NORMAL
+            }
+            val key = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
+            if (seen.add(key)) {
+                out.add(TrackedDoor(x, 69.0, z, type, opened = false, predicted = false))
+            }
+        }
+
+        // Source 2: DungeonScan doors list (predicted or scanned)
+        for (d: DungeonDoor in DungeonScan.doors) {
+            val key = (d.x.toLong() shl 32) xor (d.z.toLong() and 0xFFFFFFFFL)
+            if (seen.add(key)) {
+                out.add(TrackedDoor(d.x.toDouble(), 69.0, d.z.toDouble(), d.type, d.opened, predicted = true))
+            }
+        }
+        return out
+    }
+
+    override fun onDisable() {
+        trackedKeyEntity = null
+        trackedKeyKind = ""
+        announcedKeyId = -1
+    }
+}

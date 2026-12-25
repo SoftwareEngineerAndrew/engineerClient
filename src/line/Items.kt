@@ -3,7 +3,8 @@ package adm.line
 // An item as a template and two blanks: its dye and its head's profile (skin), the parts Hypixel animates. Two items
 // that differ only in those are the same item; the change between them is cosmetic.
 //
-// Common templates and profiles are stored in the catalogue (items.txt, heads.txt); others are written once per log.
+// Templates and profiles seen in at least two runs are in the catalogue (items.txt, heads.txt: mined by
+// run/run.sh --items and tools/items.mjs), so the log names them by number; any other is written out once a log.
 object Items {
     class Tpl(val key: String, val dye: Int, val profile: String?)
 

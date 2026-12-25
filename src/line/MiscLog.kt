@@ -406,7 +406,7 @@ object MiscLog {
             val dl = if (hasD) optDecor.get() else null
             val nonEmptyD = dl != null && dl.isNotEmpty()
             val flags = (if (hasD) 1 else 0) or (if (nonEmptyD) 2 else 0)
-            val decorBlob = if (nonEmptyD) encodeDecor(st, dl) else EMPTY_BYTES
+            val decorBlob = if (nonEmptyD) encodeDecor(st, dl!!) else EMPTY_BYTES
             val patchBlob = encodePatch(st.pixels, optPatch.get().mapColors())
             write(MapPx(id, flags, decorBlob, patchBlob))
             stats?.merge("misc: map.px", 1, Int::plus)

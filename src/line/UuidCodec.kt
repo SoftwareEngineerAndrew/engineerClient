@@ -111,7 +111,7 @@ object UuidCodec {
         val s0 = seeds[0]; val s1 = seeds[1]; val s2 = seeds[2]; val s3 = seeds[3]
 
         // Java's seedUniquifier starts at 8682522807148012L (divisible by 4) and multiplies by odd UNIQ,
-        // so U & 3 == 0 ALWAYS (cuts the search space by 4x)
+        // so U & 3 == 0 ALWAYS — cuts the search space by 4x!
         val lowSize = 1 shl (lowBits - 2)
         var cand = LongArray(lowSize) { it.toLong() shl 2 }
         var cnt = lowSize
@@ -255,7 +255,7 @@ object UuidCodec {
                 var bestT = 0L
                 var bestCost = Int.MAX_VALUE
 
-                // 1) Fast path: k == 0 (single candidate; never clobber with k > 0)
+                // 1) Fast path: k == 0 (single candidate — odds 2^-12 even up to 68s; NEVER clobber with k > 0!)
                 val t0 = (seed xor uBase) and MASK48
                 val dt0 = signExtend48(t0 - curT)
                 if (dt0 in -ANCHOR_DT_NEG until ANCHOR_DT_K0) {

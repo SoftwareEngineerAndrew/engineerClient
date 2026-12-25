@@ -1,0 +1,483 @@
+package adm.ec.features.map
+
+import adm.ec.events.LevelEvent
+import adm.ec.events.core.on
+import adm.ec.features.Category
+import adm.ec.features.Module
+import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.BooleanSetting
+import adm.ec.settings.impl.ColorSetting
+import adm.ec.settings.impl.DropdownSetting
+import adm.ec.settings.impl.NumberSetting
+import adm.ec.settings.impl.SelectorSetting
+import adm.ec.utils.Color
+import adm.ec.utils.Colors
+import adm.kit.BossPhase
+import adm.kit.Feature
+import adm.kit.HudElement
+import adm.kit.HudEngine
+import adm.kit.HudPhase
+import adm.kit.menu.Canvas
+import adm.line.Core
+import adm.line.Dungeon
+import adm.line.DungeonParty
+import adm.line.Pose
+import com.mojang.blaze3d.platform.NativeImage
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.PlayerFaceExtractor
+import net.minecraft.client.player.AbstractClientPlayer
+import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.resources.Identifier
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Clean-room Dungeon Map module (34 settings) backed directly by Freshgineer's
+ * `adm.line.Dungeon` and `adm.line.Pose`.
+ *
+ * The room/door grid is baked into a single DynamicTexture strictly when
+ * `Dungeon.changes`, palette colors, or prediction toggle change.
+ */
+object DungeonMap : Module(
+    name = "Dungeon Map",
+    category = Category.DUNGEON,
+    description = "Clean-room dungeon map backed by Freshgineer line state.",
+) {
+    // --- Top-level appearance (4) ---
+    val backgroundOutline = +ColorSetting("Background Outline", Color(0xFF1F1F24.toInt()), true, desc = "Outline border around the map frame.")
+    val backgroundColor = +ColorSetting("Background Color", Color(0xA0101014.toInt()), true, desc = "Map background fill color.")
+    val roomText = +SelectorSetting("Room Text", RoomTextOption.NAME, desc = "Text rendered over discovered rooms.")
+    val textScaling = +NumberSetting("Text Scaling", 0.65f, 0.3f..1.5f, 0.05f, desc = "Scale factor for room text labels.")
+
+    // --- Players group (1 + 9 = 10) ---
+    val playersGroup = +DropdownSetting("Players", false, desc = "Player head, pointer, and name settings.")
+    val playerNamesScaling = +NumberSetting("Player Names Scaling", 0.55f, 0.3f..1.5f, 0.05f, desc = "Scale of teammate name tags on the map.").withDependency { playersGroup.value }
+    val playerNameColor = +ColorSetting("Player Name Color", Colors.WHITE, true, desc = "Color used for teammate names on the map.").withDependency { playersGroup.value }
+    val ownPlayerHead = +BooleanSetting("Own Player Head", false, desc = "Render your own player head instead of only a pointer.").withDependency { playersGroup.value }
+    val playerHeadScale = +NumberSetting("Player Head Scale", 1.0f, 0.5f..2.0f, 0.05f, desc = "Scale factor for player head icons.").withDependency { playersGroup.value }
+    val playerClassColorSize = +NumberSetting("Player Class Color Size", 1.0f, 0.0f..3.0f, 0.25f, desc = "Border width around player icons tinted by dungeon class.").withDependency { playersGroup.value }
+    val playerPointerScale = +NumberSetting("Player Pointer Scale", 1.0f, 0.5f..2.5f, 0.05f, desc = "Scale factor for player directional pointers.").withDependency { playersGroup.value }
+    val pointerStyle = +SelectorSetting("Pointer Style", PointerStyle.ARROW, desc = "Shape of player directional pointers.").withDependency { playersGroup.value }
+    val pointerOutline = +ColorSetting("Pointer Outline", Color(0xFF000000.toInt()), true, desc = "Outline color drawn around player pointers.").withDependency { playersGroup.value }
+    val lcmPointerColor = +ColorSetting("LCM Pointer Color", Color(0xFF55FFFF.toInt()), true, desc = "Highlight pointer color for LCM players.").withDependency { playersGroup.value }
+
+    // --- Room Colors group (1 + 11 = 12) ---
+    val roomColorsGroup = +DropdownSetting("Room Colors", false, desc = "Colors for each dungeon room type.")
+    val normalRoomColor = +ColorSetting("Normal Room", Color(0xFF6B3A11.toInt()), true, desc = "Color for standard puzzle-free rooms.").withDependency { roomColorsGroup.value }
+    val puzzleRoomColor = +ColorSetting("Puzzle Room", Color(0xFF7B2EA6.toInt()), true, desc = "Color for puzzle rooms.").withDependency { roomColorsGroup.value }
+    val trapRoomColor = +ColorSetting("Trap Room", Color(0xFFD87F33.toInt()), true, desc = "Color for trap rooms.").withDependency { roomColorsGroup.value }
+    val bloodRoomColor = +ColorSetting("Blood Room", Color(0xFFFF2222.toInt()), true, desc = "Color for the Watcher (Blood) room.").withDependency { roomColorsGroup.value }
+    val entranceRoomColor = +ColorSetting("Entrance Room", Color(0xFF1D9E1D.toInt()), true, desc = "Color for the dungeon entrance room.").withDependency { roomColorsGroup.value }
+    val fairyRoomColor = +ColorSetting("Fairy Room", Color(0xFFF27FA5.toInt()), true, desc = "Color for the Fairy room.").withDependency { roomColorsGroup.value }
+    val championRoomColor = +ColorSetting("Champion Room", Color(0xFFE5C82E.toInt()), true, desc = "Color for Champion (Yellow) miniboss rooms.").withDependency { roomColorsGroup.value }
+    val rareRoomColor = +ColorSetting("Rare Room", Color(0xFF8C5320.toInt()), true, desc = "Color for rare dungeon rooms.").withDependency { roomColorsGroup.value }
+    val mimicRoomColor = +ColorSetting("Mimic Room", Color(0xFFAA1111.toInt()), true, desc = "Color for the room containing the Mimic.").withDependency { roomColorsGroup.value }
+    val pendingRoomColor = +ColorSetting("Pending Room", Color(0xFF3E3E48.toInt()), true, desc = "Color for predicted unexplored rooms.").withDependency { roomColorsGroup.value }
+    val unknownRoomColor = +ColorSetting("Unknown Room", Color(0xFF28282E.toInt()), true, desc = "Color for unknown/unclassified rooms.").withDependency { roomColorsGroup.value }
+
+    // --- Door Colors group (1 + 5 = 6) ---
+    val doorColorsGroup = +DropdownSetting("Door Colors", false, desc = "Colors for each dungeon door type.")
+    val normalDoorColor = +ColorSetting("Normal Door", Color(0xFF6B3A11.toInt()), true, desc = "Color for normal unlocked doors.").withDependency { doorColorsGroup.value }
+    val witherDoorColor = +ColorSetting("Wither Door", Color(0xFF0A0A0A.toInt()), true, desc = "Color for locked Wither doors.").withDependency { doorColorsGroup.value }
+    val bloodDoorColor = +ColorSetting("Blood Door", Color(0xFFFF2222.toInt()), true, desc = "Color for the Blood door.").withDependency { doorColorsGroup.value }
+    val fairyDoorColor = +ColorSetting("Fairy Door", Color(0xFFF27FA5.toInt()), true, desc = "Color for the Fairy door.").withDependency { doorColorsGroup.value }
+    val unknownDoorColor = +ColorSetting("Unknown Door", Color(0xFF44444E.toInt()), true, desc = "Color for unknown doors.").withDependency { doorColorsGroup.value }
+
+    // --- Extra toggles (2) ---
+    val disablePrediction = +BooleanSetting("Disable Prediction", false, desc = "Disable frontier prediction for adjacent unexplored rooms.")
+    val parseMapWebsocket = +BooleanSetting("Parse map websocket", false, desc = "Accept and parse optional map websocket sync packets.")
+
+    val doorGraph = DungeonDoorGraph()
+    val socketParser = MapSocketParser()
+
+    private val textureId: Identifier = Identifier.fromNamespaceAndPath("adm", "ec_dungeon_map")
+    private var backingImage: NativeImage? = null
+    private var backingTexture: DynamicTexture? = null
+    private var bakedChanges = -1
+    private var bakedPaletteHash = 0L
+    private var bakedPredictionOff = false
+    private val playerMarkers = ArrayList<MapPlayerMarker>(8)
+    private var mimicCell = -1
+    private var hudRegistered = false
+
+    private val hudFeature = object : Feature("ec_dungeon_map_hud", true) {}
+
+    init {
+        on<LevelEvent.Load> { reset() }
+        onToggle { on ->
+            if (!on) reset()
+            socketParser.enabled = on && parseMapWebsocket.value
+        }
+        registerHud()
+    }
+
+    fun registerHud() {
+        if (hudRegistered) return
+        hudRegistered = true
+        val kitHud = HudElement(
+            feature = hudFeature,
+            id = "ec_dungeon_map",
+            label = "EC Dungeon Map",
+            phase = HudPhase.CLEAR,
+            defaultX = 10,
+            defaultY = 10,
+            defaultScale = 1f,
+            bossPhase = BossPhase.ALL,
+            defaultSlot = null,
+            enabledWhen = { enabled && Core.inDungeon },
+            stateHash = {
+                if (!enabled || !Core.inDungeon || Dungeon.rooms.isEmpty()) 0L
+                else if (!Pose.known || !MapGeometry.isInsideGrid(Pose.x, Pose.z)) 0L
+                else HudEngine.mix(currentPalette().contentHash(), Dungeon.changes)
+            },
+            bake = { canvas, example ->
+                if (example) drawExample(canvas)
+                MapGeometry.MAP_SIZE to MapGeometry.MAP_SIZE
+            },
+            live = { g, kh -> drawLive(g, kh) },
+        )
+        runCatching { HudEngine.register(kitHud) }
+    }
+
+    fun reset() {
+        bakedChanges = -1
+        bakedPaletteHash = 0L
+        mimicCell = -1
+        playerMarkers.clear()
+        doorGraph.reset()
+        socketParser.reset()
+    }
+
+    fun setMimicRoomCell(cell: Int) {
+        if (cell in 0..35 && mimicCell != cell) {
+            mimicCell = cell
+            bakedChanges = -1
+        }
+    }
+
+    fun currentPalette(): MapPalette = MapPalette(
+        background = backgroundColor.value.withMinimumAlpha(),
+        backgroundOutline = backgroundOutline.value.withMinimumAlpha(),
+        roomNormal = normalRoomColor.value.withMinimumAlpha(),
+        roomPuzzle = puzzleRoomColor.value.withMinimumAlpha(),
+        roomTrap = trapRoomColor.value.withMinimumAlpha(),
+        roomBlood = bloodRoomColor.value.withMinimumAlpha(),
+        roomEntrance = entranceRoomColor.value.withMinimumAlpha(),
+        roomFairy = fairyRoomColor.value.withMinimumAlpha(),
+        roomChampion = championRoomColor.value.withMinimumAlpha(),
+        roomRare = rareRoomColor.value.withMinimumAlpha(),
+        roomMimic = mimicRoomColor.value.withMinimumAlpha(),
+        roomPending = pendingRoomColor.value.withMinimumAlpha(),
+        roomUnknown = unknownRoomColor.value.withMinimumAlpha(),
+        doorNormal = normalDoorColor.value.withMinimumAlpha(),
+        doorWither = witherDoorColor.value.withMinimumAlpha(),
+        doorBlood = bloodDoorColor.value.withMinimumAlpha(),
+        doorFairy = fairyDoorColor.value.withMinimumAlpha(),
+        doorUnknown = unknownDoorColor.value.withMinimumAlpha(),
+    )
+
+    fun handleWebsocketMessage(rawJson: String): Boolean {
+        socketParser.enabled = enabled && parseMapWebsocket.value
+        return socketParser.parseMessage(rawJson)
+    }
+
+    private fun drawLive(g: GuiGraphicsExtractor, hud: HudElement) {
+        if (!enabled || !Core.inDungeon || Dungeon.rooms.isEmpty()) return
+        if (!Pose.known || !MapGeometry.isInsideGrid(Pose.x, Pose.z)) return
+
+        socketParser.enabled = parseMapWebsocket.value
+        val palette = currentPalette()
+        val pHash = palette.contentHash()
+        val predOff = disablePrediction.value
+        if (bakedChanges != Dungeon.changes || bakedPaletteHash != pHash || bakedPredictionOff != predOff) {
+            bake(palette, predOff)
+            bakedPaletteHash = pHash
+            bakedPredictionOff = predOff
+            bakedChanges = Dungeon.changes
+            doorGraph.rebuildFromLine()
+        }
+
+        val size = MapGeometry.MAP_SIZE
+        g.pose().pushMatrix()
+        try {
+            g.pose().translate(hud.x.toFloat(), hud.y.toFloat())
+            g.pose().scale(hud.scale, hud.scale)
+            g.blit(RenderPipelines.GUI_TEXTURED, textureId, 0, 0, 0f, 0f, size, size, size, size)
+            drawRoomLabels(g)
+            collectPlayerMarkers()
+            drawPlayers(g)
+        } finally {
+            g.pose().popMatrix()
+        }
+    }
+
+    private fun drawExample(c: Canvas) {
+        val palette = currentPalette()
+        val size = MapGeometry.MAP_SIZE
+        c.fill(0, 0, size, size, palette.background)
+        c.border(0, 0, size, size, palette.backgroundOutline)
+
+        val occupied = HashMap<Int, MapRoomKind>()
+        for (room in SampleMapLayout.rooms) {
+            val col = palette.roomColor(room.kind)
+            for (cell in room.cells) {
+                occupied[cell] = room.kind
+                val x = MapGeometry.cellPixelOrigin(cell / 6)
+                val z = MapGeometry.cellPixelOrigin(cell % 6)
+                c.fill(x, z, x + MapGeometry.CELL_PX, z + MapGeometry.CELL_PX, col)
+            }
+            if (room.cells.size == 2) {
+                val a = room.cells[0]
+                val b = room.cells[1]
+                if (b - a == 6) {
+                    val x = MapGeometry.cellPixelOrigin(a / 6) + MapGeometry.CELL_PX
+                    val z = MapGeometry.cellPixelOrigin(a % 6)
+                    c.fill(x, z, x + MapGeometry.GAP_PX, z + MapGeometry.CELL_PX, col)
+                }
+            }
+        }
+        for (door in SampleMapLayout.doors) {
+            val col = palette.doorColor(door.kind)
+            val x = MapGeometry.cellPixelOrigin(door.cellI)
+            val z = MapGeometry.cellPixelOrigin(door.cellJ)
+            val off = (MapGeometry.CELL_PX - MapGeometry.DOOR_THICK_PX) / 2
+            if (door.isEast) {
+                c.fill(x + MapGeometry.CELL_PX, z + off, x + MapGeometry.CELL_PX + MapGeometry.GAP_PX, z + off + MapGeometry.DOOR_THICK_PX, col)
+            } else {
+                c.fill(x + off, z + MapGeometry.CELL_PX, x + off + MapGeometry.DOOR_THICK_PX, z + MapGeometry.CELL_PX + MapGeometry.GAP_PX, col)
+            }
+        }
+        val px = MapGeometry.cellPixelOrigin(2) + MapGeometry.CELL_PX / 2
+        val pz = MapGeometry.cellPixelOrigin(2) + MapGeometry.CELL_PX / 2
+        c.fill(px - 2, pz - 2, px + 2, pz + 2, 0xFFFFFFFF.toInt())
+    }
+
+    private fun bake(palette: MapPalette, predOff: Boolean) {
+        val size = MapGeometry.MAP_SIZE
+        val img = backingImage ?: NativeImage(size, size, true).also {
+            backingImage = it
+            backingTexture = DynamicTexture({ "adm ec dungeon map" }, it).also { tex ->
+                mc.textureManager.register(textureId, tex)
+            }
+        }
+
+        // Background + outline frame.
+        img.fillRect(0, 0, size, size, palette.background)
+        if ((palette.backgroundOutline ushr 24) != 0) {
+            img.fillRect(0, 0, size, 1, palette.backgroundOutline)
+            img.fillRect(0, size - 1, size, 1, palette.backgroundOutline)
+            img.fillRect(0, 0, 1, size, palette.backgroundOutline)
+            img.fillRect(size - 1, 0, 1, size, palette.backgroundOutline)
+        }
+
+        val cells = Dungeon.cells
+        if (!predOff) {
+            val pending = MapFrontierPredictor.predictedPendingCells(cells, Dungeon.doors)
+            for (n in pending) {
+                val x = MapGeometry.cellPixelOrigin(n / 6)
+                val z = MapGeometry.cellPixelOrigin(n % 6)
+                img.fillRect(x, z, MapGeometry.CELL_PX, MapGeometry.CELL_PX, palette.roomPending)
+            }
+        }
+
+        for (room in Dungeon.rooms) {
+            val baseKind = MapRoomKind.fromCatalogueType(room.kind.type)
+            val isMimic = mimicCell >= 0 && mimicCell in room.cells
+            val col = palette.roomColor(if (isMimic) MapRoomKind.MIMIC else baseKind)
+            for (n in room.cells) {
+                val i = n / 6
+                val j = n % 6
+                val x = MapGeometry.cellPixelOrigin(i)
+                val z = MapGeometry.cellPixelOrigin(j)
+                img.fillRect(x, z, MapGeometry.CELL_PX, MapGeometry.CELL_PX, col)
+                val east = i < 5 && cells[n + 6] === room
+                val south = j < 5 && cells[n + 1] === room
+                if (east) img.fillRect(x + MapGeometry.CELL_PX, z, MapGeometry.GAP_PX, MapGeometry.CELL_PX, col)
+                if (south) img.fillRect(x, z + MapGeometry.CELL_PX, MapGeometry.CELL_PX, MapGeometry.GAP_PX, col)
+                if (east && south && cells[n + 7] === room) {
+                    img.fillRect(x + MapGeometry.CELL_PX, z + MapGeometry.CELL_PX, MapGeometry.GAP_PX, MapGeometry.GAP_PX, col)
+                }
+            }
+        }
+
+        val off = (MapGeometry.CELL_PX - MapGeometry.DOOR_THICK_PX) / 2
+        for (edge in 0 until 72) {
+            val doorRaw = Dungeon.door(edge) ?: continue
+            val col = palette.doorColor(MapDoorKind.fromCatalogueDoor(doorRaw))
+            val n = edge / 2
+            val x = MapGeometry.cellPixelOrigin(n / 6)
+            val z = MapGeometry.cellPixelOrigin(n % 6)
+            if ((edge and 1) == 0) {
+                img.fillRect(x + off, z + MapGeometry.CELL_PX, MapGeometry.DOOR_THICK_PX, MapGeometry.GAP_PX, col)
+            } else {
+                img.fillRect(x + MapGeometry.CELL_PX, z + off, MapGeometry.GAP_PX, MapGeometry.DOOR_THICK_PX, col)
+            }
+        }
+
+        backingTexture?.upload()
+    }
+
+    private fun drawRoomLabels(g: GuiGraphicsExtractor) {
+        val option = roomText.value
+        if (option == RoomTextOption.NONE) return
+        val font = mc.font
+        val scale = textScaling.value.coerceIn(0.25f, 2f)
+
+        for (room in Dungeon.rooms) {
+            val label = SampleMapLayout.formatRoomLabel(option, room.kind.name, room.kind.secrets.coerceAtLeast(0)) ?: continue
+            var sx = 0f
+            var sz = 0f
+            for (n in room.cells) {
+                sx += MapGeometry.cellPixelOrigin(n / 6) + MapGeometry.CELL_PX * 0.5f
+                sz += MapGeometry.cellPixelOrigin(n % 6) + MapGeometry.CELL_PX * 0.5f
+            }
+            val cx = sx / room.cells.size
+            val cz = sz / room.cells.size
+            g.pose().pushMatrix()
+            try {
+                g.pose().translate(cx, cz)
+                g.pose().scale(scale, scale)
+                val tw = font.width(label)
+                g.text(font, label, -tw / 2, -font.lineHeight / 2, 0xFFFFFFFF.toInt(), true)
+            } finally {
+                g.pose().popMatrix()
+            }
+        }
+    }
+
+    private fun collectPlayerMarkers() {
+        playerMarkers.clear()
+        val level = mc.level ?: return
+        val self = mc.player
+        val party = DungeonParty.members
+        val selfName = Core.youName
+
+        for (player in level.players()) {
+            val isSelf = player === self
+            val px = if (isSelf && Pose.known) Pose.x else player.x
+            val pz = if (isSelf && Pose.known) Pose.z else player.z
+            if (!MapGeometry.isInsideGrid(px, pz)) continue
+            val yaw = if (isSelf && !Pose.yaw.isNaN()) Pose.yaw else player.yRot
+            val pName = player.gameProfile.name
+            val member = party[pName] ?: if (isSelf && selfName.isNotEmpty()) party[selfName] else null
+            val clazz = member?.clazz.orEmpty()
+            val skin = (player as? AbstractClientPlayer)?.skin?.body()?.texturePath()
+            val isLcm = clazz.equals("mage", ignoreCase = true) && !isSelf
+            playerMarkers += MapPlayerMarker(
+                name = pName,
+                worldX = px,
+                worldZ = pz,
+                yaw = yaw,
+                classColorRgba = SampleMapLayout.classColor(clazz),
+                isSelf = isSelf,
+                isLcm = isLcm,
+                isDead = member?.dead == true,
+                skinId = skin,
+            )
+        }
+
+        if (playerMarkers.none { it.isSelf } && Pose.known && MapGeometry.isInsideGrid(Pose.x, Pose.z)) {
+            val member = if (selfName.isNotEmpty()) party[selfName] else null
+            val skin = (self as? AbstractClientPlayer)?.skin?.body()?.texturePath()
+            playerMarkers += MapPlayerMarker(
+                name = selfName.ifEmpty { "You" },
+                worldX = Pose.x,
+                worldZ = Pose.z,
+                yaw = if (Pose.yaw.isNaN()) 0f else Pose.yaw,
+                classColorRgba = SampleMapLayout.classColor(member?.clazz.orEmpty()),
+                isSelf = true,
+                isLcm = false,
+                isDead = member?.dead == true,
+                skinId = skin,
+            )
+        }
+    }
+
+    private fun drawPlayers(g: GuiGraphicsExtractor) {
+        val font = mc.font
+        val headPx = (8f * playerHeadScale.value).roundToInt().coerceIn(4, 18)
+        val borderPx = playerClassColorSize.value.roundToInt().coerceIn(0, 3)
+        val nameScale = playerNamesScaling.value.coerceIn(0.25f, 2f)
+        val nameCol = playerNameColor.value.withMinimumAlpha()
+        val pScale = playerPointerScale.value.coerceIn(0.5f, 3f)
+        val outlineCol = pointerOutline.value.withMinimumAlpha()
+        val lcmCol = lcmPointerColor.value.withMinimumAlpha()
+
+        for (m in playerMarkers) {
+            if (m.isDead) continue
+            val mx = MapGeometry.worldToPixel(m.worldX)
+            val mz = MapGeometry.worldToPixel(m.worldZ)
+            val showHead = (m.skinId != null) && (!m.isSelf || ownPlayerHead.value)
+
+            if (showHead && m.skinId != null) {
+                val hx = (mx - headPx / 2f).roundToInt()
+                val hz = (mz - headPx / 2f).roundToInt()
+                if (borderPx > 0) {
+                    g.fill(hx - borderPx, hz - borderPx, hx + headPx + borderPx, hz + headPx + borderPx, m.classColorRgba)
+                }
+                PlayerFaceExtractor.extractRenderState(g, m.skinId, hx, hz, headPx, true, false, -1)
+            } else {
+                val col = if (m.isLcm) lcmCol else if (m.isSelf) 0xFFFFFFFF.toInt() else m.classColorRgba
+                drawPointer(g, mx, mz, m.yaw, col, outlineCol, pScale)
+            }
+
+            if (!m.isSelf && m.name.isNotEmpty()) {
+                g.pose().pushMatrix()
+                try {
+                    g.pose().translate(mx, mz + headPx * 0.55f + 2f)
+                    g.pose().scale(nameScale, nameScale)
+                    val tw = font.width(m.name)
+                    g.text(font, m.name, -tw / 2, 0, nameCol, true)
+                } finally {
+                    g.pose().popMatrix()
+                }
+            }
+        }
+    }
+
+    private fun drawPointer(
+        g: GuiGraphicsExtractor,
+        cx: Float,
+        cz: Float,
+        yaw: Float,
+        fillRgba: Int,
+        outlineRgba: Int,
+        scale: Float,
+    ) {
+        val px = cx.roundToInt()
+        val pz = cz.roundToInt()
+        val r = (2f * scale).roundToInt().coerceAtLeast(1)
+        val hasOutline = (outlineRgba ushr 24) != 0
+
+        when (pointerStyle.value) {
+            PointerStyle.DOT -> {
+                if (hasOutline) g.fill(px - r - 1, pz - r - 1, px + r + 2, pz + r + 2, outlineRgba)
+                g.fill(px - r, pz - r, px + r + 1, pz + r + 1, fillRgba)
+            }
+            PointerStyle.CROSS -> {
+                if (hasOutline) {
+                    g.fill(px - r - 2, pz - 1, px + r + 3, pz + 2, outlineRgba)
+                    g.fill(px - 1, pz - r - 2, px + 2, pz + r + 3, outlineRgba)
+                }
+                g.fill(px - r - 1, pz, px + r + 2, pz + 1, fillRgba)
+                g.fill(px, pz - r - 1, px + 1, pz + r + 2, fillRgba)
+            }
+            PointerStyle.ARROW, PointerStyle.TRIANGLE -> {
+                if (hasOutline) g.fill(px - r, pz - r, px + r + 1, pz + r + 1, outlineRgba)
+                g.fill(px - r + 1, pz - r + 1, px + r, pz + r, fillRgba)
+                val rad = Math.toRadians(yaw.toDouble())
+                val tipSteps = (3f * scale).roundToInt().coerceIn(2, 7)
+                for (step in 1..tipSteps) {
+                    val tx = px + (-sin(rad) * step).roundToInt()
+                    val tz = pz + (cos(rad) * step).roundToInt()
+                    if (hasOutline && step == tipSteps) {
+                        g.fill(tx - 1, tz - 1, tx + 2, tz + 2, outlineRgba)
+                    }
+                    g.fill(tx, tz, tx + 1, tz + 1, fillRgba)
+                }
+            }
+        }
+    }
+}

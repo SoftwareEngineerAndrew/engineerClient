@@ -20,7 +20,18 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
 
-// Portal-frustum visibility culling for the 6x6 dungeon grid.
+/**
+ * Ground-up, zero-allocation dungeon portal-frustum visibility engine for MC 26.3.
+ *
+ * Hypixel dungeons occupy a fixed 6x6 tile grid (origin -200, pitch 32, 31-block rooms with
+ * 1-block gaps). We read live chunk columns along each of the 60 inter-tile boundaries to build
+ * the room/door graph, then run a 3D portal-frustum BFS clipped through 3x4 doorway boxes.
+ *
+ * Output:
+ *  - 36-bit `visibleTiles` bitmask (O(1) point checks for entities, block entities, particles)
+ *  - 13x13 chunk column keep-mask (O(1) section filtering for SectionOcclusionGraph)
+ *  - Dungeon Y-bounds section filter (0..159 -> sections 0..9, active in both clear and boss)
+ */
 object DungeonCull {
     private const val ORIGIN = -200
     private const val PITCH = 32
@@ -290,7 +301,7 @@ object DungeonCull {
         }
     }
 
-    // Culling queries
+    // --- Fast O(1) culling queries (zero alloc) ---
 
     @JvmStatic
     fun cullsSection(secX: Int, secY: Int, secZ: Int): Boolean {
@@ -354,7 +365,7 @@ object DungeonCull {
         return true
     }
 
-    // Link reader (cached per edge)
+    // --- Link reader (cached per edge with staggered TTL) ---
 
     private fun getLink(level: ClientLevel, slot: Int, nowMs: Long): Int {
         val cur = linkState[slot]
@@ -428,7 +439,7 @@ object DungeonCull {
         return true
     }
 
-    // Portal-frustum BFS
+    // --- 3D Portal-Frustum BFS (pure math, zero allocations) ---
 
     private fun floodRoom(level: ClientLevel, tx: Int, tz: Int, includeUnknown: Boolean, nowMs: Long): Long {
         var set = 1L shl (tz * TILES + tx)

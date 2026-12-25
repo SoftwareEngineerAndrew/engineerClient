@@ -237,7 +237,7 @@ object FastReload {
         pendingStage2 = null
         val startNs = System.nanoTime()
         val s1Ms = (startNs - p.bootStartNs) / 1_000_000L
-        log.info("Stage 1 UI boot ready in {}ms, showing TitleScreen while Stage 2 loads", s1Ms)
+        log.info("Stage 1 UI boot ready in {}ms — showing TitleScreen while Stage 2 loads", s1Ms)
         val reload = SimpleReloadInstance.create(
             p.manager,
             p.listeners,
@@ -354,7 +354,7 @@ object FastReload {
             }
         }
 
-        // Path 2: background reload (no LoadingOverlay) + diff-based listener skipping.
+        // Path 2: Seamless background reload (no LoadingOverlay) + diff-based listener skipping.
         startBackgroundReload(mc, packs, manager, tracker, downloaded, onRollback, prev, next, startNs, future)
         return future
     }

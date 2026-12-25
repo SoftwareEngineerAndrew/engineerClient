@@ -41,9 +41,6 @@ interface Sounds : Family {
             MapData(p.mapId().id(), p.scale().toInt(), p.locked(), d.orElse(null), c?.startX() ?: 0, c?.startY() ?: 0, c?.width() ?: 0, c?.height() ?: 0, c?.mapColors())
         }
     }
-    override fun handleWaypoint(p: ClientboundTrackedWaypointPacket) = raw {
-        val op: Any = p.operation()
-        Waypoint(op.toString(), p.waypoint().toString())
-    }
+    override fun handleWaypoint(p: ClientboundTrackedWaypointPacket) = raw { Waypoint(p.operation().toString(), p.waypoint().toString()) }
     override fun handlePostEffects(p: ClientboundPostEffectsPacket) = raw { Effects(p.postEffects().map { e -> e.toString() }) }
 }

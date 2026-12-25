@@ -207,6 +207,18 @@ object ImportFeature : Feature("import") {
         }
         if (modules.isEmpty()) return 0
 
+        if (keepBackup) {
+            val existing = configDir.resolve("adm.json")
+            if (Files.isRegularFile(existing)) {
+                runCatching {
+                    val backup = configDir.resolve("adm.json.bak")
+                    Files.copy(existing, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+        }
+
+        // Legacy migration targets Freshgineer's adm.json + HUD placements only,
+        // intentionally leaving newer EC module settings in ec-modules.json untouched.
         var applied = 0
         for ((name, obj) in modules) {
             val en = obj.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean

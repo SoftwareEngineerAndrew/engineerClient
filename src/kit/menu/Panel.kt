@@ -15,8 +15,8 @@ object Panel : Menu {
     private var scrolled = 0
     private var openEntry: Layout.Entry? = null
 
-    private const val TAB_W = 76
-    private const val TAB_H = 18
+    private const val TAB_W = 96
+    private const val TAB_H = 16
     private const val PAD = 8
     private const val COLS = 3
     private const val CARD_H = 22
@@ -41,8 +41,8 @@ object Panel : Menu {
     override fun draw(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
         val tabs = MenuHost.tabs
-        pw = minOf(w - 40, 460)
-        ph = minOf(h - 40, 280)
+        pw = minOf(w - 40, 500)
+        ph = minOf(h - 32, maxOf(280, tabs.size * TAB_H + PAD * 2))
         px = (w - pw) / 2
         py = (h - ph) / 2
         c.fill(0, 0, w, h, th.shade)

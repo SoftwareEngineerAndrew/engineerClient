@@ -704,7 +704,7 @@ object Projectiles {
                 flushing = prevFlushing
             }
             if (def != null) {
-                ps.dataDef = def
+                ps!!.dataDef = def
                 return true
             }
             flush()
@@ -762,7 +762,7 @@ object Projectiles {
 
     private fun projOf(id: Int): State? = if (!Rooms.on) null else active.get(id)
 
-    // Shared lockstep state update helpers
+    // --- Shared lockstep state update helpers ---
 
     private fun onMotionStill(s: State, tick: Int) {
         s.vx = 0.0; s.vy = 0.0; s.vz = 0.0
@@ -851,7 +851,7 @@ object Projectiles {
         if (s.type === EntityTypes.FALLING_BLOCK) s.simVy = s.vy
     }
 
-    // Shared 1/8000 physics & Sync prediction
+    // --- Shared 1/8000 physics & Sync prediction ---
 
     private fun modeCount18(type: EntityType<*>): Int = when (type) {
         EntityTypes.FALLING_BLOCK, EntityTypes.EXPERIENCE_ORB,
@@ -1168,7 +1168,7 @@ object Projectiles {
         }
     }
 
-    // Low-level LpVec3, 1/8000, IEEE-754 ordered & length helpers
+    // --- Low-level LpVec3, 1/8000, IEEE-754 ordered & length helpers ---
 
     private fun lpPackUnit(d: Double): Int = Math.round((d * 0.5 + 0.5) * MAX_Q).toInt()
     private fun lpUnpack(q: Int, sd: Double): Double = (minOf(q and 32767, 32766).toDouble() * 2.0 / MAX_Q - 1.0) * sd

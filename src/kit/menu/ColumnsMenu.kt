@@ -63,11 +63,17 @@ object ColumnsMenu : Menu {
         }
         val missing = tabs.any { it.name !in cols }
         if (missing) {
-            val totalW = tabs.size * COL_W + (tabs.size - 1) * GAP
+            val perRow = ((w - 20 + GAP) / (COL_W + GAP)).coerceAtLeast(1)
+            val rowCount = (tabs.size + perRow - 1) / perRow
+            val usedCols = minOf(tabs.size, perRow)
+            val totalW = usedCols * COL_W + (usedCols - 1) * GAP
             val startX = ((w - totalW) / 2).coerceAtLeast(10)
+            val rowStep = ((h - 64) / rowCount.coerceAtLeast(1)).coerceIn(84, 180)
             val startY = 26
             for ((i, t) in tabs.withIndex()) {
-                cols.putIfAbsent(t.name, ColState(startX + i * (COL_W + GAP), startY))
+                val r = i / perRow
+                val cIdx = i % perRow
+                cols.putIfAbsent(t.name, ColState(startX + cIdx * (COL_W + GAP), startY + r * rowStep))
             }
         }
         for (st in cols.values) {

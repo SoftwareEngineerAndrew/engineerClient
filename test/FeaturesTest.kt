@@ -10,6 +10,7 @@ import adm.features.damage.DamageInfo
 import adm.features.devices.Devices
 import adm.features.etherwarp.Etherwarp
 import adm.features.performance.Performance
+import adm.features.puzzles.CreeperBeams
 import adm.features.puzzles.Puzzles
 import adm.features.screens.Screens
 import adm.features.secrets.Secrets
@@ -18,6 +19,7 @@ import adm.features.waypoints.Waypoints
 import adm.kit.HudEngine
 import adm.kit.menu.ColumnsMenu
 import com.mojang.blaze3d.platform.InputConstants
+import net.minecraft.resources.Identifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -337,5 +339,158 @@ class FeaturesTest {
 
         assertEquals(83.45, Grades.parse("1:23.45"))
         assertEquals(45.2, Grades.parse("45.2s"))
+    }
+
+    @Test
+    fun creeperBeamsRotationTransformsAllFourTurns() {
+        val bx = -200
+        val bz = -200
+        assertTrue(intArrayOf(-185, 74, -185).contentEquals(CreeperBeams.toWorld(bx, bz, 0, 15, 74, 15)))
+        assertTrue(intArrayOf(-195, 74, -185).contentEquals(CreeperBeams.toWorld(bx, bz, 1, 15, 74, 25)))
+        assertTrue(intArrayOf(-185, 74, -195).contentEquals(CreeperBeams.toWorld(bx, bz, 2, 15, 74, 25)))
+        assertTrue(intArrayOf(-175, 74, -185).contentEquals(CreeperBeams.toWorld(bx, bz, 3, 15, 74, 25)))
+    }
+
+    @Test
+    fun creeperBeamsPlaysDistinctNoiseOnLastTarget() {
+        val guardian = Identifier.withDefaultNamespace("entity.elder_guardian.hurt")
+        val creeperHurt = Identifier.withDefaultNamespace("entity.creeper.hurt")
+        val explode = Identifier.withDefaultNamespace("entity.generic.explode")
+        val selectPitch = 88f / 63f
+        val linkPitch = 2.0f
+
+        CreeperBeams.reset()
+        CreeperBeams.placeRoom(-200, -200, 0, cell = 0)
+        assertTrue(CreeperBeams.active)
+        assertEquals(0, CreeperBeams.validBeamsUp)
+
+        fun eval(id: Identifier, pitch: Float, cx: Int, cy: Int, cz: Int, tick: Int, muteHurt: Boolean = false, muteExp: Boolean = false) =
+            CreeperBeams.evaluateSound(id, pitch, -200 + cx, cy, -200 + cz, tick, muteHurt, muteExp)
+
+        fun blk(cx: Int, cy: Int, cz: Int, pris: Boolean, tick: Int) =
+            CreeperBeams.onBlockPosState(-200 + cx, cy, -200 + cz, pris, tick)
+
+        // Mute toggles
+        assertEquals(CreeperBeams.SoundAction.PASS, eval(creeperHurt, 1f, 15, 76, 15, 1, muteHurt = false))
+        assertEquals(CreeperBeams.SoundAction.MUTE, eval(creeperHurt, 1f, 15, 76, 15, 1, muteHurt = true))
+        assertEquals(CreeperBeams.SoundAction.PASS, eval(explode, 1f, 15, 76, 15, 1, muteExp = false))
+        assertEquals(CreeperBeams.SoundAction.MUTE, eval(explode, 1f, 15, 76, 15, 1, muteExp = true))
+
+        // Decoy pair (5,73,24)-(8,80,8) does not count toward valid beams
+        assertFalse(blk(5, 73, 24, true, 5))
+        assertFalse(blk(8, 80, 8, true, 5))
+        assertEquals(0, CreeperBeams.validBeamsUp)
+        assertFalse(blk(5, 73, 24, false, 10))
+        assertFalse(blk(8, 80, 8, false, 10))
+
+        // Duplicate same-tick SELECT is muted on the second packet
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, selectPitch, 15, 74, 15, 20))
+        assertEquals(CreeperBeams.SoundAction.MUTE, eval(guardian, selectPitch, 15, 74, 15, 20))
+        // Beam 1: (15,74,15)-(15,84,13)
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, linkPitch, 15, 84, 13, 30))
+        assertFalse(blk(15, 74, 15, true, 30))
+        assertFalse(blk(15, 84, 13, true, 31))
+        assertEquals(1, CreeperBeams.validBeamsUp)
+
+        // Beam 2: (3,76,18)-(26,78,12)
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, selectPitch, 3, 76, 18, 40))
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, linkPitch, 26, 78, 12, 50))
+        assertFalse(blk(3, 76, 18, true, 50))
+        assertFalse(blk(26, 78, 12, true, 50))
+        assertEquals(2, CreeperBeams.validBeamsUp)
+
+        // Beam 3: (6,74,5)-(25,76,23)
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, selectPitch, 6, 74, 5, 60))
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, linkPitch, 25, 76, 23, 70))
+        assertFalse(blk(6, 74, 5, true, 70))
+        assertFalse(blk(25, 76, 23, true, 70))
+        assertEquals(3, CreeperBeams.validBeamsUp)
+
+        // Wrong pair at 3/4 beams still plays normal hit and reverts cleanly
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, selectPitch, 2, 71, 13, 80))
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, linkPitch, 4, 72, 8, 90))
+        assertFalse(blk(2, 71, 13, true, 90))
+        assertFalse(blk(4, 72, 8, true, 90))
+        assertEquals(3, CreeperBeams.validBeamsUp)
+        assertFalse(CreeperBeams.finalPlayed)
+        assertFalse(blk(2, 71, 13, false, 114))
+        assertFalse(blk(4, 72, 8, false, 114))
+
+        // Beam 4 (final target): (2,75,16)-(27,78,14) -> PLAY_LAST
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, eval(guardian, selectPitch, 2, 75, 16, 120))
+        assertEquals(CreeperBeams.SoundAction.PLAY_LAST, eval(guardian, linkPitch, 27, 78, 14, 130))
+        assertTrue(CreeperBeams.finalPlayed)
+        // Subsequent block updates for beam 4 do not double-trigger
+        assertFalse(blk(2, 75, 16, true, 130))
+        assertFalse(blk(27, 78, 14, true, 131))
+        assertEquals(4, CreeperBeams.validBeamsUp)
+
+        // Reset clears all state
+        CreeperBeams.reset()
+        assertFalse(CreeperBeams.active)
+        assertFalse(CreeperBeams.finalPlayed)
+        assertEquals(0, CreeperBeams.validBeamsUp)
+    }
+
+    @Test
+    fun creeperBeamsHandlesBlockBeforeSoundAndUnheardSelect() {
+        val guardian = Identifier.withDefaultNamespace("entity.elder_guardian.hurt")
+        val selectPitch = 88f / 63f
+        val linkPitch = 2.0f
+
+        fun setupThreeBeams() {
+            CreeperBeams.reset()
+            CreeperBeams.placeRoom(-200, -200, 0, cell = 0)
+            CreeperBeams.onBlockPosState(-200 + 15, 74, -200 + 15, true, 10)
+            CreeperBeams.onBlockPosState(-200 + 15, 84, -200 + 13, true, 10)
+            CreeperBeams.onBlockPosState(-200 + 3, 76, -200 + 18, true, 20)
+            CreeperBeams.onBlockPosState(-200 + 26, 78, -200 + 12, true, 20)
+            CreeperBeams.onBlockPosState(-200 + 6, 74, -200 + 5, true, 30)
+            CreeperBeams.onBlockPosState(-200 + 25, 76, -200 + 23, true, 30)
+            assertEquals(3, CreeperBeams.validBeamsUp)
+        }
+
+        // Case 1: block update completes beam 4 before LINK packet arrives -> LINK is muted (no double ding)
+        setupThreeBeams()
+        assertEquals(CreeperBeams.SoundAction.PLAY_HIT, CreeperBeams.evaluateSound(guardian, selectPitch, -200 + 2, 75, -200 + 16, 40))
+        assertFalse(CreeperBeams.onBlockPosState(-200 + 2, 75, -200 + 16, true, 50))
+        assertTrue(CreeperBeams.onBlockPosState(-200 + 27, 78, -200 + 14, true, 50))
+        assertTrue(CreeperBeams.finalPlayed)
+        assertEquals(CreeperBeams.SoundAction.MUTE, CreeperBeams.evaluateSound(guardian, linkPitch, -200 + 27, 78, -200 + 14, 50))
+
+        // Case 2: unheard SELECT, deferred LINK confirms beam 4 via block update
+        setupThreeBeams()
+        assertEquals(CreeperBeams.SoundAction.MUTE, CreeperBeams.evaluateSound(guardian, linkPitch, -200 + 27, 78, -200 + 14, 50))
+        assertFalse(CreeperBeams.onBlockPosState(-200 + 2, 75, -200 + 16, true, 50))
+        assertTrue(CreeperBeams.onBlockPosState(-200 + 27, 78, -200 + 14, true, 51))
+        assertTrue(CreeperBeams.finalPlayed)
+
+        // Case 3: unheard SELECT, deferred LINK flushes PLAY_HIT after 2 ticks when beam 4 does not form
+        val flushed = ArrayList<CreeperBeams.SoundAction>()
+        val prevLive = adm.line.Encoder.live
+        val prevMode = adm.line.Core.mode
+        try {
+            adm.line.Encoder.live = false
+            adm.line.Core.read(0, adm.line.SessionLocation("mini1", "SKYBLOCK", null, "dungeon", "Dungeon"))
+            val beamsId = adm.line.Catalogue.number(adm.line.Catalogue.kind("Creeper Beams")!!)
+            adm.line.Core.read(0, adm.line.RoomPlaced(0, beamsId, 0, 0))
+            CreeperBeams.reset()
+            CreeperBeams.placeRoom(-200, -200, 0, cell = 0)
+            CreeperBeams.onBlockPosState(-200 + 15, 74, -200 + 15, true, 10)
+            CreeperBeams.onBlockPosState(-200 + 15, 84, -200 + 13, true, 10)
+            CreeperBeams.onBlockPosState(-200 + 3, 76, -200 + 18, true, 20)
+            CreeperBeams.onBlockPosState(-200 + 26, 78, -200 + 12, true, 20)
+            CreeperBeams.onBlockPosState(-200 + 6, 74, -200 + 5, true, 30)
+            CreeperBeams.onBlockPosState(-200 + 25, 76, -200 + 23, true, 30)
+            assertEquals(CreeperBeams.SoundAction.MUTE, CreeperBeams.evaluateSound(guardian, linkPitch, -200 + 27, 78, -200 + 14, 50))
+            CreeperBeams.onTick(52) { flushed += it }
+            assertTrue(flushed.isEmpty())
+            CreeperBeams.onTick(53) { flushed += it }
+            assertEquals(listOf(CreeperBeams.SoundAction.PLAY_HIT), flushed)
+        } finally {
+            adm.line.Encoder.live = prevLive
+            if (prevMode == null) adm.line.Core.reset()
+            CreeperBeams.reset()
+        }
     }
 }

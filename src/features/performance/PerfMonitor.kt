@@ -14,9 +14,12 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// Frame timing, packet profiling, and GC stats.
+/**
+ * Extensive, zero-allocation-per-frame performance monitor focused on 0.1% low spike attribution,
+ * per-stage exclusive budgets, packet CPU/spike profiling, and GC/allocation telemetry.
+ */
 object PerfMonitor {
-    // Raw measured timers (collapsed into 16 leaf stages at endFrame)
+    // --- Raw measured timers (may nest; collapsed into 16 mutually exclusive leaf stages at endFrame) ---
     const val RAW_TICK = 0
     const val RAW_PACKETS = 1
     const val RAW_LIGHT = 2
@@ -36,7 +39,7 @@ object PerfMonitor {
     const val RAW_RENDER_FRAME = 16
     private const val NUM_RAW = 17
 
-    // Leaf stages summing to total frame time
+    // --- 16 mutually exclusive leaf stages whose sum equals total frame time ---
     const val ST_TICK = 0
     const val ST_PACKETS = 1
     const val ST_LIGHT = 2
@@ -186,7 +189,7 @@ object PerfMonitor {
     private var spikeWrite = 0
     private var spikeCount = 0
 
-    // Timed capture mode (/adm perf capture [s]): up to 65,536 frames without wraparound
+    // Timed capture mode (/adm perf capture [s]) — records up to 65,536 frames without wraparound
     private const val CAPTURE_MAX = 65_536
     @Volatile var capturing: Boolean = false; private set
     private var captureEndNs = 0L
@@ -334,7 +337,7 @@ object PerfMonitor {
         }
     }
 
-    // Frame hooks
+    // --- Hot-path frame hooks (zero allocations) ---
 
     @JvmStatic
     fun onFrameStart() {
@@ -440,7 +443,7 @@ object PerfMonitor {
             return
         }
 
-        // Collapse raw nested timers into leaf stages
+        // Collapse raw nested timers into 16 mutually exclusive leaf stages
         val sTick = max(0L, rawAcc[RAW_TICK] - lightInTickNs)
         val sPkts = max(0L, rawAcc[RAW_PACKETS] - lightInPacketsNs)
         val sLight = rawAcc[RAW_LIGHT]
@@ -817,7 +820,7 @@ object PerfMonitor {
         return if (us >= 1000.0) String.format("%.1fms", us / 1000.0) else "${us.roundToInt()}us"
     }
 
-    // Control & export
+    // --- Control & Export API ---
 
     fun reset() {
         ringWrite = 0
@@ -896,7 +899,7 @@ object PerfMonitor {
 
     fun dumpRollingReport(): String {
         val n = ringFilled
-        if (n <= 0) return "No performance samples yet. Enable performance monitor or run /adm perf capture."
+        if (n <= 0) return "No performance samples yet — enable performance monitor or run /adm perf capture."
         val frames = LongArray(n)
         val stages = LongArray(n * NUM_STAGES)
         val gcFlags = BooleanArray(n)

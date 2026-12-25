@@ -165,7 +165,7 @@ class Blocks(val xyz: IntArray, val states: IntArray) : Event {
         private var doorPatches = emptyArray<DoorTpl>()
         private var pillarTpls = emptyArray<PillarTpl>()
 
-        // Hash -> Tpl or Array<Tpl> for fast lookup on hit and miss.
+        // Hash -> Tpl or Array<Tpl> for zero-allocation lookup on hit and miss.
         private val bossByHash = Int2ObjectOpenHashMap<Any>()
         private val roomByHash = Int2ObjectOpenHashMap<Any>()
         private val doorByHash = Int2ObjectOpenHashMap<Any>()

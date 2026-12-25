@@ -2,6 +2,7 @@ package adm.mixin;
 
 import adm.features.performance.DungeonCull;
 import adm.features.performance.FramePacer;
+import adm.features.puzzles.CreeperBeams;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
@@ -16,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class DungeonBlockHookMixin {
     @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
     private void adm$onBlockChange(BlockPos pos, BlockState newState, int flags, int recursion, CallbackInfoReturnable<Boolean> cir) {
+        if (CreeperBeams.active) CreeperBeams.onBlockChange(pos, newState);
         if (!DungeonCull.inDungeonClear) return;
         BlockState oldState = ((ClientLevel) (Object) this).getBlockState(pos);
         if (oldState != newState) {
@@ -25,6 +27,7 @@ public class DungeonBlockHookMixin {
 
     @Inject(method = "setServerVerifiedBlockState", at = @At("HEAD"))
     private void adm$onServerBlockChange(BlockPos pos, BlockState newState, int flags, CallbackInfo ci) {
+        if (CreeperBeams.active) CreeperBeams.onBlockChange(pos, newState);
         if (!DungeonCull.inDungeonClear) return;
         BlockState oldState = ((ClientLevel) (Object) this).getBlockState(pos);
         if (oldState != newState) {

@@ -490,7 +490,7 @@ object ParticleLog {
             burstOut.f32(p.zDist())
         }
         if (inlineColor) {
-            burstOut.u32(Peek.color(opt))
+            burstOut.u32(Peek.color(opt as ColorParticleOption))
         }
 
         burstCount++

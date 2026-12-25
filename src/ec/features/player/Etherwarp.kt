@@ -1,0 +1,253 @@
+package adm.ec.features.player
+
+import adm.ec.events.LevelEvent
+import adm.ec.events.PacketEvent
+import adm.ec.events.core.on
+import adm.ec.events.core.onReceive
+import adm.ec.events.core.onSend
+import adm.ec.features.Category
+import adm.ec.features.Module
+import adm.ec.features.impl.render.Etherwarp as EtherwarpBridge
+import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.BooleanSetting
+import adm.ec.settings.impl.ColorSetting
+import adm.ec.settings.impl.DropdownSetting
+import adm.ec.settings.impl.NumberSetting
+import adm.ec.settings.impl.SelectorSetting
+import adm.ec.utils.Color
+import adm.ec.utils.Colors
+import adm.ec.utils.isEtherwarpItem
+import adm.ec.utils.playSoundAtPlayer
+import adm.ec.utils.render.BoxStyle
+import adm.kit.WorldRender
+import net.minecraft.core.BlockPos
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.shapes.CollisionContext
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.sign
+
+/**
+ * Predicts and renders the Etherwarp destination block using Freshgineer's WorldRender pipelines.
+ */
+object Etherwarp : Module(
+    name = "Etherwarp",
+    category = Category.RENDER,
+    description = "Highlights the predicted Etherwarp destination block and optionally customizes teleport sounds.",
+) {
+    val showGuess by BooleanSetting("Show Guess", true, desc = "Render a highlight box at the predicted Etherwarp target.")
+    val successColor by ColorSetting("Success Color", Colors.GREEN, allowAlpha = false, desc = "Highlight color for a valid Etherwarp landing.")
+        .withDependency { showGuess }
+    val showWhenFailed by BooleanSetting("Show when failed", true, desc = "Still display a highlight when the landing spot is blocked or out of range.")
+        .withDependency { showGuess }
+    val failColor by ColorSetting("Fail Color", Colors.RED, allowAlpha = false, desc = "Highlight color when the Etherwarp target is invalid.")
+        .withDependency { showGuess && showWhenFailed }
+    val boxStyle by SelectorSetting("Box Style", BoxStyle.FILLED_OUTLINE, desc = "Geometry style for the target block box.")
+        .withDependency { showGuess }
+    val fillOpacity by NumberSetting("Fill Opacity", 0.3f, 0.0..1.0, 0.05, desc = "Opacity for filled faces.")
+        .withDependency { showGuess && boxStyle != BoxStyle.OUTLINE }
+    val outlineOpacity by NumberSetting("Outline Opacity", 1.0f, 0.0..1.0, 0.05, desc = "Opacity for outline edges.")
+        .withDependency { showGuess && boxStyle != BoxStyle.FILLED }
+    val outlineThickness by NumberSetting("Outline Thickness", 2.0f, 0.5..8.0, 0.25, desc = "Line width for outline edges.")
+        .withDependency { showGuess && boxStyle != BoxStyle.FILLED }
+    val useServerPosition by BooleanSetting("Use Server Position", false, desc = "Ray-march from the last position sent to the server.")
+        .withDependency { showGuess }
+    val fullBlock by BooleanSetting("Full Block", false, desc = "Render a full 1x1x1 cube instead of the block's collision shape bounds.")
+        .withDependency { showGuess }
+    val depth by BooleanSetting("Depth", false, desc = "Depth-test the highlight against world geometry (off = visible through walls).")
+        .withDependency { showGuess }
+
+    val sounds by DropdownSetting("Sounds", false, desc = "Audio customization options for Etherwarp.")
+    val customSounds by BooleanSetting("Custom Sounds", false, desc = "Replace the default Etherwarp teleport sound with a softer ding.")
+        .withDependency { sounds }
+
+    private const val MAX_DISTANCE = 61.0
+    private const val SNEAK_EYE_OFFSET = 1.54
+    private const val STAND_EYE_OFFSET = 1.62
+
+    @Volatile private var serverX = Double.NaN
+    @Volatile private var serverY = Double.NaN
+    @Volatile private var serverZ = Double.NaN
+    @Volatile private var serverYaw = Float.NaN
+    @Volatile private var serverPitch = Float.NaN
+    @Volatile private var serverSneak = false
+
+    private data class WarpResult(val pos: BlockPos, val valid: Boolean)
+
+    init {
+        WorldRender.register(bridgeFeature) { ctx ->
+            if (!showGuess) return@register
+            val player = mc.player ?: return@register
+            val level = mc.level ?: return@register
+            if (!player.isShiftKeyDown && !(useServerPosition && serverSneak)) return@register
+            val held = player.mainHandItem
+            if (held.isEmpty || !held.isEtherwarpItem) return@register
+
+            val result = raycastEtherwarp(level, player) ?: return@register
+            if (!result.valid && !showWhenFailed) return@register
+
+            val baseColor = if (result.valid) successColor else failColor
+            val box = computeBox(level, result.pos)
+            val fillArgb = baseColor.withAlpha(fillOpacity.coerceIn(0f, 1f)).rgba
+            val lineArgb = baseColor.withAlpha(outlineOpacity.coerceIn(0f, 1f)).rgba
+
+            if (boxStyle == BoxStyle.FILLED || boxStyle == BoxStyle.FILLED_OUTLINE) {
+                ctx.filledBox(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, fillArgb, depth)
+            }
+            if (boxStyle == BoxStyle.OUTLINE || boxStyle == BoxStyle.FILLED_OUTLINE) {
+                ctx.outlineBox(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, lineArgb, outlineThickness, depth)
+            }
+        }
+
+        onSend<ServerboundMovePlayerPacket> {
+            if (hasPosition()) {
+                serverX = getX(serverX)
+                serverY = getY(serverY)
+                serverZ = getZ(serverZ)
+            }
+            if (hasRotation()) {
+                serverYaw = getYRot(serverYaw)
+                serverPitch = getXRot(serverPitch)
+            }
+            serverSneak = mc.player?.isShiftKeyDown == true
+        }
+
+        onReceive<ClientboundSoundPacket> { ev: PacketEvent.Receive ->
+            if (!customSounds) return@onReceive
+            val s = sound.value()
+            if (s == SoundEvents.ENDER_DRAGON_HURT && kotlin.math.abs(pitch - 0.53968257f) < 0.05f) {
+                ev.cancel()
+                playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 0.7f, 1.4f)
+            }
+        }
+
+        on<LevelEvent.Unload> {
+            serverX = Double.NaN
+            serverY = Double.NaN
+            serverZ = Double.NaN
+            serverYaw = Float.NaN
+            serverPitch = Float.NaN
+            serverSneak = false
+        }
+    }
+
+    override fun onEnable() {
+        EtherwarpBridge.enabledOverlay = true
+    }
+
+    override fun onDisable() {
+        EtherwarpBridge.enabledOverlay = false
+    }
+
+    private fun isPassable(level: net.minecraft.world.level.Level, pos: BlockPos): Boolean {
+        val state = level.getBlockState(pos)
+        return state.isAir || state.getCollisionShape(level, pos, CollisionContext.empty()).isEmpty
+    }
+
+    private fun computeBox(level: net.minecraft.world.level.Level, pos: BlockPos): AABB {
+        if (fullBlock) {
+            return AABB(
+                pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble(),
+                pos.x + 1.0, pos.y + 1.0, pos.z + 1.0,
+            )
+        }
+        val shape = level.getBlockState(pos).getCollisionShape(level, pos, CollisionContext.empty())
+        if (shape.isEmpty) {
+            return AABB(
+                pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble(),
+                pos.x + 1.0, pos.y + 1.0, pos.z + 1.0,
+            )
+        }
+        val b = shape.bounds()
+        return AABB(
+            pos.x + b.minX, pos.y + b.minY, pos.z + b.minZ,
+            pos.x + b.maxX, pos.y + b.maxY, pos.z + b.maxZ,
+        )
+    }
+
+    private fun raycastEtherwarp(
+        level: net.minecraft.world.level.Level,
+        player: net.minecraft.client.player.LocalPlayer,
+    ): WarpResult? {
+        val useSrv = useServerPosition && !serverX.isNaN() && !serverYaw.isNaN()
+        val eyeYOffset = if ((useSrv && serverSneak) || (!useSrv && player.isShiftKeyDown)) SNEAK_EYE_OFFSET else STAND_EYE_OFFSET
+        val start = if (useSrv) {
+            Vec3(serverX, serverY + eyeYOffset, serverZ)
+        } else {
+            player.eyePosition
+        }
+        val dir = if (useSrv) {
+            Vec3.directionFromRotation(serverPitch, serverYaw)
+        } else {
+            player.lookAngle
+        }
+        val end = start.add(dir.scale(MAX_DISTANCE))
+
+        // Clean-room 3D DDA voxel traversal from start to end
+        var x = floor(start.x).toInt()
+        var y = floor(start.y).toInt()
+        var z = floor(start.z).toInt()
+        val endX = floor(end.x).toInt()
+        val endY = floor(end.y).toInt()
+        val endZ = floor(end.z).toInt()
+
+        val dx = end.x - start.x
+        val dy = end.y - start.y
+        val dz = end.z - start.z
+
+        val stepX = sign(dx).toInt()
+        val stepY = sign(dy).toInt()
+        val stepZ = sign(dz).toInt()
+
+        val tDeltaX = if (stepX == 0) Double.POSITIVE_INFINITY else abs(1.0 / dx)
+        val tDeltaY = if (stepY == 0) Double.POSITIVE_INFINITY else abs(1.0 / dy)
+        val tDeltaZ = if (stepZ == 0) Double.POSITIVE_INFINITY else abs(1.0 / dz)
+
+        var tMaxX = when {
+            stepX > 0 -> (x + 1.0 - start.x) * tDeltaX
+            stepX < 0 -> (start.x - x) * tDeltaX
+            else -> Double.POSITIVE_INFINITY
+        }
+        var tMaxY = when {
+            stepY > 0 -> (y + 1.0 - start.y) * tDeltaY
+            stepY < 0 -> (start.y - y) * tDeltaY
+            else -> Double.POSITIVE_INFINITY
+        }
+        var tMaxZ = when {
+            stepZ > 0 -> (z + 1.0 - start.z) * tDeltaZ
+            stepZ < 0 -> (start.z - z) * tDeltaZ
+            else -> Double.POSITIVE_INFINITY
+        }
+
+        val cursor = BlockPos.MutableBlockPos()
+        var steps = 0
+        while (steps++ < 256) {
+            cursor.set(x, y, z)
+            if (!isPassable(level, cursor)) {
+                val hit = cursor.immutable()
+                val headroomOk = isPassable(level, hit.above()) && isPassable(level, hit.above(2))
+                return WarpResult(hit, headroomOk)
+            }
+            if (x == endX && y == endY && z == endZ) break
+            when {
+                tMaxX <= tMaxY && tMaxX <= tMaxZ -> {
+                    x += stepX
+                    tMaxX += tDeltaX
+                }
+                tMaxY <= tMaxZ -> {
+                    y += stepY
+                    tMaxY += tDeltaY
+                }
+                else -> {
+                    z += stepZ
+                    tMaxZ += tDeltaZ
+                }
+            }
+        }
+        return null
+    }
+}

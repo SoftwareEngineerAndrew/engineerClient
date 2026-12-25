@@ -14,7 +14,7 @@ import adm.line.Run
 object Splits : Feature("splits", on = true) {
     class View(val floor: String, val t: List<Moment>, val tick: Int, val ms: Long, val lag: Long)
 
-    // Top-level settings shown in /adm.
+    // Simple top-level settings shown directly in /adm (matches docs/features.md).
     val style = choiceVal("style", "style", listOf("adm", "odin", "devonian", "skytils"), "adm", visible = true)
     val lagToggle = toggleVal("lag", "lag", true, visible = true)
     val paceToggle = toggleVal("pace", "pace", false, visible = true)

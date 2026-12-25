@@ -210,6 +210,7 @@ interface You : Family {
     override fun handleBundleItemSelectedPacket(p: ServerboundSelectBundleItemPacket) = raw { BundlePick(p.slotId(), p.selectedItemIndex()) }
 
     companion object {
+        fun pollSensitivity() {}
         private var turned = false
         private var second = 0
         var stats: HashMap<String, Int>? = null

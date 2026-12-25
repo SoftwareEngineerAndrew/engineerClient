@@ -12,6 +12,7 @@ import java.util.UUID
 
 // Zero-overhead per-dungeon-run metadata collector that writes <base>.manifest.json beside <base>.admlog on Log.end().
 object RunManifest {
+    var settingsSupplier: (() -> Map<String, Map<String, Any>>?)? = null
     private val GSON = GsonBuilder().setPrettyPrinting().serializeNulls().create()
     private val FLOOR_RE = Regex("""The\s+Catacombs\s*\(([EFM]\d*)\)""", RegexOption.IGNORE_CASE)
     private val TAB_PARTY_RE = Regex(

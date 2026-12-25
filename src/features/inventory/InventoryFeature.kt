@@ -1,7 +1,7 @@
 package adm.features.inventory
 
 import adm.kit.Feature
-import adm.mixin.HoveredSlotAccessor
+import com.engineerclient.mixin.HoveredSlotAccessor
 import com.mojang.blaze3d.platform.InputConstants
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
@@ -59,7 +59,7 @@ object InventoryFeature : Feature("inventory") {
         if (!enabled || !scrollableTooltips) return
         val now = System.currentTimeMillis()
         val screen = Minecraft.getInstance().gui.screen()
-        val slot = if (screen is AbstractContainerScreen<*>) (screen as HoveredSlotAccessor).`adm$hoveredSlot`() else null
+        val slot = if (screen is AbstractContainerScreen<*>) (screen as HoveredSlotAccessor).ecHoveredSlot() else null
         if (resetTooltipOnNew && (slot !== shownFor || now - shownAt > FORGET_AFTER_MS)) {
             panX = 0f
             panY = 0f

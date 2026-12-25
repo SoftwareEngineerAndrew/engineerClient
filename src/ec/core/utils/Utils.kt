@@ -1,0 +1,326 @@
+package adm.ec.utils
+
+import adm.ec.AdmMod
+import adm.ec.settings.AlwaysActive
+import adm.ec.settings.impl.NumberSetting
+import adm.ec.settings.Setting
+import adm.ec.settings.impl.StringSetting
+import adm.kit.Alert
+import adm.line.TextPlain
+import net.minecraft.core.component.DataComponents
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.sounds.SoundEvent
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.phys.Vec3
+import java.io.IOException
+import java.io.InputStream
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.text.DecimalFormat
+import java.time.Duration
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
+
+// --- Chat, titles, commands ---
+
+fun modMessage(message: Any?, prefix: String = "§8[§6EC§8] §f", chatStyle: Boolean = true) {
+    val text = message?.toString() ?: "null"
+    val mc = runCatching { AdmMod.mc }.getOrNull() ?: return
+    val comp = if (message is Component) message else Component.literal(if (chatStyle) "$prefix$text" else text)
+    mc.execute {
+        if (mc.player == null) return@execute
+        mc.gui.chatListener().handleSystemMessage(comp, false)
+    }
+}
+
+fun alert(title: String, subtitle: String = "", playSound: Boolean = true, fadeIn: Int = 4, stay: Int = 35, fadeOut: Int = 8) {
+    Alert.title(title, subtitle, fadeIn, stay, fadeOut)
+}
+
+fun setTitle(title: String, subtitle: String = "", fadeIn: Int = 4, stay: Int = 35, fadeOut: Int = 8) {
+    Alert.title(title, subtitle, fadeIn, stay, fadeOut)
+}
+
+fun sendCommand(command: String) {
+    Alert.sendCommand(command)
+}
+
+// --- Sound helpers ---
+
+fun createSoundSettings(
+    name: String,
+    defaultId: String,
+    defaultVolume: Float = 1f,
+    defaultPitch: Float = 1f,
+    dependency: () -> Boolean = { true },
+): () -> Triple<String, Float, Float> {
+    val id = StringSetting("$name ID", defaultId, 128, desc = "Sound event identifier.")
+    val vol = NumberSetting("$name Volume", defaultVolume.toDouble(), 0.0..2.0, 0.05, desc = "Volume.")
+    val pitch = NumberSetting("$name Pitch", defaultPitch.toDouble(), 0.5..2.0, 0.05, desc = "Pitch.")
+    return { Triple(id.value, vol.value.toFloat(), pitch.value.toFloat()) }
+}
+
+val net.minecraft.network.protocol.game.ClientboundSystemChatPacket.chatText: String
+    get() = content().string
+
+fun modMessage(message: Component, prefix: String = "§8[§6EC§8] §f", chatStyle: Boolean = true) {
+    modMessage(message as Any?, prefix, chatStyle)
+}
+
+fun playSoundSettings(settings: Triple<String, Float, Float>, loud: Boolean = false) {
+    val (idStr, volume, pitch) = settings
+    val id = runCatching { Identifier.parse(idStr.trim().lowercase(Locale.ROOT)) }.getOrNull() ?: return
+    val event = SoundEvent.createVariableRangeEvent(id)
+    playSoundAtPlayer(event, volume, pitch, loud)
+}
+
+fun playSoundAtPlayer(event: SoundEvent, volume: Float = 1f, pitch: Float = 1f, loud: Boolean = false) {
+    Alert.sound(event, if (loud) volume * 1.5f else volume, pitch)
+}
+
+fun playSoundSettings(settings: Triple<String, Float, Float>) = playSoundSettings(settings, false)
+
+fun playSoundAtPlayer(event: SoundEvent, volume: Float = 1f, pitch: Float = 1f) = playSoundAtPlayer(event, volume, pitch, false)
+
+// --- Item helpers ---
+
+val ItemStack.customData: CompoundTag
+    get() {
+        val data = this.get(DataComponents.CUSTOM_DATA) ?: return CompoundTag()
+        return data.copyTag()
+    }
+
+val ItemStack.itemId: String
+    get() {
+        val id = customData.getString("id").orElse("")
+        return id
+    }
+
+val ItemStack.itemUUID: String
+    get() = customData.getString("uuid").orElse("")
+
+val ItemStack.lore: List<Component>
+    get() = this.get(DataComponents.LORE)?.lines() ?: emptyList()
+
+val ItemStack.loreString: List<String>
+    get() = lore.map { it.string }
+
+val ItemStack.hasGlint: Boolean
+    get() = this.hasFoil()
+
+val ItemStack.texture: String?
+    get() {
+        val profile = this.get(DataComponents.PROFILE) ?: return null
+        val prop = profile.partialProfile().properties().get("textures").firstOrNull() ?: return null
+        return prop.value()
+    }
+
+data class SkyblockRarity(val name: String, val color: Color)
+
+fun getSkyblockRarity(lore: List<String>): SkyblockRarity? {
+    for (i in lore.lastIndex downTo 0) {
+        val clean = lore[i].noControlCodes.trim()
+        if (clean.isEmpty()) continue
+        for (pair in RARITIES) {
+            if (clean.startsWith(pair.name) || clean.endsWith(pair.name)) return pair
+        }
+    }
+    return null
+}
+
+private val RARITIES = arrayOf(
+    SkyblockRarity("VERY SPECIAL", Color(0xFFFF5555.toInt())),
+    SkyblockRarity("SPECIAL", Color(0xFFFF5555.toInt())),
+    SkyblockRarity("ULTIMATE", Color(0xFFFF5555.toInt())),
+    SkyblockRarity("DIVINE", Color(0xFF55FFFF.toInt())),
+    SkyblockRarity("MYTHIC", Color(0xFFFF55FF.toInt())),
+    SkyblockRarity("LEGENDARY", Color(0xFFFFAA00.toInt())),
+    SkyblockRarity("EPIC", Color(0xFFAA00AA.toInt())),
+    SkyblockRarity("RARE", Color(0xFF5555FF.toInt())),
+    SkyblockRarity("UNCOMMON", Color(0xFF55FF55.toInt())),
+    SkyblockRarity("COMMON", Color(0xFFFFFFFF.toInt())),
+)
+
+object IrisCompatability {
+    fun shaderPackInUse(): Boolean = false
+}
+
+val ItemStack.isEtherwarpItem: Boolean
+    get() {
+        val data = customData
+        if (data.getByte("ethermerge").orElse(0.toByte()).toInt() == 1) return true
+        val id = itemId
+        return id == "ETHERWARP_CONDUIT"
+    }
+
+val ItemStack.magicalPower: Int
+    get() = 0
+
+// --- String / Number helpers ---
+
+private val CONTROL_CODE_RE = Regex("§.")
+
+val String.noControlCodes: String
+    get() = TextPlain.strip(this)
+
+fun Number.toFixed(decimals: Int = 2): String =
+    String.format(Locale.ROOT, "%.${decimals.coerceAtLeast(0)}f", this.toDouble())
+
+fun formatNumber(value: String): String =
+    value.toDoubleOrNull()?.let { formatNumber(it) } ?: value
+
+fun formatNumber(value: Number): String {
+    val d = value.toDouble()
+    val a = abs(d)
+    return when {
+        a >= 1_000_000_000.0 -> "${(d / 1_000_000_000.0).toFixed(2)}B"
+        a >= 1_000_000.0 -> "${(d / 1_000_000.0).toFixed(2)}M"
+        a >= 1_000.0 -> "${(d / 1_000.0).toFixed(1)}K"
+        else -> DecimalFormat("#,###.##").format(d)
+    }
+}
+
+fun hexText(hex: String, text: String): String = text
+fun hexText(text: String): Component = Component.literal(text)
+
+fun Any?.equalsOneOf(vararg others: Any?): Boolean = others.any { it == this }
+
+fun String.containsOneOf(vararg others: CharSequence, ignoreCase: Boolean = false): Boolean =
+    others.any { this.contains(it, ignoreCase) }
+
+fun String.capitalizeWords(): String =
+    split(' ').joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercaseChar() } }
+
+fun romanToInt(roman: String): Int = adm.line.Blessings.parseRoman(roman.trim())
+
+// --- Math / Entity helpers ---
+
+data class IVec2(val x: Int, val z: Int) {
+    val data: Int get() = (z shl 16) or (x and 0xFFFF)
+}
+
+fun Vec3.addVec(x: Double = 0.0, y: Double = 0.0, z: Double = 0.0): Vec3 =
+    Vec3(this.x + x, this.y + y, this.z + z)
+
+val Entity.renderX: Double get() = this.x
+val Entity.renderY: Double get() = this.y
+val Entity.renderZ: Double get() = this.z
+
+// --- Server stats ---
+
+object ServerUtils {
+    @Volatile var averageTps: Float = 20f
+    @Volatile var averagePing: Float = 0f
+    @Volatile var currentPing: Int = 0
+    @Volatile var tps: Float = 20f
+    @Volatile var ping: Long = 0L
+    @Volatile var serverTicks: Long = 0L
+    @Volatile var lastServerTickNanos: Long = 0L
+    @Volatile var pingTicks: Int = 0
+    @Volatile var lowestPing: Long = 0L
+    @Volatile var lowestPingTicks: Int = 0
+    @Volatile var clientServerTick: Long = 0L
+    @Volatile var serverTick: Long = 0L
+    @Volatile var arrivedMs: Long = 0L
+    val wallMillis: Long get() = System.currentTimeMillis()
+
+    @JvmStatic
+    fun isTickMarker(packet: Any?): Boolean = false
+
+    private var lastTimePacketMs: Long = 0L
+    private val samples = FloatArray(20) { 20f }
+    private var idx = 0
+
+    fun onServerTimePacket() {
+        val now = System.currentTimeMillis()
+        if (lastTimePacketMs != 0L) {
+            val dt = (now - lastTimePacketMs).coerceAtLeast(1L)
+            val est = (20_000f / dt).coerceIn(0f, 20f)
+            samples[idx] = est
+            idx = (idx + 1) % samples.size
+            tps = est
+            averageTps = samples.average().toFloat()
+        }
+        lastTimePacketMs = now
+    }
+
+    fun reset() {
+        lastTimePacketMs = 0L
+        tps = 20f
+        averageTps = 20f
+        samples.fill(20f)
+    }
+}
+
+// --- Zero-alloc caches ---
+
+class FormatCache(
+    private val scale: Int = 100,
+    private val formatter: (Double) -> String,
+) {
+    private var lastKey: Long = Long.MIN_VALUE
+    private var lastValue: String = ""
+
+    operator fun invoke(value: Double): String {
+        val key = Math.round(value * scale)
+        if (key != lastKey) {
+            lastKey = key
+            lastValue = formatter(value)
+        }
+        return lastValue
+    }
+
+    fun clear() {
+        lastKey = Long.MIN_VALUE
+        lastValue = ""
+    }
+}
+
+class NameMemo<T>(private val maxSize: Int = 256, private val compute: (Component) -> T) {
+    constructor(compute: (Component) -> T, maxSize: Int) : this(maxSize, compute)
+
+    private val cache = ConcurrentHashMap<String, T>()
+
+    operator fun invoke(component: Component): T {
+        val key = component.string
+        cache[key]?.let { return it }
+        if (cache.size >= maxSize) cache.clear()
+        val v = compute(component)
+        cache[key] = v
+        return v
+    }
+
+    operator fun get(entity: Any?, component: Component): T = invoke(component)
+    fun get(component: Component): T = invoke(component)
+    fun clear() = cache.clear()
+}
+
+// --- Personal bests ---
+
+class PersonalBest(val owner: Any, val name: String, val formatter: ((String) -> String)? = null) {
+    private val values = ConcurrentHashMap<String, Double>()
+
+    fun time(index: String, time: Double, unit: String = "s", message: String = "", addPBString: Boolean = true, sendOnlyPB: Boolean = false, sendMessage: Boolean = true): Boolean {
+        val prev = values[index]
+        val isBest = prev == null || time < prev
+        if (isBest) values[index] = time
+        if (sendMessage && message.isNotEmpty() && (!sendOnlyPB || isBest)) {
+            val pb = if (addPBString && isBest) " §d(NEW PB!)" else ""
+            val formatted = formatter?.invoke("${time.toFixed(2)}$unit") ?: "${time.toFixed(2)}$unit"
+            modMessage("$message $formatted$pb")
+        }
+        return isBest
+    }
+
+    fun get(index: String): Double? = values[index]
+    fun set(index: String, value: Double) { values[index] = value }
+    fun clear() = values.clear()
+}

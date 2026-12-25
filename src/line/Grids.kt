@@ -618,7 +618,7 @@ object Grids {
         return (chunkMinY.toLong() shl 32) or (chunkMaxY.toLong() and 0xffffffffL)
     }
 
-    private fun expectedOverlay(col: Int, y: Int, pos16: Int, ovMap: Int2IntOpenHashMap?, secPuz: Int2IntOpenHashMap?, doorHere: Boolean): Int {
+    private inline fun expectedOverlay(col: Int, y: Int, pos16: Int, ovMap: Int2IntOpenHashMap?, secPuz: Int2IntOpenHashMap?, doorHere: Boolean): Int {
         if (ovMap != null) {
             val k = ovMap.get(pos16)
             if (k >= 0) return k

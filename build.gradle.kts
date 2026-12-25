@@ -19,6 +19,13 @@ repositories {
     mavenCentral()
     maven("https://repo.hypixel.net/repository/Hypixel/")
     maven("https://api.modrinth.com/maven")
+    maven("https://maven.terraformersmc.com/") {
+        content { includeGroup("com.terraformersmc") }
+    }
+}
+
+configure<net.fabricmc.loom.api.LoomGradleExtensionAPI> {
+    accessWidenerPath.set(file("res/adm.accesswidener"))
 }
 
 val genLinesDir = layout.buildDirectory.dir("generated/lines")
@@ -232,6 +239,9 @@ dependencies {
     "include"("org.tukaani:xz:1.10")
     compileOnly("net.hypixel:mod-api:1.0.2")
     "include"("maven.modrinth:hypixel-mod-api:1.0.2+build.1+mc26.1")
+    compileOnly("maven.modrinth:sodium:mc26.3-0.9.4-fabric")
+    compileOnly("maven.modrinth:iris:1.11.5+26.3-fabric")
+    compileOnly("com.terraformersmc:modmenu:21.0.0-beta.1")
 
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

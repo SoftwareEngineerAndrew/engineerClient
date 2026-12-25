@@ -29,10 +29,27 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
             if (!value && clockUs === LIVE_CLOCK_US) clockUs = null
             else if (value && clockUs == null) clockUs = LIVE_CLOCK_US
         }
-    // every packet as a raw event once the log keeps raw
+    // every packet as a raw event: the run harness, and the log once it keeps raw
     var all = false
-    // cosmetics and mining progress go on the log too: the recording's extras setting
+    // extras / lossless compatibility hooks (driven by adm.mixin.ConnectionMixin / PacketProcessorMixin / MouseHandlerMixin)
     var extras = false
+    @Volatile var async = false
+    @JvmField @Volatile var inDungeon = false
+    @JvmField @Volatile var enabled = false
+    var hideChat: ((String) -> Boolean)? = null
+    @Volatile var liveServerIp: String? = null
+    @Volatile var livePlayerUuid: String? = null
+    @Volatile var livePlayerName: String? = null
+    @Volatile var liveEnabledSettings: Map<String, Map<String, Any>>? = null
+
+    fun captureEnvSnapshot(): AsyncEncoder.EnvSnapshot? = null
+    internal fun takeDirect(p: Packet<*>, dir: Int) = take(p, dir)
+    internal fun recordPongDirect(ms: Int) {
+        if (Rooms.on) {
+            write(SessRtt(ms))
+            RunManifest.recordRtt(ms)
+        }
+    }
     var tap: ((Event) -> Unit)? = null
     var stats: HashMap<String, Int>? = null
     var tick = 0
@@ -166,7 +183,7 @@ interface Family : ClientGamePacketListener, ClientConfigurationPacketListener, 
     override fun isAcceptingMessages() = true
 }
 
-// Protocol bookkeeping and ignored packets.
+// The protocol's own bookkeeping, and what can't happen or can't change a run (docs/raw.md "Dropped").
 interface Dropped : Family {
     override fun handleAcceptCodeOfConduct(p: ServerboundAcceptCodeOfConductPacket) = Encoder.drop()
     override fun handleAwardStats(p: ClientboundAwardStatsPacket) = Encoder.drop()

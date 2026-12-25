@@ -11,10 +11,13 @@ import kotlin.reflect.KProperty
 abstract class Feature(val id: String, on: Boolean = true) {
     internal val settings = LinkedHashMap<String, Setting<*>>()
 
+    internal var onEnabledChanged: ((Boolean) -> Unit)? = null
+
     var enabled = on
         set(v) {
             if (field == v) return
             field = v
+            onEnabledChanged?.invoke(v)
             Bus.rebuild()
             Settings.touch()
             Settings.save()

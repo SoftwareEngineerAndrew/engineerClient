@@ -951,7 +951,7 @@ object Mobs {
             }
             mob.lastData = cur
             if (def != null) {
-                ps.dataDef = def
+                ps!!.dataDef = def
                 return true
             }
             flush()
@@ -1435,7 +1435,7 @@ object Mobs {
 
     internal fun predMobVy(prevSvy: Int): Int = (((prevSvy / 8000.0 - 0.08) * DRAG_98) * 8000.0).toInt()
 
-    // Low-level LpVec3, 1/8000, IEEE-754 ordered & length helpers
+    // --- Low-level LpVec3, 1/8000, IEEE-754 ordered & length helpers ---
 
     private fun lpPackUnit(d: Double): Int = Math.round((d * 0.5 + 0.5) * MAX_Q).toInt()
     private fun lpUnpack(q: Int, sd: Double): Double = (minOf(q and 32767, 32766).toDouble() * 2.0 / MAX_Q - 1.0) * sd
