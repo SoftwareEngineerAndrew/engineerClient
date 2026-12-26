@@ -159,18 +159,19 @@ object AeternaModule : Module(
     }
 
     private fun syncGuiWave() {
+        val on = Aeterna.enabled
         Aeterna.guiItemCache = guiItemCacheSetting
-        io.github.aeterna.gui.GuiWaveStats.itemModelInputs = guiItemModelInputs
-        io.github.aeterna.gui.GuiWaveStats.itemCacheShadow = guiItemCacheSetting && guiItemShadow
-        io.github.aeterna.gui.GuiWaveStats.tooltipContributors = guiTooltipContributors
-        io.github.aeterna.gui.GuiWaveStats.slotPlanPerProvider = guiSlotPerProvider
-        io.github.aeterna.gui.GuiWaveStats.slotPlanShadow = guiSlotShadow
-        io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail
-        io.github.aeterna.gui.GuiWaveStats.atlasGlintReplay = guiGlintReplay
-        io.github.aeterna.gui.GuiWaveStats.skipMenuBlur = guiSkipMenuBlur && Aeterna.enabled
-        io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf
-        io.github.aeterna.latency.InstantMenuCursor.enabled = guiInstantCursor
-        if (!guiInstantCursor) io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(false)
+        io.github.aeterna.gui.GuiWaveStats.itemModelInputs = guiItemModelInputs && on
+        io.github.aeterna.gui.GuiWaveStats.itemCacheShadow = guiItemCacheSetting && guiItemShadow && on
+        io.github.aeterna.gui.GuiWaveStats.tooltipContributors = guiTooltipContributors && on
+        io.github.aeterna.gui.GuiWaveStats.slotPlanPerProvider = guiSlotPerProvider && on
+        io.github.aeterna.gui.GuiWaveStats.slotPlanShadow = guiSlotShadow && on
+        io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail && on
+        io.github.aeterna.gui.GuiWaveStats.atlasGlintReplay = guiGlintReplay && on
+        io.github.aeterna.gui.GuiWaveStats.skipMenuBlur = guiSkipMenuBlur && on
+        io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf && on
+        io.github.aeterna.latency.InstantMenuCursor.enabled = guiInstantCursor && on
+        if (!io.github.aeterna.latency.InstantMenuCursor.enabled) io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(false)
         io.github.aeterna.latency.MouseLateLatch.enabled = mouseLateLatch && Aeterna.enabled
         io.github.aeterna.latency.SameTickCamera.enabled = sameTickCamera && Aeterna.enabled
         io.github.aeterna.latency.FramePerspective.enabled = framePerspective && Aeterna.enabled
@@ -811,33 +812,33 @@ object AeternaModule : Module(
         io.github.aeterna.MobInterpolation.sync()
         mobHudOn = wantEnabled && mobSmoothHud.enabled
 
-        HudWaveStats.eventOverlays = waveEventOverlays
-        HudWaveStats.hotbarVersioning = waveHotbarVersioning
-        HudWaveStats.skipIdleThirdParty = waveSkipThirdParty
-        HudWaveStats.tabLayer = waveTabLayer
-        HudWaveStats.slotPlan = waveSlotPlan
-        HudWaveStats.tooltipCache = waveTooltipCache
-        HudWaveStats.atlasBatch = waveAtlasBatch
-        HudWaveStats.atlasPresize = waveAtlasPresize
-        HudWaveStats.warmPoolPeak = waveWarmPoolPeak
-        HudWaveStats.zeroAllocFrame = waveZeroAllocFrame
-        HudWaveStats.cameraOverlayPlan = waveCameraPlan
-        HudWaveStats.vignetteTickCache = waveVignetteCache
-        HudWaveStats.contentHash = waveContentHash
-        HudWaveStats.partialUnits = wavePartialUnits
-        HudWaveStats.splitChurnLayers = waveSplitChurn
-        HudWaveStats.noDepthTargets = waveNoDepth
-        io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit
+        HudWaveStats.eventOverlays = waveEventOverlays && wantEnabled
+        HudWaveStats.hotbarVersioning = waveHotbarVersioning && wantEnabled
+        HudWaveStats.skipIdleThirdParty = waveSkipThirdParty && wantEnabled
+        HudWaveStats.tabLayer = waveTabLayer && wantEnabled
+        HudWaveStats.slotPlan = waveSlotPlan && wantEnabled
+        HudWaveStats.tooltipCache = waveTooltipCache && wantEnabled
+        HudWaveStats.atlasBatch = waveAtlasBatch && wantEnabled
+        HudWaveStats.atlasPresize = waveAtlasPresize && wantEnabled
+        HudWaveStats.warmPoolPeak = waveWarmPoolPeak && wantEnabled
+        HudWaveStats.zeroAllocFrame = waveZeroAllocFrame && wantEnabled
+        HudWaveStats.cameraOverlayPlan = waveCameraPlan && wantEnabled
+        HudWaveStats.vignetteTickCache = waveVignetteCache && wantEnabled
+        HudWaveStats.contentHash = waveContentHash && wantEnabled
+        HudWaveStats.partialUnits = wavePartialUnits && wantEnabled
+        HudWaveStats.splitChurnLayers = waveSplitChurn && wantEnabled
+        HudWaveStats.noDepthTargets = waveNoDepth && wantEnabled
+        io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit && wantEnabled
         HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
-        HudWaveStats.perFrameKeys = wavePerFrameKeys
-        HudWaveStats.epochKeys = waveEpochKeys
-        HudWaveStats.epochKeysShadow = waveEpochShadow
-        HudWaveStats.contentKeyed = waveContentKeyed
-        HudWaveStats.volatileRecapture = waveVolatileRecapture
-        HudWaveStats.exactBlitUv = waveExactBlitUv
-        HudWaveStats.oncePerTickPackets = waveOncePerTickPackets
-        HudWaveStats.liveHotbarSlots = waveLiveHotbarSlots
-        HudWaveStats.volatilePassThrough = wavePassThrough
+        HudWaveStats.perFrameKeys = wavePerFrameKeys && wantEnabled
+        HudWaveStats.epochKeys = waveEpochKeys && wantEnabled
+        HudWaveStats.epochKeysShadow = waveEpochShadow && wantEnabled
+        HudWaveStats.contentKeyed = waveContentKeyed && wantEnabled
+        HudWaveStats.volatileRecapture = waveVolatileRecapture && wantEnabled
+        HudWaveStats.exactBlitUv = waveExactBlitUv && wantEnabled
+        HudWaveStats.oncePerTickPackets = waveOncePerTickPackets && wantEnabled
+        HudWaveStats.liveHotbarSlots = waveLiveHotbarSlots && wantEnabled
+        HudWaveStats.volatilePassThrough = wavePassThrough && wantEnabled
         syncGuiWave()
     }
 

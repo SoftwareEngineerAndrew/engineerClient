@@ -215,6 +215,7 @@ object Adm : ClientModInitializer {
                     .then(literal("folder").executes { AdrFeature.printFolder(); 1 })
             )
             Commands.register(d)
+            com.engineerclient.skyblock.pv.PvCommand.register(d)
         }
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
             val down = mc.gui.screen() == null && InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)

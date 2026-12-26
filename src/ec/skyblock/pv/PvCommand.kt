@@ -18,6 +18,7 @@ object PvCommand {
 
     fun register(dispatcher: CommandDispatcher<FabricClientCommandSource>) {
         dispatcher.register(buildNode("admpv"))
+        dispatcher.register(buildNode("ecpv"))
         if (!FabricLoader.getInstance().isModLoaded("skyblockpv")) {
             dispatcher.register(buildNode("pv"))
         }
