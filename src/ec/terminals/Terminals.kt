@@ -38,6 +38,11 @@ object Terminals : Module(
     val vanillaScale by NumberSetting("Vanilla Scale", 3, 1..6, 1, desc = "GUI scale while a terminal is open (6 is auto).").withDependency { solverDrop && style == Style.VANILLA }
     val hideItems by BooleanSetting("Hide Items", true, desc = "Vanilla: only the slots to click are drawn.").withDependency { solverDrop && style == Style.VANILLA }
     val rubixMode by SelectorSetting("Rubix Mode", RubixMode.FEWEST_CLICKS, desc = "Fewest Clicks and Least Movement mix in right clicks (on high ping, Left Clicks Only avoids waiting on right-click confirmations); Least Movement marks the next pane on the fastest mouse path.").withDependency { solverDrop }
+    val panesSolver by BooleanSetting("Panes Solver", true, desc = "Solves Correct all the panes terminals.").withDependency { solverDrop && solver }
+    val rubixSolver by BooleanSetting("Rubix Solver", true, desc = "Solves Change all to same color terminals.").withDependency { solverDrop && solver }
+    val numbersSolver by BooleanSetting("Numbers Solver", true, desc = "Solves Click in order terminals.").withDependency { solverDrop && solver }
+    val startsWithSolver by BooleanSetting("Starts With Solver", true, desc = "Solves What starts with terminals.").withDependency { solverDrop && solver }
+    val selectSolver by BooleanSetting("Select All Solver", true, desc = "Solves Select all the items terminals.").withDependency { solverDrop && solver }
     val melodySolver by BooleanSetting("Melody Solver", true, desc = "Solves melody too.").withDependency { solverDrop }
     val melodySkip by BooleanSetting("Melody Skip", false, desc = "After a row's click, lets you click the next row's button before it lights up, betting on the same column; wrong costs 1s.").withDependency { solverDrop && melodySolver }
     val melodyPingAdjust by BooleanSetting("Ping-Adjusted Melody Timing", true, desc = "Shifts the Melody approach bar and metronome ding earlier by your live ping, adapting to server TPS, so your manual clicks land on time at Hypixel.").withDependency { solverDrop && melodySolver }
@@ -183,6 +188,7 @@ object Terminals : Module(
 
     private val simDrop by DropdownSetting("Simulator", false, desc = "The terminal simulator (/termsim).")
     val simPing by NumberSetting("Simulator Ping", 0, 0..500, 10, desc = "Delay before the simulator answers a click.", unit = "ms").withDependency { simDrop }
+    val simCloseOnFinish by BooleanSetting("Close Sim On Finish", true, desc = "Closes the terminal simulator GUI automatically after finishing a terminal.").withDependency { simDrop }
     val hoverTerms by BooleanSetting("Hover Terms", false, desc = "Hovering the slot to click clicks it (simulator only).").withDependency { simDrop }
     val simWorstRng by BooleanSetting("Worst RNG", false, desc = "Simulator only: forces realistic worst-case Hypixel boards (15/15 Panes, 10-click Rubix, zig-zag Numbers, 6 spread Select All, 12 Starts With, and longest Melody back-and-forth).").withDependency { simDrop }
     private val openSim by ActionSetting("Open Simulator", desc = "Opens the simulator.") { TermSimulator.open() }.withDependency { simDrop }
@@ -191,6 +197,15 @@ object Terminals : Module(
     val termSimPBs = PersonalBest(this, "TermsimPBs") { TermTimes.format(it) }
 
     val solverOn get() = enabled && solver
+
+    fun isTypeEnabled(type: TerminalTypes): Boolean = when (type) {
+        TerminalTypes.PANES -> panesSolver
+        TerminalTypes.RUBIX -> rubixSolver
+        TerminalTypes.NUMBERS -> numbersSolver
+        TerminalTypes.STARTS_WITH -> startsWithSolver
+        TerminalTypes.SELECT -> selectSolver
+        TerminalTypes.MELODY -> melodySolver
+    }
     val soundsOn get() = enabled && sounds
     val mutesClicks get() = enabled && muteClicks
     val termOpenOn get() = enabled && termOpen

@@ -4,7 +4,7 @@ import adm.kit.Settings
 
 interface Canvas {
     fun fill(x1: Int, y1: Int, x2: Int, y2: Int, colour: Int)
-    fun text(s: String, x: Int, y: Int, colour: Int, shadow: Boolean = false)
+    fun text(s: String, x: Int, y: Int, colour: Int, shadow: Boolean = true)
     fun width(s: String): Int
     val line: Int
     val pixel: Int get() = 2

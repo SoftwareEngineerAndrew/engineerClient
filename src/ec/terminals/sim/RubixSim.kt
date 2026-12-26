@@ -26,7 +26,7 @@ class RubixSim : TermSimGUI(TerminalTypes.RUBIX.termName, TerminalTypes.RUBIX.wi
         val step = if (button == 1) cycle.size - 1 else 1
         slot.setSlot(unnamed(cycle[(at + step) % cycle.size]))
         val first = menu.slots[grid[0]].item.item
-        if (grid.all { menu.slots[it].item.item === first }) TerminalUtils.lastTermOpened?.onComplete()
+        if (grid.all { menu.slots[it].item.item === first }) finishSim()
         super.slotClick(slot, button)
     }
 

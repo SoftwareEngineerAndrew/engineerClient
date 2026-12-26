@@ -201,7 +201,21 @@ enum class RoomShape(val tileAmount: Int = 1) {
 }
 
 enum class RoomRotation(val degrees: Int) {
-    NONE(0), DEG90(90), DEG180(180), DEG270(270), UNKNOWN(0),
+    SOUTH(0), WEST(90), NORTH(180), EAST(270), UNKNOWN(0);
+
+    companion object {
+        val NONE = SOUTH
+        val DEG90 = WEST
+        val DEG180 = NORTH
+        val DEG270 = EAST
+
+        fun fromTurn(turn: Int): RoomRotation = when (turn and 3) {
+            0 -> SOUTH
+            1 -> WEST
+            2 -> NORTH
+            else -> EAST
+        }
+    }
 }
 
 enum class DoorType {
@@ -238,19 +252,82 @@ class DungeonRoom(
     val type: RoomType get() = data.type
     val secrets: Int get() = data.secrets
     val shape: RoomShape get() = data.shape
-    val tiles: List<IVec2> get() = components
+    val gridTiles: MutableList<IVec2> = ArrayList()
+    val tiles: List<IVec2> get() = gridTiles
     var foundSecrets: Int = 0
     var isViewable: Boolean = true
     var shouldShowName: Boolean = true
     var walkedInto: Boolean = false
+    var onMap: Boolean = false
     val clayPos: net.minecraft.core.BlockPos
-        get() = components.firstOrNull()?.let { net.minecraft.core.BlockPos(it.x, 69, it.z) }
-            ?: net.minecraft.core.BlockPos.ZERO
+        get() {
+            if (gridTiles.isEmpty()) {
+                return components.firstOrNull()?.let { net.minecraft.core.BlockPos(it.x, 69, it.z) }
+                    ?: net.minecraft.core.BlockPos.ZERO
+            }
+            val minI = gridTiles.minOf { it.x }
+            val maxI = gridTiles.maxOf { it.x }
+            val minJ = gridTiles.minOf { it.z }
+            val maxJ = gridTiles.maxOf { it.z }
+            val minX = -200 + 32 * minI
+            val maxX = -200 + 32 * maxI + 30
+            val minZ = -200 + 32 * minJ
+            val maxZ = -200 + 32 * maxJ + 30
+            return when (rotation) {
+                RoomRotation.WEST -> net.minecraft.core.BlockPos(maxX, 69, minZ)
+                RoomRotation.NORTH -> net.minecraft.core.BlockPos(maxX, 69, maxZ)
+                RoomRotation.EAST -> net.minecraft.core.BlockPos(minX, 69, maxZ)
+                else -> net.minecraft.core.BlockPos(minX, 69, minZ)
+            }
+        }
 
-    fun getRelativeCoords(pos: net.minecraft.core.BlockPos): net.minecraft.core.BlockPos = pos
-    fun getRealCoords(pos: net.minecraft.core.BlockPos): net.minecraft.core.BlockPos = pos
-    fun getRelativeCoords(pos: net.minecraft.world.phys.Vec3): net.minecraft.world.phys.Vec3 = pos
-    fun getRealCoords(pos: net.minecraft.world.phys.Vec3): net.minecraft.world.phys.Vec3 = pos
+    fun getRelativeCoords(pos: net.minecraft.core.BlockPos): net.minecraft.core.BlockPos {
+        val cp = clayPos
+        val dx = pos.x - cp.x
+        val dz = pos.z - cp.z
+        return when (rotation) {
+            RoomRotation.SOUTH -> net.minecraft.core.BlockPos(dx, pos.y, dz)
+            RoomRotation.WEST -> net.minecraft.core.BlockPos(dz, pos.y, -dx)
+            RoomRotation.NORTH -> net.minecraft.core.BlockPos(-dx, pos.y, -dz)
+            RoomRotation.EAST -> net.minecraft.core.BlockPos(-dz, pos.y, dx)
+            RoomRotation.UNKNOWN -> net.minecraft.core.BlockPos(dx, pos.y, dz)
+        }
+    }
+
+    fun getRealCoords(pos: net.minecraft.core.BlockPos): net.minecraft.core.BlockPos {
+        val cp = clayPos
+        return when (rotation) {
+            RoomRotation.SOUTH -> net.minecraft.core.BlockPos(cp.x + pos.x, pos.y, cp.z + pos.z)
+            RoomRotation.WEST -> net.minecraft.core.BlockPos(cp.x - pos.z, pos.y, cp.z + pos.x)
+            RoomRotation.NORTH -> net.minecraft.core.BlockPos(cp.x - pos.x, pos.y, cp.z - pos.z)
+            RoomRotation.EAST -> net.minecraft.core.BlockPos(cp.x + pos.z, pos.y, cp.z - pos.x)
+            RoomRotation.UNKNOWN -> net.minecraft.core.BlockPos(cp.x + pos.x, pos.y, cp.z + pos.z)
+        }
+    }
+
+    fun getRelativeCoords(pos: net.minecraft.world.phys.Vec3): net.minecraft.world.phys.Vec3 {
+        val cp = clayPos
+        val dx = pos.x - cp.x
+        val dz = pos.z - cp.z
+        return when (rotation) {
+            RoomRotation.SOUTH -> net.minecraft.world.phys.Vec3(dx, pos.y, dz)
+            RoomRotation.WEST -> net.minecraft.world.phys.Vec3(dz, pos.y, -dx)
+            RoomRotation.NORTH -> net.minecraft.world.phys.Vec3(-dx, pos.y, -dz)
+            RoomRotation.EAST -> net.minecraft.world.phys.Vec3(-dz, pos.y, dx)
+            RoomRotation.UNKNOWN -> net.minecraft.world.phys.Vec3(dx, pos.y, dz)
+        }
+    }
+
+    fun getRealCoords(pos: net.minecraft.world.phys.Vec3): net.minecraft.world.phys.Vec3 {
+        val cp = clayPos
+        return when (rotation) {
+            RoomRotation.SOUTH -> net.minecraft.world.phys.Vec3(cp.x + pos.x, pos.y, cp.z + pos.z)
+            RoomRotation.WEST -> net.minecraft.world.phys.Vec3(cp.x - pos.z, pos.y, cp.z + pos.x)
+            RoomRotation.NORTH -> net.minecraft.world.phys.Vec3(cp.x - pos.x, pos.y, cp.z - pos.z)
+            RoomRotation.EAST -> net.minecraft.world.phys.Vec3(cp.x + pos.z, pos.y, cp.z - pos.x)
+            RoomRotation.UNKNOWN -> net.minecraft.world.phys.Vec3(cp.x + pos.x, pos.y, cp.z + pos.z)
+        }
+    }
 }
 
 class DungeonDoor(
@@ -299,6 +376,12 @@ object DungeonScan {
         val ch = Dungeon.changes
         if (ch == lastChanges) return
         lastChanges = ch
+        val prevRoomState = HashMap<String, DungeonRoom>(rooms.size)
+        for (r in rooms) prevRoomState[r.name] = r
+        val prevOpenDoors = HashSet<Long>()
+        for (d in doors) {
+            if (d.opened) prevOpenDoors.add((d.x.toLong() shl 32) xor (d.z.toLong() and 0xFFFFFFFFL))
+        }
         rooms.clear()
         doors.clear()
         for (t in tiles) { t.room = null; t.door = null }
@@ -315,12 +398,25 @@ object DungeonScan {
             }
             val shape = inferShape(lr.cells)
             val data = RoomData(lr.kind.name, rType, lr.kind.secrets.coerceAtLeast(0), shape = shape)
-            val rot = RoomRotation.entries.getOrElse(lr.turn) { RoomRotation.UNKNOWN }
-            val dr = DungeonRoom(lr.kind.name, data, rot)
+            val rot = RoomRotation.fromTurn(lr.turn)
+            val prev = prevRoomState[lr.kind.name]
+            val dr = DungeonRoom(
+                lr.kind.name,
+                data,
+                rot,
+                checkmark = prev?.checkmark ?: MapCheckmark.NONE,
+                isExplored = prev?.isExplored ?: false,
+            )
+            if (prev != null) {
+                dr.foundSecrets = prev.foundSecrets
+                dr.walkedInto = prev.walkedInto
+                dr.onMap = prev.onMap
+            }
             for (cell in lr.cells) {
                 val i = cell / 6
                 val j = cell % 6
                 dr.components += IVec2(startX + i * roomGap, startY + j * roomGap)
+                dr.gridTiles += IVec2(i, j)
                 val ti = j * 6 + i
                 if (ti in tiles.indices) tiles[ti].room = dr
             }
@@ -336,11 +432,12 @@ object DungeonScan {
             val j = cell % 6
             if (i !in 0..5 || j !in 0..5) continue
             val kindName = runCatching { adm.line.Catalogue.door(stamp) }.getOrNull().orEmpty().lowercase()
+            val isOpen = kindName.endsWith("-open") || kindName == "opening"
             val dType = when {
                 kindName.contains("wither") -> DoorType.WITHER
                 kindName.contains("blood") -> DoorType.BLOOD
                 kindName.contains("entrance") -> DoorType.ENTRANCE
-                kindName.contains("normal") -> DoorType.NORMAL
+                kindName.contains("opening") || kindName.contains("normal") -> DoorType.NORMAL
                 else -> DoorType.UNKNOWN
             }
             val dx = startX + i * roomGap + if (east) 16 else 0
@@ -352,7 +449,8 @@ object DungeonScan {
             } else {
                 if (j + 1 < 6) (j + 1) * 6 + i else -1
             }
-            val door = DungeonDoor(dx, dz, dType, dRot, opened = false, originTileIndex = originTi, destinationTileIndex = destTi)
+            val dKey = (dx.toLong() shl 32) xor (dz.toLong() and 0xFFFFFFFFL)
+            val door = DungeonDoor(dx, dz, dType, dRot, opened = isOpen || dKey in prevOpenDoors, originTileIndex = originTi, destinationTileIndex = destTi)
             doors += door
             if (originTi in tiles.indices && tiles[originTi].door == null) {
                 tiles[originTi].door = door
@@ -421,6 +519,23 @@ object DungeonListener {
 
     val dungeonStats = DungeonStats()
     val puzzles: MutableList<Puzzle> = CopyOnWriteArrayList()
+
+    fun syncPuzzlesFromScore() {
+        val map = DungeonScore.puzzleStates
+        if (map.isEmpty()) {
+            if (puzzles.isNotEmpty()) puzzles.clear()
+            return
+        }
+        puzzles.clear()
+        for ((name, state) in map) {
+            val status = when (state) {
+                1 -> PuzzleStatus.Completed
+                -1 -> PuzzleStatus.Failed
+                else -> PuzzleStatus.Incomplete
+            }
+            puzzles += Puzzle(displayName = name, status = status, roomName = name)
+        }
+    }
     val dungeonTeammates: List<DungeonPlayer> get() = DungeonUtils.dungeonTeammates
     val dungeonTeammatesNoSelf: List<DungeonPlayer> get() = DungeonUtils.dungeonTeammatesNoSelf
     val leapTeammates: List<DungeonPlayer> get() = DungeonUtils.leapTeammates
@@ -464,9 +579,18 @@ object DungeonUtils {
     val currentRoom: DungeonRoom?
         get() {
             DungeonScan.syncFromLine()
-            if (!adm.line.Pose.known) return null
-            val i = kotlin.math.floor((adm.line.Pose.x - (DungeonScan.startX - 16)).toDouble() / DungeonScan.roomGap).toInt()
-            val j = kotlin.math.floor((adm.line.Pose.z - (DungeonScan.startY - 16)).toDouble() / DungeonScan.roomGap).toInt()
+            val px: Double
+            val pz: Double
+            if (adm.line.Pose.known) {
+                px = adm.line.Pose.x
+                pz = adm.line.Pose.z
+            } else {
+                val player = adm.ec.AdmMod.mc.player ?: return null
+                px = player.x
+                pz = player.z
+            }
+            val i = kotlin.math.floor((px - (DungeonScan.startX - 16)).toDouble() / DungeonScan.roomGap).toInt()
+            val j = kotlin.math.floor((pz - (DungeonScan.startY - 16)).toDouble() / DungeonScan.roomGap).toInt()
             if (i !in 0..5 || j !in 0..5) return null
             return DungeonScan.tiles[j * 6 + i].room
         }
@@ -558,7 +682,10 @@ object DungeonUtils {
         return (skill + explore + 100 + bonus).toInt()
     }
 
-    fun getRelativeCoords(pos: IVec2, room: DungeonRoom): IVec2 = pos
+    fun getRelativeCoords(pos: IVec2, room: DungeonRoom): IVec2 {
+        val bp = room.getRelativeCoords(net.minecraft.core.BlockPos(pos.x, 69, pos.z))
+        return IVec2(bp.x, bp.z)
+    }
 }
 
 // --- ActionBarListener & shared regex ---

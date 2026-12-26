@@ -19,7 +19,21 @@ object Croesus : Module("Croesus")
 object InvincibilityTimer : Module("Invincibility Timer")
 object MageBeam : Module("Mage Beam")
 object MapInfo : Module("Map Info")
-object SecretClicked : Module("Secret Clicked")
+object SecretClicked {
+    val enabled: Boolean get() = adm.ec.features.dungeon.SecretClicked.enabled
+    val settings: MutableList<adm.ec.settings.Setting<*>> get() = adm.ec.features.dungeon.SecretClicked.settings
+    fun <S : adm.ec.settings.Setting<*>> registerSetting(setting: S): S =
+        adm.ec.features.dungeon.SecretClicked.registerSetting(setting)
+    fun HUD(
+        name: String,
+        desc: String = "",
+        toggleable: Boolean = true,
+        x: Int = 10,
+        y: Int = 10,
+        scale: Float = 1f,
+        render: net.minecraft.client.gui.GuiGraphicsExtractor.(Boolean) -> Pair<Int, Int>,
+    ) = adm.ec.features.dungeon.SecretClicked.HUD(name, desc, toggleable, x, y, scale, render)
+}
 
 object LeapMenu : Module("Leap Menu") {
     enum class Sorting { ODDBALL, NAME, CLASS, CUSTOM, DEFAULT }

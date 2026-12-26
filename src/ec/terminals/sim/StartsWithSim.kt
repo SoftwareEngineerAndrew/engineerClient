@@ -48,7 +48,7 @@ class StartsWithSim(private val letter: String = letters.random()) : TermSimGUI(
         if (stack.item in alwaysGlint) pickedGlinting += slot.index
         stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true)
         slot.setSlot(stack)
-        if (guiInventorySlots.all { !matches(it.item) || picked(it) }) TerminalUtils.lastTermOpened?.onComplete()
+        if (guiInventorySlots.all { !matches(it.item) || picked(it) }) finishSim()
         super.slotClick(slot, button)
     }
 

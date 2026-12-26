@@ -84,7 +84,8 @@ object Adm : ClientModInitializer {
         Settings.load(features)
         runCatching { ImportFeature.importIfFirstRun() }
             .onFailure { adm.ec.AdmMod.logger.warn("Legacy config import failed on startup", it) }
-        adm.ec.core.EngineerClientModules.registerAll()
+        runCatching { adm.ec.core.EngineerClientModules.registerAll() }
+            .onFailure { adm.ec.AdmMod.logger.warn("EngineerClientModules register failed", it) }
         runCatching {
             val admFile = Settings.configDir.resolve("adm.json")
             if (java.nio.file.Files.isRegularFile(admFile)) {
@@ -99,6 +100,28 @@ object Adm : ClientModInitializer {
         MenuHost.tabs = adm.ec.features.ModuleManager.buildUnifiedTabs(baseTabs)
         MenuHost.init()
         adm.ec.events.EventDispatcher.install()
+        runCatching { com.engineerclient.hud.HudPhases.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("HudPhases install failed", it) }
+        runCatching { com.engineerclient.render.overlay.WorldOverlays.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("WorldOverlays install failed", it) }
+        runCatching { com.engineerclient.dungeon.ClearInfo.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("ClearInfo install failed", it) }
+        runCatching { com.engineerclient.dungeon.SecretWaypoints.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("SecretWaypoints install failed", it) }
+        runCatching { com.engineerclient.dungeon.TicTacToeSolver.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("TicTacToeSolver install failed", it) }
+        runCatching { com.engineerclient.waterboard.WaterBoardSolver.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("WaterBoardSolver install failed", it) }
+        runCatching { com.engineerclient.dungeon.CreeperBeamsDing.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("CreeperBeamsDing install failed", it) }
+        runCatching { com.engineerclient.devices.Devices.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Devices install failed", it) }
+        runCatching { com.engineerclient.terminals.Terminals.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Terminals install failed", it) }
+        runCatching { com.engineerclient.terminals.TerminalSection.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("TerminalSection install failed", it) }
+        runCatching { com.engineerclient.splits.DungeonSplits.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("DungeonSplits install failed", it) }
         adm.ec.features.ModuleManager.loadConfig()
         runCatching { io.github.aeterna.Aeterna.initFromEngineerClient() }
             .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }
@@ -244,6 +267,23 @@ object Adm : ClientModInitializer {
                     .executes { AdrFeature.printStatus(); 1 }
                     .then(literal("status").executes { AdrFeature.printStatus(); 1 })
                     .then(literal("folder").executes { AdrFeature.printFolder(); 1 })
+            )
+            d.register(
+                literal("termsim")
+                    .executes { com.engineerclient.terminals.TermSimulator.open(); 1 }
+                    .then(literal("random").executes {
+                        com.engineerclient.terminals.TermSimulator.openRandomTerminal(com.engineerclient.terminals.Terminals.simPing.toLong())
+                        1
+                    })
+                    .then(literal("inf").executes {
+                        com.engineerclient.practice.InfNumbersSim.open(com.engineerclient.terminals.Terminals.simPing.toLong())
+                        1
+                    })
+                    .then(argument("ping", IntegerArgumentType.integer(0, 1000)).executes { ctx ->
+                        val ping = IntegerArgumentType.getInteger(ctx, "ping")
+                        com.engineerclient.terminals.sim.StartGUI.open(ping.toLong())
+                        1
+                    })
             )
             Commands.register(d)
             com.engineerclient.skyblock.pv.PvCommand.register(d)

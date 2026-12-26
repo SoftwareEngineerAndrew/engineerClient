@@ -173,6 +173,7 @@ object PuzzleSolvers : Module(
             if (blazeSolver.value) BlazePuzzle.onTick(mc, blazeSendComplete.value)
             if (beamsSolver.value) CreeperBeamsPuzzle.onTick(mc, beamsTuning())
             if (icePathRoute.value || icePathBlockWrongHits.value) IcePathPuzzle.onTick(mc)
+            if (weirdosSolver.value) ThreeWeirdosPuzzle.onTick(mc)
             if (boulderSolver.value) BoulderPuzzle.onTick(mc)
         }
         on<PacketEvent.Receive> {

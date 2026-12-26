@@ -521,10 +521,8 @@ object BrWaypoints2 : Module(
             val b = DungeonScan.tiles.getOrNull(door.destinationTileIndex)?.room ?: continue
             if (a === b) continue
             if (door.type == DoorType.WITHER || door.type == DoorType.BLOOD) { witherSides += a; witherSides += b }
-            // DoorRotation.offset missing on adm.ec.core bridge
-            val ox = if (door.rotation == DoorRotation.HORIZONTAL) 1 else 0
-            val oz = if (door.rotation == DoorRotation.VERTICAL) 1 else 0
-            val at = (-185 + 16 * (2 * door.position.x + ox)) to (-185 + 16 * (2 * door.position.z + oz))
+            // DungeonDoor.x/z are already world coordinates in adm.ec.skyblock.DungeonScan.
+            val at = door.x to door.z
             links.getOrPut(a) { mutableListOf() } += b to at
             links.getOrPut(b) { mutableListOf() } += a to at
         }

@@ -133,11 +133,13 @@ object DungeonWaypoints : Module(
         on<BlockInteractEvent> {
             if (!allowEdits.value || !DungeonUtils.inDungeons) return@on
             if (hand != net.minecraft.world.InteractionHand.MAIN_HAND) return@on
-            val roomName = DungeonUtils.currentRoomName
+            val room = DungeonUtils.currentRoom ?: return@on
+            val roomName = room.name
+            val rel = room.getRelativeCoords(pos)
             val list = roomWaypoints.computeIfAbsent(roomName) { CopyOnWriteArrayList() }
-            val px = pos.x.toDouble()
-            val py = pos.y.toDouble()
-            val pz = pos.z.toDouble()
+            val px = rel.x.toDouble()
+            val py = rel.y.toDouble()
+            val pz = rel.z.toDouble()
             val existing = list.firstOrNull { it.x == px && it.y == py && it.z == pz }
             if (existing != null) {
                 list.remove(existing)
@@ -205,7 +207,8 @@ object DungeonWaypoints : Module(
                     if (list != null) {
                         var ewIndex = 0
                         for (wp in list) {
-                            val box = AABB(wp.x, wp.y, wp.z, wp.x + wp.sizeX, wp.y + wp.sizeY, wp.z + wp.sizeZ)
+                            val real = room.getRealCoords(Vec3(wp.x, wp.y, wp.z))
+                            val box = AABB(real.x, real.y, real.z, real.x + wp.sizeX, real.y + wp.sizeY, real.z + wp.sizeZ)
                             val style = if (wp.filled) BoxStyle.FILLED_OUTLINE else BoxStyle.OUTLINE
                             renderBoundingBox(box, wp.color, style, lineWidth = 2f, depth = forceDepth || wp.depth)
                             val label = when {
@@ -213,7 +216,7 @@ object DungeonWaypoints : Module(
                                 else -> wp.title
                             }
                             if (!label.isNullOrEmpty()) {
-                                drawText(label, Vec3(wp.x + wp.sizeX / 2.0, wp.y + wp.sizeY + 0.3, wp.z + wp.sizeZ / 2.0), tScale, depth = forceDepth || wp.depth)
+                                drawText(label, Vec3(real.x + wp.sizeX / 2.0, real.y + wp.sizeY + 0.3, real.z + wp.sizeZ / 2.0), tScale, depth = forceDepth || wp.depth)
                             }
                         }
                     }

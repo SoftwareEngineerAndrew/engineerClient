@@ -18,6 +18,9 @@ public class MouseHandlerMixin {
 
     @Inject(method = "onButton", at = @At("TAIL"))
     private void adm$onMouseButton(long window, MouseButtonInfo info, int action, CallbackInfo ci) {
-        if (info != null) Keybinds.onMousePress(info.button(), action);
+        if (info != null) {
+            Keybinds.onMousePress(info.button(), action);
+            adm.ec.features.ModuleManager.onMousePress(info.button(), action);
+        }
     }
 }

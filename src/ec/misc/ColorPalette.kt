@@ -92,9 +92,6 @@ object ColorPalette : Module(
     }
 
     private fun Color.assign(other: Color) {
-        hue = other.hue
-        saturation = other.saturation
-        brightness = other.brightness
-        // Note: adm.ec.utils.Color is immutable (alphaFloat is val; hsb setters are no-ops)
+        setFrom(other)
     }
 }

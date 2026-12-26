@@ -13,7 +13,7 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
     private var g: GuiGraphicsExtractor? = null
     private val canvas = object : Canvas {
         override fun fill(x1: Int, y1: Int, x2: Int, y2: Int, colour: Int) = g!!.fill(x1, y1, x2, y2, colour)
-        override fun text(s: String, x: Int, y: Int, colour: Int, shadow: Boolean) = g!!.text(font, s, x, y, colour, shadow)
+        override fun text(s: String, x: Int, y: Int, colour: Int, shadow: Boolean) = g!!.text(font, s, x, y, colour, shadow && !com.engineerclient.render.Visibility.noTextShadow())
         override fun width(s: String) = font.width(s)
         override val line get() = font.lineHeight
         override val pixel get() = minecraft.window.guiScale.coerceAtLeast(1)
@@ -85,6 +85,7 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
         minecraft.textInputManager().stopTextInput(this)
         MenuHost.clearStack()
         MenuHost.active.close()
+        adm.ec.features.ModuleManager.saveConfig()
         Settings.save()
     }
 }

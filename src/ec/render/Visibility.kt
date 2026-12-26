@@ -703,14 +703,25 @@ object Visibility : Module(
     }
 
     fun hidesParticle(particle: Particle): Boolean =
-        (flags and PARTICLE_HIDE_ANY) != 0 &&
-            (on(ALL_PARTICLES) || on(BLOCK_BREAK_PARTICLES) && particle is TerrainParticle || on(SMOKE_PARTICLES) && particle is SmokeParticle)
+        ((flags and PARTICLE_HIDE_ANY) != 0 &&
+            (on(ALL_PARTICLES) || on(BLOCK_BREAK_PARTICLES) && particle is TerrainParticle || on(SMOKE_PARTICLES) && particle is SmokeParticle))
+
+    @JvmStatic
+    fun hidesExplosion(options: net.minecraft.core.particles.ParticleOptions): Boolean {
+        if (!enabled || !disableExplosion) return false
+        val type = options.type
+        if (type !== ParticleTypes.EXPLOSION && type !== ParticleTypes.EXPLOSION_EMITTER) return false
+        return !hypeOnly
+    }
 
     @JvmStatic
     fun hidesParticleOptions(options: net.minecraft.core.particles.ParticleOptions): Boolean {
-        if ((flags and PARTICLE_HIDE_ANY) == 0) return false
+        if ((flags and PARTICLE_HIDE_ANY) == 0 && (extraFlags and EXTRA_EXPLOSION_PARTICLES) == 0) return false
         if (on(ALL_PARTICLES)) return true
         val type = options.type
+        if ((extraFlags and EXTRA_EXPLOSION_PARTICLES) != 0 &&
+            (type === ParticleTypes.EXPLOSION || type === ParticleTypes.EXPLOSION_EMITTER)
+        ) return true
         if (on(BLOCK_BREAK_PARTICLES) && (type === ParticleTypes.BLOCK || type === ParticleTypes.BLOCK_CRUMBLE)) return true
         if (on(SMOKE_PARTICLES) && (type === ParticleTypes.SMOKE || type === ParticleTypes.LARGE_SMOKE ||
                 type === ParticleTypes.CAMPFIRE_COSY_SMOKE || type === ParticleTypes.CAMPFIRE_SIGNAL_SMOKE || type === ParticleTypes.WHITE_SMOKE)
@@ -1006,9 +1017,11 @@ object Visibility : Module(
 
     private const val COMPACT_DAMAGE = 1 shl 0
     private const val EXTRA_ACTION_BAR = 1 shl 1
+    private const val EXTRA_EXPLOSION_PARTICLES = 1 shl 2
 
     private var flags = 0
     private var extraFlags = 0
+    private var lastTextShadow = false
     private var armorHideModeCached = ArmorHide.OFF
     private var damageWhichCached = DamageHide.ALL
     private var damageWhereCached = DamageWhere.EVERYWHERE
@@ -1044,13 +1057,22 @@ object Visibility : Module(
                     flag(hideDyingMobsArmorStand, HIDE_DYING_STANDS) or flag(hideSheep, HIDE_SHEEP) or
                     flag(hideDamageNumbers, HIDE_DAMAGE_NUMS) or flag(hideZeroHpTags, HIDE_ZERO_HP) or
                     flag(hideHealerOrbs, HIDE_HEALER_ORBS)
-                extraFlags = flag(compactDamage, COMPACT_DAMAGE) or flag(hideActionBar, EXTRA_ACTION_BAR)
+                extraFlags = flag(compactDamage, COMPACT_DAMAGE) or flag(hideActionBar, EXTRA_ACTION_BAR) or
+                    flag(disableExplosion && !hypeOnly, EXTRA_EXPLOSION_PARTICLES)
                 armorHideModeCached = hideArmor
                 damageWhichCached = hideDamageWhich
                 damageWhereCached = hideDamageWhere
                 playersOnlyDungeonsCached = playersOnlyInDungeons
                 hideAllPlayersCached = hideAllPlayers
                 leapHideMsCached = if (playersAfterLeap) (playersLeapTime * 1000).toLong() else 0L
+            }
+            val nowNoShadow = on(TEXT_SHADOW)
+            if (nowNoShadow != lastTextShadow) {
+                lastTextShadow = nowNoShadow
+                runCatching { io.github.aeterna.gui.GuiTextCache.clear() }
+                runCatching { io.github.aeterna.TextLayoutCache.clear() }
+                runCatching { io.github.aeterna.gui.HudVersions.settingsChanged() }
+                runCatching { adm.kit.HudEngine.invalidateAll() }
             }
             watchOrbs()
         }

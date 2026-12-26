@@ -120,7 +120,10 @@ interface Session : Family {
     }
     override fun handleGameEvent(p: ClientboundGameEventPacket) = raw { Game(Peek.id(p.getEvent()), p.getParam()) }
     override fun handleSetCamera(p: ClientboundSetCameraPacket) = raw { Camera(Peek.id(p)) }
-    override fun handleDisconnect(p: ClientboundDisconnectPacket) = raw { Left(text(p.reason())) }
+    override fun handleDisconnect(p: ClientboundDisconnectPacket) {
+        Core.reset()
+        raw { Left(text(p.reason())) }
+    }
     override fun handleClientInformation(p: ServerboundClientInformationPacket) = p.information().let { raw { Options(it.viewDistance(), it.toString()) } }
 
     private fun profile(e: ClientboundPlayerInfoUpdatePacket.Entry, a: Set<String>): Profile {

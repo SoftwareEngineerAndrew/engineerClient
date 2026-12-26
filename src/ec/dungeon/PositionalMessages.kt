@@ -209,8 +209,8 @@ object PositionalMessages : Module(
             place.heard = true
         }
         if (hideOwn && sender == mc.user.name) return
-        val code = DungeonUtils.dungeonTeammates.firstOrNull { it.name == sender }?.clazz?.takeIf { it != DungeonClass.EMPTY }?.colorCode ?: '6'
-        alert = "§$code$sender§e is $verb$where!"
+        val code = DungeonUtils.dungeonTeammates.firstOrNull { it.name == sender }?.clazz?.takeIf { it != DungeonClass.EMPTY }?.colorCode ?: "§6"
+        alert = "$code$sender§e is $verb$where!"
         alertSize = mc.font.width(alert) to 9
         alertTicksLeft = alertTicks
         soundsLeft = soundRepeats

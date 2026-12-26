@@ -363,9 +363,9 @@ object Performance : Feature("performance") {
             for ((i, pair) in rows.withIndex()) {
                 if (i > 0) x += itemGap
                 val lbl = "${pair.first} "
-                c.text(lbl, x, padY, nameColor.value, shadow = false)
+                c.text(lbl, x, padY, nameColor.value, shadow = true)
                 x += c.width(lbl)
-                c.text(pair.second, x, padY, valueColor.value, shadow = false)
+                c.text(pair.second, x, padY, valueColor.value, shadow = true)
                 x += c.width(pair.second)
             }
             return w to h
@@ -394,9 +394,9 @@ object Performance : Feature("performance") {
         var y = padY
         for (pair in rows) {
             val (k, v) = pair
-            c.text(k, padX, y, nameColor.value, shadow = false)
+            c.text(k, padX, y, nameColor.value, shadow = true)
             val vw = c.width(v)
-            c.text(v, w - padX - vw, y, valueColor.value, shadow = false)
+            c.text(v, w - padX - vw, y, valueColor.value, shadow = true)
             y += rowH
         }
         return w to h
@@ -545,8 +545,8 @@ object Performance : Feature("performance") {
             }
         }
         // Reference labels on right edge of graph
-        c.text("4m", gx + gw - 16, y400 - 3, 0x99FF5C6C.toInt(), shadow = false)
-        c.text("1m", gx + gw - 16, y100 - 3, 0x99F5C26B.toInt(), shadow = false)
+        c.text("4m", gx + gw - 16, y400 - 3, 0x99FF5C6C.toInt(), shadow = true)
+        c.text("1m", gx + gw - 16, y100 - 3, 0x99F5C26B.toInt(), shadow = true)
         y += graphH + 2
 
         // Legend row
@@ -561,7 +561,7 @@ object Performance : Feature("performance") {
         var lx = padX
         for ((name, col) in legend) {
             c.fill(lx, y + 2, 4, 4, col)
-            c.text(name, lx + 6, y, DIM_COL, shadow = false)
+            c.text(name, lx + 6, y, DIM_COL, shadow = true)
             lx += 6 + c.width(name) + 6
         }
         y += rowH + 2

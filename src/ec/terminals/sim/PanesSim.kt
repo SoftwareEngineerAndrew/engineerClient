@@ -19,7 +19,7 @@ class PanesSim : TermSimGUI(TerminalTypes.PANES.termName, TerminalTypes.PANES.wi
 
     override fun slotClick(slot: Slot, button: Int) {
         slot.setSlot(unnamed(if (slot.item.`is`(off)) on else off))
-        if (guiInventorySlots.none { it.item.`is`(off) }) TerminalUtils.lastTermOpened?.onComplete()
+        if (guiInventorySlots.none { it.item.`is`(off) }) finishSim()
         super.slotClick(slot, button)
     }
 }

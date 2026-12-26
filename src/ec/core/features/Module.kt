@@ -219,6 +219,38 @@ object ModuleManager {
 
     fun getModuleByName(name: String): Module? = byName[name.lowercase()]
 
+    @JvmStatic
+    fun onKeyPress(code: Int, action: Int) {
+        if (action != InputConstants.PRESS) return
+        val mc = AdmMod.mc
+        if (mc.gui.screen() != null || mc.level == null || mc.player == null) return
+        for (mod in modulesList) {
+            if (!mod.enabled) continue
+            for (s in mod.settings) {
+                if (s is KeybindSetting && s.value.type == InputConstants.Type.KEYBOARD && s.value.value == code && code != InputConstants.UNKNOWN.value) {
+                    runCatching { s.triggerPress() }
+                        .onFailure { AdmMod.logger.warn("Keybind {} on {} failed", s.name, mod.name, it) }
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun onMousePress(button: Int, action: Int) {
+        if (action != InputConstants.PRESS) return
+        val mc = AdmMod.mc
+        if (mc.gui.screen() != null || mc.level == null || mc.player == null) return
+        for (mod in modulesList) {
+            if (!mod.enabled) continue
+            for (s in mod.settings) {
+                if (s is KeybindSetting && s.value.type == InputConstants.Type.MOUSE && s.value.value == button) {
+                    runCatching { s.triggerPress() }
+                        .onFailure { AdmMod.logger.warn("Mouse keybind {} on {} failed", s.name, mod.name, it) }
+                }
+            }
+        }
+    }
+
     fun registerHudBridge(module: Module, setting: HUDSetting) {
         hudBridges.add(module to setting)
         if (hudSettingsCache.none { it === setting }) hudSettingsCache.add(setting)
@@ -314,7 +346,7 @@ object ModuleManager {
                 "Clear Gallery", "POV Previews", "LCM Mini Warning",
             ),
             "Boss" to listOf(
-                "fresh:termsolver", "fresh:storminfo",
+                "fresh:storminfo",
                 "Wither Dragons", "Relics", "Terminal GUIs", "Terminal Section",
                 "Devices", "Tick Timers", "EE Highlight", "Recore",
                 "Melody Message", "Storm Last Breath", "Boss Dead",
@@ -608,7 +640,9 @@ object ModuleManager {
                         if (settingsObj != null) {
                             for (s in mod.settings) {
                                 if (s is Saving) {
-                                    val elem = settingsObj.get(s.name) ?: continue
+                                    val elem = settingsObj.get(s.name)
+                                        ?: (if (s.name == "Sword Blocking (1.8)") settingsObj.get("Old Blocking") else null)
+                                        ?: continue
                                     runCatching { s.read(elem) }
                                         .onFailure { AdmMod.logger.warn("Bad EC setting {}.{}", mod.name, s.name) }
                                     if (s is HUDSetting) {
@@ -712,22 +746,17 @@ class EcModuleEditor(val module: Module) : Menu {
     private var editingString: StringSetting? = null
     private var stringBuffer = ""
     private var bindingKey: KeybindSetting? = null
+    var searchFilter: String = ""
+    private var editingSearch = false
 
-    private val COLOR_PRESETS = intArrayOf(
-        0xFFFFFFFF.toInt(),
-        0xFF55FF55.toInt(),
-        0xFFFF5555.toInt(),
-        0xFFFFAA00.toInt(),
-        0xFFFFFF55.toInt(),
-        0xFF55FFFF.toInt(),
-        0xFFFF55FF.toInt(),
-        0xFF5555FF.toInt(),
-        0xFF000000.toInt(),
-        0x00000000,
-    )
-
-    private fun visibleSettings(): List<Setting<*>> =
-        module.settings.filter { it.isVisible }
+    private fun visibleSettings(): List<Setting<*>> {
+        val q = searchFilter.trim()
+        if (q.isEmpty()) return module.settings.filter { it.isVisible }
+        // When filtering, ignore collapsed dropdowns so buried settings (e.g. Sword Blocking) appear immediately.
+        return module.settings.filter { s ->
+            !s.hidden && (s.name.contains(q, ignoreCase = true) || s.description.contains(q, ignoreCase = true))
+        }
+    }
 
     override fun draw(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
@@ -749,25 +778,56 @@ class EcModuleEditor(val module: Module) : Menu {
         c.text("< ${module.name}", rx + 8, hy + (20 - c.line) / 2 + 1, th.text)
         c.text(status, rx + rw - 8 - c.width(status), hy + (20 - c.line) / 2 + 1, if (module.enabled) th.accent else th.dim)
 
-        val listTop = hy + 24
+        // Inline search bar inside EcModuleEditor
+        val sbx = rx
+        val sby = hy + 23
+        val sbw = rw
+        val sbh = 16
+        c.fill(sbx, sby, sbx + sbw, sby + sbh, th.header)
+        c.border(sbx, sby, sbx + sbw, sby + sbh, if (editingSearch) th.accent else th.border)
+        val qShown = if (searchFilter.isEmpty()) "Filter settings..." else searchFilter + (if (editingSearch && (System.currentTimeMillis() / 500L) % 2L == 0L) "_" else "")
+        c.text(qShown, sbx + 6, sby + (sbh - c.line) / 2 + 1, if (searchFilter.isEmpty()) th.dim else th.text)
+        if (searchFilter.isNotEmpty()) {
+            c.text("x", sbx + sbw - 10, sby + (sbh - c.line) / 2 + 1, th.muted)
+        }
+
+        val listTop = sby + sbh + 5
         val listBot = py + ph - PAD
         val list = visibleSettings()
         val totalH = list.size * (ROW_H + GAP)
         val viewH = (listBot - listTop).coerceAtLeast(ROW_H)
         scroll = scroll.coerceIn(0, (totalH - viewH).coerceAtLeast(0))
+        val hasScroll = totalH > viewH
+        val rowW = if (hasScroll) rw - 6 else rw
 
         c.clip(rx, listTop, rx + rw, listBot) {
+            if (list.isEmpty()) {
+                val empty = if (searchFilter.isNotEmpty()) "No matching settings" else "No settings"
+                c.text(empty, rx + (rw - c.width(empty)) / 2, listTop + 16, th.dim)
+            }
             var y = listTop - scroll
+            val q = searchFilter.trim()
             for (s in list) {
                 if (y + ROW_H > listTop && y < listBot) {
-                    c.fill(rx, y, rx + rw, y + ROW_H, th.surface)
-                    if (inside(mx, my, rx, maxOf(y, listTop), rx + rw, minOf(y + ROW_H, listBot))) {
-                        c.fill(rx, y, rx + rw, y + ROW_H, th.hover)
+                    c.fill(rx, y, rx + rowW, y + ROW_H, th.surface)
+                    if (q.isNotEmpty()) {
+                        c.fill(rx, y, rx + 2, y + ROW_H, th.accent)
                     }
-                    drawSettingRow(c, s, rx, y, rw, th)
+                    if (inside(mx, my, rx, maxOf(y, listTop), rx + rowW, minOf(y + ROW_H, listBot))) {
+                        c.fill(rx, y, rx + rowW, y + ROW_H, th.hover)
+                    }
+                    drawSettingRow(c, s, rx, y, rowW, th)
                 }
                 y += ROW_H + GAP
             }
+        }
+        if (hasScroll) {
+            val trackX = rx + rw - 4
+            c.fill(trackX, listTop, trackX + 3, listBot, th.header)
+            val thumbH = maxOf(14, (viewH.toFloat() / totalH.toFloat() * viewH).toInt())
+            val maxScroll = (totalH - viewH).coerceAtLeast(1)
+            val thumbY = listTop + (scroll.toFloat() / maxScroll.toFloat() * (viewH - thumbH)).toInt()
+            c.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, th.accent)
         }
     }
 
@@ -861,6 +921,9 @@ class EcModuleEditor(val module: Module) : Menu {
         draggingNum = null
         editingString = null
         bindingKey = null
+        editingSearch = false
+        searchFilter = ""
+        ModuleManager.saveConfig()
     }
 
     override fun click(x: Int, y: Int, right: Boolean) {
@@ -877,15 +940,34 @@ class EcModuleEditor(val module: Module) : Menu {
         val rx = px + PAD
         val rw = pw - PAD * 2
         if (inside(x, y, rx, hy, rx + rw, hy + 20)) {
+            editingSearch = false
             if (right) module.toggle() else MenuHost.pop()
             return
         }
-        val listTop = hy + 24
+        // Search box click
+        val sby = hy + 23
+        val sbh = 16
+        if (inside(x, y, rx, sby, rx + rw, sby + sbh)) {
+            if (right || (searchFilter.isNotEmpty() && x >= rx + rw - 16)) {
+                searchFilter = ""
+                scroll = 0
+            }
+            editingSearch = true
+            return
+        }
+        editingSearch = false
+
+        val listTop = sby + sbh + 5
         val listBot = py + ph - PAD
         if (!inside(x, y, rx, listTop, rx + rw, listBot)) return
 
+        val list = visibleSettings()
+        val totalH = list.size * (ROW_H + GAP)
+        val viewH = (listBot - listTop).coerceAtLeast(ROW_H)
+        val rowW = if (totalH > viewH) rw - 6 else rw
+
         var cy = listTop - scroll
-        for (s in visibleSettings()) {
+        for (s in list) {
             if (y in cy until (cy + ROW_H)) {
                 var changed = false
                 when (s) {
@@ -893,7 +975,7 @@ class EcModuleEditor(val module: Module) : Menu {
                     is BooleanSetting -> { s.toggle(); changed = true }
                     is NumberSetting<*> -> {
                         val barW = 90
-                        val barX = rx + rw - barW - 8
+                        val barX = rx + rowW - barW - 8
                         if (x >= barX - 4) {
                             draggingNum = s
                             dragBarX = barX
@@ -903,11 +985,16 @@ class EcModuleEditor(val module: Module) : Menu {
                         }
                     }
                     is ColorSetting -> {
-                        val presets = if (s.allowAlpha) COLOR_PRESETS else COLOR_PRESETS.filter { (it ushr 24) == 0xFF }.toIntArray()
-                        val idx = presets.indexOfFirst { it == s.value.rgba }
-                        val next = (idx + if (right) -1 else 1).mod(presets.size)
-                        s.value = adm.ec.utils.Color(presets[next])
-                        changed = true
+                        MenuHost.push(
+                            adm.kit.menu.ColorPickerMenu(
+                                title = s.name,
+                                allowAlpha = s.allowAlpha,
+                                defaultArgb = s.default.rgba,
+                                getColor = { s.value.rgba },
+                                setColor = { s.value = adm.ec.utils.Color(it) },
+                                onSave = { ModuleManager.saveConfig() },
+                            )
+                        )
                     }
                     is SelectorSetting<*> -> { s.step(if (right) -1 else 1); changed = true }
                     is StringSelectorSetting -> { s.step(if (right) -1 else 1); changed = true }
@@ -923,7 +1010,10 @@ class EcModuleEditor(val module: Module) : Menu {
                             bindingKey = s
                         }
                     }
-                    is ActionSetting -> s.invoke()
+                    is ActionSetting -> {
+                        s.invoke()
+                        changed = true
+                    }
                     is HUDSetting -> {
                         if (s.toggleable) {
                             s.value.enabled = !s.value.enabled
@@ -953,23 +1043,13 @@ class EcModuleEditor(val module: Module) : Menu {
     override fun scroll(x: Int, y: Int, amount: Double) {
         val rx = px + PAD
         val rw = pw - PAD * 2
-        val listTop = py + PAD + 24
+        val listTop = py + PAD + 44
         val listBot = py + ph - PAD
         if (!inside(x, y, rx, listTop, rx + rw, listBot)) return
         val list = visibleSettings()
-        var cy = listTop - scroll
-        for (s in list) {
-            if (s is NumberSetting<*> && y in cy until (cy + ROW_H)) {
-                val step = if (s.increment > 0) s.increment else (s.max - s.min) / 40.0
-                s.setFromDouble(s.valueDouble + if (amount > 0) step else -step)
-                ModuleManager.saveConfig()
-                return
-            }
-            cy += ROW_H + GAP
-        }
         val totalH = list.size * (ROW_H + GAP)
         val viewH = (listBot - listTop).coerceAtLeast(ROW_H)
-        scroll = (scroll - (amount * 18).toInt()).coerceIn(0, (totalH - viewH).coerceAtLeast(0))
+        scroll = (scroll - (amount * 21).toInt()).coerceIn(0, (totalH - viewH).coerceAtLeast(0))
     }
 
     override fun mouseButton(button: Int): Boolean {
@@ -1011,7 +1091,35 @@ class EcModuleEditor(val module: Module) : Menu {
                 else -> return false
             }
         }
+        if (ctrl && code == InputConstants.KEY_F) {
+            editingSearch = true
+            return true
+        }
+        if (editingSearch) {
+            when (code) {
+                InputConstants.KEY_ESCAPE -> {
+                    if (searchFilter.isNotEmpty()) searchFilter = "" else editingSearch = false
+                    scroll = 0
+                    return true
+                }
+                InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
+                    editingSearch = false
+                    return true
+                }
+                InputConstants.KEY_BACKSPACE, InputConstants.KEY_DELETE -> {
+                    searchFilter = if (ctrl) "" else searchFilter.dropLast(1)
+                    scroll = 0
+                    return true
+                }
+                else -> return false
+            }
+        }
         if (code == InputConstants.KEY_ESCAPE) {
+            if (searchFilter.isNotEmpty()) {
+                searchFilter = ""
+                scroll = 0
+                return true
+            }
             MenuHost.pop()
             return true
         }
@@ -1019,10 +1127,18 @@ class EcModuleEditor(val module: Module) : Menu {
     }
 
     override fun char(cp: Int): Boolean {
-        val st = editingString ?: return false
-        if (cp < 32 || cp == 127 || stringBuffer.length >= st.length) return false
-        stringBuffer += cp.toChar()
-        return true
+        editingString?.let { st ->
+            if (cp < 32 || cp == 127 || stringBuffer.length >= st.length) return false
+            stringBuffer += cp.toChar()
+            return true
+        }
+        if (editingSearch) {
+            if (cp < 32 || cp == 127 || searchFilter.length >= 48) return false
+            searchFilter += cp.toChar()
+            scroll = 0
+            return true
+        }
+        return false
     }
 
     private fun updateNum(s: NumberSetting<*>, mx: Int, barX: Int, barW: Int) {

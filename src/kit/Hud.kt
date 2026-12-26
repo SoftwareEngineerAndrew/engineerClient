@@ -375,7 +375,7 @@ object HudEngine {
         override fun text(s: String, x: Int, y: Int, colour: Int, shadow: Boolean) {
             if (s.isEmpty()) return
             val p = frozenPose()
-            val effectiveShadow = shadow && adm.features.admmeta.HudSettings.shadowEnabled()
+            val effectiveShadow = shadow && adm.features.admmeta.HudSettings.shadowEnabled() && !com.engineerclient.render.Visibility.noTextShadow()
             val prepared = font.prepareText(s, x.toFloat(), y.toFloat(), colour, effectiveShadow, 0)
             prepared.visit(object : Font.GlyphVisitor {
                 override fun acceptRenderable(r: TextRenderable) {

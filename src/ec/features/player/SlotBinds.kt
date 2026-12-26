@@ -6,6 +6,7 @@ import adm.ec.events.ScreenCloseEvent
 import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
+import adm.ec.features.ModuleManager
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
 import adm.ec.settings.impl.KeybindSetting
@@ -23,9 +24,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.world.inventory.ContainerInput
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -52,11 +53,89 @@ object SlotBinds : Module(
     )
 
     private var pendingSlot: Int? = null
+    private val lastSwapped = HashMap<Int, Int>()
+
+    private fun isHotbar(slot: Int) = slot in 36..44
+
+    /**
+     * Converts legacy bidirectional hotbar->inventory links into unidirectional inventory->hotbar
+     * links so multiple inventory slots can bind to the same hotbar slot.
+     */
+    internal fun normalizeLinks(links: MutableMap<Int, Int>): Boolean {
+        var changed = false
+        val toRemove = ArrayList<Int>()
+        val toAdd = HashMap<Int, Int>()
+        for ((k, v) in links) {
+            if (isHotbar(k) && !isHotbar(v)) {
+                toRemove += k
+                if (links[v] == null && v !in toAdd) {
+                    toAdd[v] = k
+                }
+                changed = true
+            }
+        }
+        for (k in toRemove) links.remove(k)
+        links.putAll(toAdd)
+        return changed
+    }
+
+    /**
+     * Applies a bind/unbind operation between two slots.
+     * Supports many-to-one inventory -> hotbar links while keeping non-hotbar links 1-to-1.
+     */
+    internal fun toggleBind(links: MutableMap<Int, Int>, first: Int, second: Int): String {
+        normalizeLinks(links)
+        if (first == second) {
+            if (isHotbar(first)) {
+                val removedCount = links.entries.count { it.value == first || it.key == first }
+                links.entries.removeIf { it.value == first || it.key == first }
+                lastSwapped.remove(first)
+                return "§7SlotBinds: cleared §f$removedCount§7 bind(s) on hotbar slot §f$first§7."
+            } else {
+                val removed = links.remove(first)
+                if (removed != null && !isHotbar(removed) && links[removed] == first) {
+                    links.remove(removed)
+                }
+                return "§7SlotBinds: cleared bind on slot §f$first§7."
+            }
+        }
+
+        val firstHotbar = isHotbar(first)
+        val secondHotbar = isHotbar(second)
+        return if (firstHotbar != secondHotbar) {
+            val invSlot = if (firstHotbar) second else first
+            val hotbarSlot = if (firstHotbar) first else second
+            if (links[invSlot] == hotbarSlot) {
+                links.remove(invSlot)
+                if (lastSwapped[hotbarSlot] == invSlot) lastSwapped.remove(hotbarSlot)
+                "§7SlotBinds: unbound slot §f$invSlot§7 from hotbar slot §f$hotbarSlot§7."
+            } else {
+                links[invSlot] = hotbarSlot
+                "§7SlotBinds: bound slot §f$invSlot §7-> hotbar §f$hotbarSlot§7 in profile §f${profile}§7."
+            }
+        } else {
+            links.remove(first)?.let { prev -> if (!isHotbar(prev) && links[prev] == first) links.remove(prev) }
+            links.remove(second)?.let { prev -> if (!isHotbar(prev) && links[prev] == second) links.remove(prev) }
+            links[first] = second
+            links[second] = first
+            "§7SlotBinds: bound slot §f$first §7<-> §f$second§7 in profile §f${profile}§7."
+        }
+    }
+
+    internal fun resolvePartner(links: Map<Int, Int>, slotId: Int): Int? {
+        links[slotId]?.let { return it }
+        if (isHotbar(slotId)) {
+            val last = lastSwapped[slotId]
+            if (last != null && links[last] == slotId) return last
+            return links.entries.firstOrNull { it.value == slotId }?.key
+        }
+        return null
+    }
 
     init {
         on<ScreenCloseEvent> { pendingSlot = null }
-        on<LevelEvent.Load> { pendingSlot = null }
-        on<LevelEvent.Unload> { pendingSlot = null }
+        on<LevelEvent.Load> { pendingSlot = null; lastSwapped.clear() }
+        on<LevelEvent.Unload> { pendingSlot = null; lastSwapped.clear() }
 
         on<GuiEvent.KeyPress> {
             val inv = screen as? InventoryScreen ?: return@on
@@ -68,19 +147,10 @@ object SlotBinds : Module(
             if (pending == null) {
                 pendingSlot = idx
                 modMessage("§7SlotBinds: selected slot §f$idx§7. Press bind key on target slot.")
-            } else if (pending == idx) {
-                val removed = active.remove(idx)
-                if (removed != null) active.remove(removed)
-                pendingSlot = null
-                modMessage("§7SlotBinds: cleared bind on slot §f$idx§7.")
             } else {
-                // Remove previous partners before creating the new bidirectional link.
-                active.remove(pending)?.let { active.remove(it) }
-                active.remove(idx)?.let { active.remove(it) }
-                active[pending] = idx
-                active[idx] = pending
+                modMessage(toggleBind(active, pending, idx))
                 pendingSlot = null
-                modMessage("§7SlotBinds: bound slot §f$pending §7<-> §f$idx§7 in profile §f${profile}§7.")
+                ModuleManager.saveConfig()
             }
             cancel()
         }
@@ -88,23 +158,27 @@ object SlotBinds : Module(
         on<GuiEvent.SlotClick> {
             val inv = screen as? InventoryScreen ?: return@on
             val active = activeLinks()
-            val partner = active[slotId] ?: return@on
+            val isBound = active.containsKey(slotId) || active.containsValue(slotId)
+            val partner = resolvePartner(active, slotId)
+            if (!isBound && partner == null) return@on
             val shiftDown = InputConstants.isKeyDown(InputConstants.KEY_LSHIFT) || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)
-            if (shiftDown && button == 0) {
+            if (shiftDown && button == 0 && partner != null) {
                 val player = mc.player ?: return@on
                 val gm = mc.gameMode ?: return@on
                 if (slotId !in inv.menu.slots.indices || partner !in inv.menu.slots.indices || partner == slotId || !inv.menu.carried.isEmpty) return@on
-                val hotbarBtn = if (partner in 36..44) partner - 36 else if (slotId in 36..44) slotId - 36 else -1
+                val hotbarBtn = if (isHotbar(partner)) partner - 36 else if (isHotbar(slotId)) slotId - 36 else -1
                 if (hotbarBtn >= 0) {
-                    val targetSlot = if (partner in 36..44) slotId else partner
-                    gm.handleContainerInput(inv.menu.containerId, targetSlot, hotbarBtn, ContainerInput.SWAP, player)
+                    val hotbarSlot = if (isHotbar(partner)) partner else slotId
+                    val invSlot = if (isHotbar(partner)) slotId else partner
+                    lastSwapped[hotbarSlot] = invSlot
+                    gm.handleContainerInput(inv.menu.containerId, invSlot, hotbarBtn, ContainerInput.SWAP, player)
                 } else {
                     gm.handleContainerInput(inv.menu.containerId, slotId, 0, ContainerInput.PICKUP, player)
                     gm.handleContainerInput(inv.menu.containerId, partner, 0, ContainerInput.PICKUP, player)
                     gm.handleContainerInput(inv.menu.containerId, slotId, 0, ContainerInput.PICKUP, player)
                 }
                 cancel()
-            } else if (protectBoundSlots && button == 0) {
+            } else if (protectBoundSlots && button == 0 && isBound) {
                 cancel()
             }
         }
@@ -117,18 +191,19 @@ object SlotBinds : Module(
 
             val hoveredIdx = hoveredSlot(inv)?.index
             val active = activeLinks()
-            val drawn = HashSet<Int>()
+            val drawn = HashSet<Long>()
             val left = runCatching { (inv as ContainerScreenAccessor).adrLeftPos() }.getOrElse { (inv.width - 176) / 2 }
             val top = runCatching { (inv as ContainerScreenAccessor).adrTopPos() }.getOrElse { (inv.height - 166) / 2 }
             val color = bindColor.rgba
 
             for ((a, b) in active) {
-                if (a in drawn || b in drawn) continue
+                val lo = min(a, b)
+                val hi = max(a, b)
+                val pairKey = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFFFFFFL)
+                if (!drawn.add(pairKey)) continue
                 if (lineDisplay == LineDisplayMode.HOVER && hoveredIdx != a && hoveredIdx != b) continue
                 val slotA = inv.menu.slots.getOrNull(a) ?: continue
                 val slotB = inv.menu.slots.getOrNull(b) ?: continue
-                drawn += a
-                drawn += b
                 drawLine(
                     guiGraphics,
                     left + slotA.x + 8,
@@ -155,7 +230,9 @@ object SlotBinds : Module(
 
     private fun activeLinks(): MutableMap<Int, Int> {
         val key = profile.ifBlank { "default" }
-        return profileData.getOrPut(key) { mutableMapOf() }
+        val links = profileData.getOrPut(key) { mutableMapOf() }
+        normalizeLinks(links)
+        return links
     }
 
     private fun hoveredSlot(screen: AbstractContainerScreen<*>) =

@@ -31,7 +31,7 @@ class NumbersSim : TermSimGUI(TerminalTypes.NUMBERS.termName, TerminalTypes.NUMB
         val stack = slot.item
         if (!stack.`is`(waiting) || stack.count != next) return
         slot.setSlot(unnamed(done, stack.count))
-        if (++next > 10) TerminalUtils.lastTermOpened?.onComplete()
+        if (++next > 10) finishSim()
         super.slotClick(slot, button)
     }
 

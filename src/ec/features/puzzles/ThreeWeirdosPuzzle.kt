@@ -70,6 +70,34 @@ object ThreeWeirdosPuzzle {
         resolveChests(mc)
     }
 
+    fun onTick(mc: Minecraft) {
+        if (completed) return
+        if (correctNpc != null && correctChest == null) {
+            resolveChests(mc)
+        }
+    }
+
+    private fun findNearestChest(level: net.minecraft.world.level.Level, center: BlockPos): BlockPos? {
+        var best: BlockPos? = null
+        var bestDist = Int.MAX_VALUE
+        for (dx in -2..2) {
+            for (dy in -2..1) {
+                for (dz in -2..2) {
+                    val p = center.offset(dx, dy, dz)
+                    val s = level.getBlockState(p)
+                    if (s.`is`(net.minecraft.world.level.block.Blocks.CHEST) || s.`is`(net.minecraft.world.level.block.Blocks.TRAPPED_CHEST)) {
+                        val d = dx * dx + dy * dy + dz * dz
+                        if (d < bestDist) {
+                            bestDist = d
+                            best = p.immutable()
+                        }
+                    }
+                }
+            }
+        }
+        return best
+    }
+
     private fun resolveChests(mc: Minecraft) {
         val level = mc.level ?: return
         val frame = RoomFrame.findRoom(ROOM_NAME)?.second ?: return
@@ -81,7 +109,7 @@ object ThreeWeirdosPuzzle {
             if (!frame.contains(entity.x, entity.z)) continue
             val name = TextPlain.strip(entity.customName?.string ?: continue).trim()
             if (name.isEmpty()) continue
-            val chest = BlockPos(entity.blockX, entity.blockY, entity.blockZ)
+            val chest = findNearestChest(level, entity.blockPosition()) ?: BlockPos(entity.blockX, entity.blockY, entity.blockZ)
             when {
                 correctNpc != null && name.equals(correctNpc, ignoreCase = true) -> correctChest = chest
                 wrongNpcs.any { it.equals(name, ignoreCase = true) } -> wrongChests += chest

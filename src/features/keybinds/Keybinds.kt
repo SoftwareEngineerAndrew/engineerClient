@@ -24,7 +24,12 @@ object Keybinds : Feature("keybinds") {
 
     val commandBinds = ArrayList<CommandBind>()
 
+    private var persisting = false
+
     private val bindsStore = object : Setting<String>("commandBinds", "commandBinds", "", visible = false) {
+        override fun changed(old: String) {
+            if (!persisting) decode(value)
+        }
         override fun read(s: String): String {
             decode(s)
             return s
@@ -37,7 +42,12 @@ object Keybinds : Feature("keybinds") {
     }
 
     fun persist() {
-        bindsStore.value = encode()
+        persisting = true
+        try {
+            bindsStore.value = encode()
+        } finally {
+            persisting = false
+        }
         Settings.touch()
         Settings.save()
     }

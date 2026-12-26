@@ -70,6 +70,7 @@ object DungeonScore {
         private set
 
     private val seenPuzzles = HashMap<String, Int>() // name -> 0 open, 1 done, -1 failed
+    val puzzleStates: Map<String, Int> get() = seenPuzzles
     private val on270Listeners = ArrayList<() -> Unit>()
     private val on300Listeners = ArrayList<() -> Unit>()
 

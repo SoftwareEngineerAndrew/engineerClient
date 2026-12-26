@@ -3,7 +3,7 @@ package adm.ec.utils
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-class Color(val rgba: Int) {
+class Color(@JvmField var rgba: Int) {
     constructor(r: Int, g: Int, b: Int, alpha: Float = 1f) : this(
         ((alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24) or
             ((r and 0xFF) shl 16) or
@@ -37,13 +37,26 @@ class Color(val rgba: Int) {
 
     var hue: Float
         get() = toHSB()[0]
-        set(_) {}
+        set(v) {
+            val hsb = toHSB()
+            rgba = fromHSB(v, hsb[1], hsb[2], alphaFloat).rgba
+        }
     var saturation: Float
         get() = toHSB()[1]
-        set(_) {}
+        set(v) {
+            val hsb = toHSB()
+            rgba = fromHSB(hsb[0], v, hsb[2], alphaFloat).rgba
+        }
     var brightness: Float
         get() = toHSB()[2]
-        set(_) {}
+        set(v) {
+            val hsb = toHSB()
+            rgba = fromHSB(hsb[0], hsb[1], v, alphaFloat).rgba
+        }
+
+    fun setFrom(other: Color) {
+        this.rgba = other.rgba
+    }
 
     fun copy(): Color = Color(rgba)
 

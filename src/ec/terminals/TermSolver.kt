@@ -22,7 +22,42 @@ object TermSolver {
     private const val CELL = 24
     private var hovered = -1
 
-    private val term get() = TerminalUtils.currentTerm?.takeIf { Terminals.solverOn && (it.type != TerminalTypes.MELODY || Terminals.melodySolver) }
+    private val term get() = TerminalUtils.currentTerm?.takeIf { Terminals.solverOn && Terminals.isTypeEnabled(it.type) }
+
+    @JvmStatic
+    fun isTerminalOpen(): Boolean = term != null
+
+    @JvmStatic
+    fun isCustomGuiActive(screen: AbstractContainerScreen<*>): Boolean =
+        Terminals.style != Terminals.Style.VANILLA && term != null
+
+    @JvmStatic
+    fun renderCustomGui(screen: AbstractContainerScreen<*>, g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
+        val t = term ?: return false
+        if (Terminals.style == Terminals.Style.VANILLA) return false
+        if (Terminals.style == Terminals.Style.CUSTOM) {
+            drawCustom(g, grid(screen, t), t, mouseX, mouseY)
+        } else {
+            hovered = TermStyles.draw(g, screen, t, mouseX, mouseY)
+            hoverClick(screen, mouseX, mouseY)
+        }
+        return true
+    }
+
+    @JvmStatic
+    fun handleCustomClick(screen: AbstractContainerScreen<*>, mouseX: Double, mouseY: Double, button: Int): Boolean {
+        val t = term ?: return false
+        if (Terminals.style == Terminals.Style.VANILLA) return false
+        val slot = if (Terminals.style == Terminals.Style.CUSTOM) {
+            grid(screen, t).slotAt(mouseX, mouseY)
+        } else {
+            TermStyles.slotAt(screen, t, mouseX, mouseY)
+        }
+        if (slot >= 0) {
+            t.click(slot, if (ctrlDrop()) (if (Terminals.eRightClick) LEFT else RIGHT) else mouseButton(button))
+        }
+        return true
+    }
 
     @JvmStatic val overridesGuiScale get() = Terminals.style == Terminals.Style.VANILLA && term != null
     @JvmStatic val termSize get() = if (Terminals.vanillaScale == 6) Options.AUTO_GUI_SCALE else Terminals.vanillaScale

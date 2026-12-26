@@ -1,6 +1,7 @@
 package adm.ec.features.map
 
 import adm.ec.events.LevelEvent
+import adm.ec.events.TickEvent
 import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
@@ -10,6 +11,8 @@ import adm.ec.settings.impl.ColorSetting
 import adm.ec.settings.impl.DropdownSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.SelectorSetting
+import adm.ec.skyblock.DungeonUtils
+import adm.ec.skyblock.MapCheckmark
 import adm.ec.utils.Color
 import adm.ec.utils.Colors
 import adm.kit.BossPhase
@@ -21,7 +24,9 @@ import adm.kit.menu.Canvas
 import adm.line.Core
 import adm.line.Dungeon
 import adm.line.DungeonParty
+import adm.line.DungeonScore
 import adm.line.Pose
+import adm.line.Run
 import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.PlayerFaceExtractor
@@ -85,8 +90,12 @@ object DungeonMap : Module(
     val fairyDoorColor = +ColorSetting("Fairy Door", Color(0xFFF27FA5.toInt()), true, desc = "Color for the Fairy door.").withDependency { doorColorsGroup.value }
     val unknownDoorColor = +ColorSetting("Unknown Door", Color(0xFF44444E.toInt()), true, desc = "Color for unknown doors.").withDependency { doorColorsGroup.value }
 
-    // --- Extra toggles (2) ---
-    val disablePrediction = +BooleanSetting("Disable Prediction", false, desc = "Disable frontier prediction for adjacent unexplored rooms.")
+    // --- Extra toggles (5) ---
+    val legitMap = +BooleanSetting("Legit Map", true, desc = "Only show rooms and doors discovered on the dungeon map item (no pre-run or behind-door scan).")
+    val showCheckmarks = +BooleanSetting("Show Checkmarks", true, desc = "Draw white, green, and failed checkmarks on dungeon rooms.")
+    val showMapInfo = +BooleanSetting("Show Map Info", true, desc = "Show score, secrets, crypts, deaths, and mimic below the map.")
+    val hideInBoss = +BooleanSetting("Hide In Boss", true, desc = "Hide the dungeon map during the boss fight.")
+    val disablePrediction = +BooleanSetting("Disable Prediction", true, desc = "Disable frontier prediction for adjacent unexplored rooms.")
     val parseMapWebsocket = +BooleanSetting("Parse map websocket", false, desc = "Accept and parse optional map websocket sync packets.")
 
     val doorGraph = DungeonDoorGraph()
@@ -96,23 +105,38 @@ object DungeonMap : Module(
     private var backingImage: NativeImage? = null
     private var backingTexture: DynamicTexture? = null
     private var bakedChanges = -1
+    private var bakedMapVersion = -1
+    private var bakedLegit = true
     private var bakedPaletteHash = 0L
-    private var bakedPredictionOff = false
+    private var bakedPredictionOff = true
     private val playerMarkers = ArrayList<MapPlayerMarker>(8)
     private var mimicCell = -1
     private var hudRegistered = false
+    private const val INFO_FOOTER_H = 22
 
     private val hudFeature = object : Feature("ec_dungeon_map_hud", enabled) {}
 
     init {
         on<LevelEvent.Load> { reset() }
         on<LevelEvent.Unload> { reset() }
+        on<TickEvent.End> {
+            val player = mc.player ?: return@on
+            if (Core.inDungeon && !DungeonUtils.inBoss) {
+                DungeonMapItemTracker.updateIfDue(player.tickCount)
+            }
+        }
         onToggle { on ->
             hudFeature.enabled = on
             if (!on) reset()
             socketParser.enabled = on && parseMapWebsocket.value
         }
         registerHud()
+    }
+
+    private fun livePlayerPos(): Pair<Double, Double>? {
+        mc.player?.let { return it.x to it.z }
+        if (Pose.known) return Pose.x to Pose.z
+        return null
     }
 
     fun registerHud() {
@@ -122,21 +146,28 @@ object DungeonMap : Module(
             feature = hudFeature,
             id = "ec_dungeon_map",
             label = "EC Dungeon Map",
-            phase = HudPhase.CLEAR,
+            phase = HudPhase.BOTH,
             defaultX = 10,
             defaultY = 10,
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
             defaultSlot = null,
-            enabledWhen = { enabled && Core.inDungeon },
+            enabledWhen = { enabled && Core.inDungeon && (!hideInBoss.value || !DungeonUtils.inBoss) },
             stateHash = {
-                if (!enabled || !Core.inDungeon || Dungeon.rooms.isEmpty()) 0L
-                else if (!Pose.known || !MapGeometry.isInsideGrid(Pose.x, Pose.z)) 0L
-                else HudEngine.mix(currentPalette().contentHash(), Dungeon.changes)
+                if (!enabled || !Core.inDungeon || (hideInBoss.value && DungeonUtils.inBoss) || Dungeon.rooms.isEmpty()) 0L
+                else {
+                    val pos = livePlayerPos() ?: return@HudElement 0L
+                    if (!MapGeometry.isInsideGrid(pos.first, pos.second)) 0L
+                    else HudEngine.mix(
+                        HudEngine.mix(currentPalette().contentHash(), Dungeon.changes),
+                        DungeonMapItemTracker.version * 31 + DungeonScore.version,
+                    )
+                }
             },
             bake = { canvas, example ->
+                val h = MapGeometry.MAP_SIZE + if (showMapInfo.value) INFO_FOOTER_H else 0
                 if (example) drawExample(canvas)
-                MapGeometry.MAP_SIZE to MapGeometry.MAP_SIZE
+                MapGeometry.MAP_SIZE to h
             },
             live = { g, kh -> drawLive(g, kh) },
         )
@@ -145,11 +176,13 @@ object DungeonMap : Module(
 
     fun reset() {
         bakedChanges = -1
+        bakedMapVersion = -1
         bakedPaletteHash = 0L
         mimicCell = -1
         playerMarkers.clear()
         doorGraph.reset()
         socketParser.reset()
+        DungeonMapItemTracker.reset()
     }
 
     fun setMimicRoomCell(cell: Int) {
@@ -186,17 +219,22 @@ object DungeonMap : Module(
     }
 
     private fun drawLive(g: GuiGraphicsExtractor, hud: HudElement) {
-        if (!enabled || !Core.inDungeon || Dungeon.rooms.isEmpty()) return
-        if (!Pose.known || !MapGeometry.isInsideGrid(Pose.x, Pose.z)) return
+        if (!enabled || !Core.inDungeon || (hideInBoss.value && DungeonUtils.inBoss) || Dungeon.rooms.isEmpty()) return
+        val pos = livePlayerPos() ?: return
+        if (!MapGeometry.isInsideGrid(pos.first, pos.second)) return
 
         socketParser.enabled = parseMapWebsocket.value
         val palette = currentPalette()
         val pHash = palette.contentHash()
         val predOff = disablePrediction.value
-        if (bakedChanges != Dungeon.changes || bakedPaletteHash != pHash || bakedPredictionOff != predOff) {
-            bake(palette, predOff)
+        val legit = legitMap.value
+        val mapVer = DungeonMapItemTracker.version
+        if (bakedChanges != Dungeon.changes || bakedMapVersion != mapVer || bakedLegit != legit || bakedPaletteHash != pHash || bakedPredictionOff != predOff) {
+            bake(palette, predOff, legit)
             bakedPaletteHash = pHash
             bakedPredictionOff = predOff
+            bakedLegit = legit
+            bakedMapVersion = mapVer
             bakedChanges = Dungeon.changes
             doorGraph.rebuildFromLine()
         }
@@ -207,9 +245,11 @@ object DungeonMap : Module(
             g.pose().translate(hud.x.toFloat(), hud.y.toFloat())
             g.pose().scale(hud.scale, hud.scale)
             g.blit(RenderPipelines.GUI_TEXTURED, textureId, 0, 0, 0f, 0f, size, size, size, size)
-            drawRoomLabels(g)
+            drawRoomLabels(g, legit)
+            if (showCheckmarks.value) drawCheckmarks(g, legit)
             collectPlayerMarkers()
             drawPlayers(g)
+            if (showMapInfo.value) drawMapInfo(g, palette, size)
         } finally {
             g.pose().popMatrix()
         }
@@ -256,7 +296,7 @@ object DungeonMap : Module(
         c.fill(px - 2, pz - 2, px + 2, pz + 2, 0xFFFFFFFF.toInt())
     }
 
-    private fun bake(palette: MapPalette, predOff: Boolean) {
+    private fun bake(palette: MapPalette, predOff: Boolean, legit: Boolean) {
         val size = MapGeometry.MAP_SIZE
         val img = backingImage ?: NativeImage(size, size, true).also {
             backingImage = it
@@ -275,7 +315,7 @@ object DungeonMap : Module(
         }
 
         val cells = Dungeon.cells
-        if (!predOff) {
+        if (!predOff && !legit) {
             val pending = MapFrontierPredictor.predictedPendingCells(cells, Dungeon.doors)
             for (n in pending) {
                 val x = MapGeometry.cellPixelOrigin(n / 6)
@@ -284,10 +324,19 @@ object DungeonMap : Module(
             }
         }
 
+        val hasMap = DungeonMapItemTracker.hasMapData
         for (room in Dungeon.rooms) {
             val baseKind = MapRoomKind.fromCatalogueType(room.kind.type)
-            val isMimic = mimicCell >= 0 && mimicCell in room.cells
-            val col = palette.roomColor(if (isMimic) MapRoomKind.MIMIC else baseKind)
+            val isEntrance = baseKind == MapRoomKind.ENTRANCE
+            val onMap = !legit || isEntrance || (hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells))
+            if (!onMap) continue
+            val explored = !legit || isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
+            val isMimic = explored && mimicCell >= 0 && mimicCell in room.cells
+            val col = when {
+                !explored -> palette.roomUnknown
+                isMimic -> palette.roomColor(MapRoomKind.MIMIC)
+                else -> palette.roomColor(baseKind)
+            }
             for (n in room.cells) {
                 val i = n / 6
                 val j = n % 6
@@ -307,11 +356,23 @@ object DungeonMap : Module(
         val off = (MapGeometry.CELL_PX - MapGeometry.DOOR_THICK_PX) / 2
         for (edge in 0 until 72) {
             val doorRaw = Dungeon.door(edge) ?: continue
-            val col = palette.doorColor(MapDoorKind.fromCatalogueDoor(doorRaw))
             val n = edge / 2
-            val x = MapGeometry.cellPixelOrigin(n / 6)
-            val z = MapGeometry.cellPixelOrigin(n % 6)
-            if ((edge and 1) == 0) {
+            val i = n / 6
+            val j = n % 6
+            val isEast = (edge and 1) == 1
+            val ni = if (isEast) i + 1 else i
+            val nj = if (isEast) j else j + 1
+            val neighbor = if (ni in 0..5 && nj in 0..5) ni * 6 + nj else -1
+            if (legit) {
+                val doorVisible = hasMap && DungeonMapItemTracker.isDoorVisible(edge)
+                val adjExplored = (cells[n]?.kind?.type?.equals("entrance", true) == true) ||
+                    (hasMap && (DungeonMapItemTracker.isCellExplored(n) || (neighbor >= 0 && DungeonMapItemTracker.isCellExplored(neighbor))))
+                if (!doorVisible && !adjExplored) continue
+            }
+            val col = palette.doorColor(MapDoorKind.fromCatalogueDoor(doorRaw))
+            val x = MapGeometry.cellPixelOrigin(i)
+            val z = MapGeometry.cellPixelOrigin(j)
+            if (!isEast) {
                 img.fillRect(x + off, z + MapGeometry.CELL_PX, MapGeometry.DOOR_THICK_PX, MapGeometry.GAP_PX, col)
             } else {
                 img.fillRect(x + MapGeometry.CELL_PX, z + off, MapGeometry.GAP_PX, MapGeometry.DOOR_THICK_PX, col)
@@ -321,15 +382,68 @@ object DungeonMap : Module(
         backingTexture?.upload()
     }
 
-    private fun drawRoomLabels(g: GuiGraphicsExtractor) {
+    private fun drawRoomLabels(g: GuiGraphicsExtractor, legit: Boolean) {
         val option = roomText.value
         if (option == RoomTextOption.NONE) return
         val font = mc.font
         val scale = textScaling.value.coerceIn(0.25f, 2f)
+        val hasMap = DungeonMapItemTracker.hasMapData
 
         for (room in Dungeon.rooms) {
             if (room.cells.isEmpty()) continue
+            val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
+            if (legit && !isEntrance && (!hasMap || !DungeonMapItemTracker.isRoomExplored(room.cells))) continue
             val label = SampleMapLayout.formatRoomLabel(option, room.kind.name, room.kind.secrets.coerceAtLeast(0)) ?: continue
+            val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
+            val textCol = when (cm) {
+                MapCheckmark.GREEN -> 0xFF55FF55.toInt()
+                MapCheckmark.WHITE -> 0xFFFFFFFF.toInt()
+                MapCheckmark.FAILED -> 0xFFFF5555.toInt()
+                else -> 0xFFEEEEEE.toInt()
+            }
+            var sx = 0f
+            var sz = 0f
+            for (n in room.cells) {
+                sx += MapGeometry.cellPixelOrigin(n / 6) + MapGeometry.CELL_PX * 0.5f
+                sz += MapGeometry.cellPixelOrigin(n % 6) + MapGeometry.CELL_PX * 0.5f
+            }
+            val cx = sx / room.cells.size
+            val cz = sz / room.cells.size
+            val lines = if (label.length > 10 && ' ' in label) label.split(' ', limit = 2) else listOf(label)
+            g.pose().pushMatrix()
+            try {
+                g.pose().translate(cx, cz)
+                g.pose().scale(scale, scale)
+                val totalH = lines.size * font.lineHeight
+                var ly = -totalH / 2
+                for (ln in lines) {
+                    val tw = font.width(ln)
+                    g.text(font, ln, -tw / 2, ly, textCol, true)
+                    ly += font.lineHeight
+                }
+            } finally {
+                g.pose().popMatrix()
+            }
+        }
+    }
+
+    private fun drawCheckmarks(g: GuiGraphicsExtractor, legit: Boolean) {
+        val font = mc.font
+        val hasMap = DungeonMapItemTracker.hasMapData
+        for (room in Dungeon.rooms) {
+            if (room.cells.isEmpty()) continue
+            val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
+            if (isEntrance) continue
+            val onMap = !legit || (hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells))
+            if (!onMap) continue
+            val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
+            val (glyph, col) = when (cm) {
+                MapCheckmark.GREEN -> "✓" to 0xFF55FF55.toInt()
+                MapCheckmark.WHITE -> "✓" to 0xFFFFFFFF.toInt()
+                MapCheckmark.FAILED -> "✕" to 0xFFFF5555.toInt()
+                MapCheckmark.UNEXPLORED -> "?" to 0xFFAAAAAA.toInt()
+                MapCheckmark.NONE -> continue
+            }
             var sx = 0f
             var sz = 0f
             for (n in room.cells) {
@@ -341,12 +455,43 @@ object DungeonMap : Module(
             g.pose().pushMatrix()
             try {
                 g.pose().translate(cx, cz)
-                g.pose().scale(scale, scale)
-                val tw = font.width(label)
-                g.text(font, label, -tw / 2, -font.lineHeight / 2, 0xFFFFFFFF.toInt(), true)
+                g.pose().scale(0.85f, 0.85f)
+                val tw = font.width(glyph)
+                g.text(font, glyph, -tw / 2, -font.lineHeight / 2, col, true)
             } finally {
                 g.pose().popMatrix()
             }
+        }
+    }
+
+    private fun drawMapInfo(g: GuiGraphicsExtractor, palette: MapPalette, size: Int) {
+        val font = mc.font
+        val y0 = size + 1
+        val y1 = size + INFO_FOOTER_H
+        g.fill(0, y0, size, y1, palette.background)
+        if ((palette.backgroundOutline ushr 24) != 0) {
+            g.fill(0, y0, size, y0 + 1, palette.backgroundOutline)
+            g.fill(0, y1 - 1, size, y1, palette.backgroundOutline)
+            g.fill(0, y0, 1, y1, palette.backgroundOutline)
+            g.fill(size - 1, y0, size, y1, palette.backgroundOutline)
+        }
+        val score = DungeonScore.total
+        val scoreCol = when {
+            score >= 300 -> "§a"
+            score >= 270 -> "§e"
+            else -> "§c"
+        }
+        val totalSec = DungeonUtils.totalSecrets
+        val line1 = "§7Score:$scoreCol$score §8| §7Sec:§e${DungeonScore.secretsFound}/$totalSec"
+        val line2 = "§7Cr:§6${DungeonScore.crypts} §8| §7D:§c${DungeonScore.deaths} §8| §7M:${if (DungeonScore.mimicKilled) "§a✓" else "§c✗"}"
+        g.pose().pushMatrix()
+        try {
+            g.pose().translate(size * 0.5f, y0 + 3f)
+            g.pose().scale(0.65f, 0.65f)
+            g.text(font, line1, -font.width(line1) / 2, 0, 0xFFFFFFFF.toInt(), true)
+            g.text(font, line2, -font.width(line2) / 2, font.lineHeight + 3, 0xFFFFFFFF.toInt(), true)
+        } finally {
+            g.pose().popMatrix()
         }
     }
 
@@ -359,11 +504,13 @@ object DungeonMap : Module(
 
         for (player in level.players()) {
             val isSelf = player === self
-            val px = if (isSelf && Pose.known) Pose.x else player.x
-            val pz = if (isSelf && Pose.known) Pose.z else player.z
-            if (!MapGeometry.isInsideGrid(px, pz)) continue
-            val yaw = if (isSelf && !Pose.yaw.isNaN()) Pose.yaw else player.yRot
             val pName = player.gameProfile.name
+            // Ignore dungeon mob NPCs (version-2 UUIDs or non-party entities).
+            if (!isSelf && (player.uuid.version() == 2 || (party.isNotEmpty() && pName !in party))) continue
+            val px = if (isSelf) player.x else player.x
+            val pz = if (isSelf) player.z else player.z
+            if (!MapGeometry.isInsideGrid(px, pz)) continue
+            val yaw = player.yRot
             val member = party[pName] ?: if (isSelf && selfName.isNotEmpty()) party[selfName] else null
             val clazz = member?.clazz.orEmpty()
             val skin = (player as? AbstractClientPlayer)?.skin?.body()?.texturePath()
@@ -381,21 +528,27 @@ object DungeonMap : Module(
             )
         }
 
-        if (playerMarkers.none { it.isSelf } && Pose.known && MapGeometry.isInsideGrid(Pose.x, Pose.z)) {
-            val member = if (selfName.isNotEmpty()) party[selfName] else null
-            val skin = (self as? AbstractClientPlayer)?.skin?.body()?.texturePath()
-            playerMarkers += MapPlayerMarker(
-                name = selfName.ifEmpty { "You" },
-                worldX = Pose.x,
-                worldZ = Pose.z,
-                yaw = if (Pose.yaw.isNaN()) 0f else Pose.yaw,
-                classColorRgba = SampleMapLayout.classColor(member?.clazz.orEmpty()),
-                isSelf = true,
-                isLcm = false,
-                isDead = member?.dead == true,
-                skinId = skin,
-            )
+        if (playerMarkers.none { it.isSelf }) {
+            val pos = livePlayerPos()
+            if (pos != null && MapGeometry.isInsideGrid(pos.first, pos.second)) {
+                val member = if (selfName.isNotEmpty()) party[selfName] else null
+                val skin = (self as? AbstractClientPlayer)?.skin?.body()?.texturePath()
+                val yaw = self?.yRot ?: if (Pose.yaw.isNaN()) 0f else Pose.yaw
+                playerMarkers += MapPlayerMarker(
+                    name = selfName.ifEmpty { "You" },
+                    worldX = pos.first,
+                    worldZ = pos.second,
+                    yaw = yaw,
+                    classColorRgba = SampleMapLayout.classColor(member?.clazz.orEmpty()),
+                    isSelf = true,
+                    isLcm = false,
+                    isDead = member?.dead == true,
+                    skinId = skin,
+                )
+            }
         }
+        // Always draw self last so you are never hidden beneath teammates.
+        playerMarkers.sortBy { if (it.isSelf) 1 else 0 }
     }
 
     private fun drawPlayers(g: GuiGraphicsExtractor) {
@@ -468,17 +621,34 @@ object DungeonMap : Module(
                 g.fill(px, pz - r - 1, px + 1, pz + r + 2, fillRgba)
             }
             PointerStyle.ARROW, PointerStyle.TRIANGLE -> {
-                if (hasOutline) g.fill(px - r, pz - r, px + r + 1, pz + r + 1, outlineRgba)
-                g.fill(px - r + 1, pz - r + 1, px + r, pz + r, fillRgba)
-                val rad = Math.toRadians(yaw.toDouble())
-                val tipSteps = (3f * scale).roundToInt().coerceIn(2, 7)
-                for (step in 1..tipSteps) {
-                    val tx = px + (-sin(rad) * step).roundToInt()
-                    val tz = pz + (cos(rad) * step).roundToInt()
-                    if (hasOutline && step == tipSteps) {
-                        g.fill(tx - 1, tz - 1, tx + 2, tz + 2, outlineRgba)
+                // Minecraft yaw: 0 = +Z (south), 90 = -X (west), 180 = -Z (north), -90 = +X (east)
+                val rad = Math.toRadians(yaw.toDouble()).toFloat()
+                g.pose().pushMatrix()
+                try {
+                    g.pose().translate(cx, cz)
+                    g.pose().rotate(rad)
+                    val s = scale.coerceIn(0.6f, 2.2f)
+                    val tipY = (4f * s).roundToInt()
+                    val backY = -(3f * s).roundToInt()
+                    val halfW = (3f * s).roundToInt()
+                    // Draw a clean outlined directional triangle pointing along +Y (which rotates to (-sin yaw, cos yaw))
+                    val totalRows = (tipY - backY).coerceAtLeast(3)
+                    for (dy in 0..totalRows) {
+                        val t = dy.toFloat() / totalRows.toFloat()
+                        val w = (halfW * (1f - t)).roundToInt()
+                        val y = tipY - dy
+                        if (hasOutline) {
+                            g.fill(-w - 1, y, w + 2, y + 1, outlineRgba)
+                        }
+                        if (dy in 1 until totalRows) {
+                            g.fill(-w, y, w + 1, y + 1, fillRgba)
+                        }
                     }
-                    g.fill(tx, tz, tx + 1, tz + 1, fillRgba)
+                    if (hasOutline) {
+                        g.fill(-halfW - 1, backY - 1, halfW + 2, backY, outlineRgba)
+                    }
+                } finally {
+                    g.pose().popMatrix()
                 }
             }
         }

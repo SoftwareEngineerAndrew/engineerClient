@@ -94,8 +94,9 @@ object QuizPuzzle {
             return
         }
 
-        if (clean.endsWith("?") && matchAnswers(clean) != null) {
-            activeQuestion = clean
+        val strippedQ = clean.replace(Regex("""^\[STATUE]\s*Oruo the Omniscient:\s*""", RegexOption.IGNORE_CASE), "").trim()
+        if (strippedQ.isNotEmpty() && matchAnswers(strippedQ) != null) {
+            activeQuestion = strippedQ
             correctSlot = -1
             correctAnswerText = null
             questionStartMs = System.currentTimeMillis()

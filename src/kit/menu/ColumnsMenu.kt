@@ -101,7 +101,7 @@ object ColumnsMenu : Menu {
 
     private fun visibleEntries(tab: Layout.Tab): List<Layout.Entry> =
         if (query.isBlank()) tab.entries
-        else tab.entries.filter { it.name.contains(query, ignoreCase = true) }
+        else tab.entries.filter { MenuSearch.matches(it, query) }
 
     private fun visibleSettings(f: Feature?): List<Setting<*>> {
         if (f == null) return emptyList()
@@ -311,7 +311,10 @@ object ColumnsMenu : Menu {
                 if (y in cy until (cy + ROW_H)) {
                     if (f != null) {
                         if (right) {
-                            if (expandable) {
+                            if (query.isNotBlank() && ed != null && !MenuSearch.match(e, query)?.matchedSettings.isNullOrEmpty()) {
+                                MenuSearch.applyFilterToEditor(ed, query)
+                                MenuHost.push(ed)
+                            } else if (expandable) {
                                 if (!expanded.add(f.id)) expanded.remove(f.id)
                             }
                         } else {
@@ -331,6 +334,7 @@ object ColumnsMenu : Menu {
                     }
                     if (ed != null) {
                         if (y in cy until (cy + SUB_H)) {
+                            MenuSearch.applyFilterToEditor(ed, query)
                             MenuHost.push(ed)
                             return
                         }
@@ -403,7 +407,7 @@ object ColumnsMenu : Menu {
             }
             return false
         }
-        if (cp < 32 || query.length >= 20) return false
+        if (cp < 32 || query.length >= 48) return false
         query += cp.toChar()
         searchFocused = true
         return true

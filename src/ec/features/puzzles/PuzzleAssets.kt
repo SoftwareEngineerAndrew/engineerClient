@@ -243,9 +243,18 @@ data class RoomFrame(val originX: Int, val originZ: Int, val turn: Int) {
         }
 
         fun currentRoom(): Dungeon.Room? {
-            if (!Pose.known) return null
-            val ci = floor((Pose.x - ORIGIN) / STRIDE).toInt()
-            val cj = floor((Pose.z - ORIGIN) / STRIDE).toInt()
+            val px: Double
+            val pz: Double
+            if (Pose.known) {
+                px = Pose.x
+                pz = Pose.z
+            } else {
+                val player = adm.ec.AdmMod.mc.player ?: return null
+                px = player.x
+                pz = player.z
+            }
+            val ci = floor((px - ORIGIN) / STRIDE).toInt()
+            val cj = floor((pz - ORIGIN) / STRIDE).toInt()
             if (ci !in 0..5 || cj !in 0..5) return null
             return Dungeon.cells[ci * 6 + cj]
         }
@@ -302,8 +311,12 @@ internal object PuzzleDraw {
 
     fun tracer(ctx: WorldRender.Context, target: Vec3, color: Color, lineWidth: Float = 2f) {
         if (color.isTransparent) return
-        val start = ctx.cam
-        ctx.line(start.x, start.y, start.z, target.x, target.y, target.z, color.rgba, lineWidth, depth = false)
+        val cam = ctx.cam
+        val forward = org.joml.Vector3f(0f, 0f, -1f).rotate(ctx.state.cameraRenderState.orientation)
+        val startX = cam.x + forward.x * 0.5
+        val startY = cam.y + forward.y * 0.5
+        val startZ = cam.z + forward.z * 0.5
+        ctx.line(startX, startY, startZ, target.x, target.y, target.z, color.rgba, lineWidth, depth = false)
     }
 }
 

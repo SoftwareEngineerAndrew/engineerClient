@@ -315,6 +315,7 @@ object EventDispatcher {
             lastScore = -1
             DungeonScan.reset()
             adm.ec.utils.ServerUtils.reset()
+            adm.line.Core.reset()
         }
         ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
             if (EventBus.hasListeners(ChunkEvent.Load::class.java)) {

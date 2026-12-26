@@ -154,7 +154,15 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractSleepOverlay(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$layerModHuds(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS) {
+      if (!RetainedHudCache.isActiveThisFrame()) {
+         aeterna$sleepSlot(self, graphics, delta, original);
+         if (!adm.kit.HudEngine.INSTANCE.getEditing()) {
+            float d = delta.getGameTimeDeltaPartialTick(false);
+            adm.ec.features.ModuleManager.INSTANCE.renderForCache(graphics, d, com.engineerclient.hud.EngineerHudCache.TIER_STATIC);
+            adm.ec.features.ModuleManager.INSTANCE.renderForCache(graphics, d, com.engineerclient.hud.EngineerHudCache.TIER_SLOW);
+            adm.ec.features.ModuleManager.INSTANCE.renderForCache(graphics, d, com.engineerclient.hud.EngineerHudCache.TIER_FAST);
+         }
+      } else if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS) {
          aeterna$sleepSlot(self, graphics, delta, original);
       } else if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
          if (RetainedHudCache.passLive(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS)) {

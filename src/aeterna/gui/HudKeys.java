@@ -238,6 +238,7 @@ public final class HudKeys {
             h = mixLong(h, T[i]);
          }
       }
+      h = mix(h, Visibility.INSTANCE.noTextShadow() ? 1 : 0);
       return mix(h, povHide ? 1 : 0);
    }
 

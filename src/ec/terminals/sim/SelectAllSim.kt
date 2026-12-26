@@ -44,7 +44,7 @@ class SelectAllSim(private val color: DyeColor = DyeColor.entries.random()) : Te
         if (stack.hasGlint) return modMessage("§cAlready selected!")
         stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true)
         slot.setSlot(stack)
-        if (guiInventorySlots.none { !it.item.hasGlint && it.item.item in wanted }) TerminalUtils.lastTermOpened?.onComplete()
+        if (guiInventorySlots.none { !it.item.hasGlint && it.item.item in wanted }) finishSim()
         super.slotClick(slot, button)
     }
 

@@ -68,16 +68,17 @@ class FeatureEditor(val feature: Feature) : Menu {
             var y = listTop - scroll
             for (s in list) {
                 if (y + ROW_H > listTop && y < listBot) {
-                    c.fill(rx, y, rx + rw, y + ROW_H, th.surface)
-                    if (inside(mx, my, rx, maxOf(y, listTop), rx + rw, minOf(y + ROW_H, listBot))) {
-                        c.fill(rx, y, rx + rw, y + ROW_H, th.hover)
+                    val rowRight = if (totalH > viewH) rx + rw - 6 else rx + rw
+                    c.fill(rx, y, rowRight, y + ROW_H, th.surface)
+                    if (inside(mx, my, rx, maxOf(y, listTop), rowRight, minOf(y + ROW_H, listBot))) {
+                        c.fill(rx, y, rowRight, y + ROW_H, th.hover)
                     }
                     when (s) {
                         is Num -> {
                             val valStr = if (s.step >= 1.0) s.value.toInt().toString() else String.format("%.2f", s.value)
                             c.text(s.label, rx + 8, y + (ROW_H - c.line) / 2 + 1, th.muted)
                             val barW = 90
-                            val barX = rx + rw - barW - 8
+                            val barX = rowRight - barW - 8
                             val barY = y + ROW_H / 2 - 2
                             c.fill(barX, barY, barX + barW, barY + 4, th.border)
                             val frac = if (s.max > s.min) ((s.value - s.min) / (s.max - s.min)).coerceIn(0.0, 1.0) else 0.0
@@ -87,7 +88,7 @@ class FeatureEditor(val feature: Feature) : Menu {
                         is Colour -> {
                             c.text(s.label, rx + 8, y + (ROW_H - c.line) / 2 + 1, th.muted)
                             val hex = "#${s.write()}"
-                            val sx = rx + rw - 20
+                            val sx = rowRight - 20
                             val sy = y + 3
                             c.fill(sx, sy, sx + 12, sy + 12, s.value)
                             c.border(sx, sy, sx + 12, sy + 12, th.border)
@@ -103,12 +104,20 @@ class FeatureEditor(val feature: Feature) : Menu {
                         } else {
                             val v = s.value.toString()
                             c.text(s.label, rx + 8, y + (ROW_H - c.line) / 2 + 1, th.muted)
-                            c.text(v, rx + rw - 8 - c.width(v), y + (ROW_H - c.line) / 2 + 1, th.accent)
+                            c.text(v, rowRight - 8 - c.width(v), y + (ROW_H - c.line) / 2 + 1, th.accent)
                         }
                     }
                 }
                 y += ROW_H + GAP
             }
+        }
+        if (totalH > viewH) {
+            val trackX = rx + rw - 4
+            c.fill(trackX, listTop, trackX + 3, listBot, th.header)
+            val thumbH = maxOf(14, (viewH.toFloat() / totalH.toFloat() * viewH).toInt())
+            val maxScroll = (totalH - viewH).coerceAtLeast(1)
+            val thumbY = listTop + (scroll.toFloat() / maxScroll.toFloat() * (viewH - thumbH)).toInt()
+            c.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, th.accent)
         }
     }
 
@@ -140,10 +149,16 @@ class FeatureEditor(val feature: Feature) : Menu {
                         }
                     }
                     is Colour -> {
-                        val idx = COLOR_PRESETS.indexOfFirst { it == s.value }
-                        val step = if (right) -1 else 1
-                        val next = (idx + step).mod(COLOR_PRESETS.size)
-                        s.value = COLOR_PRESETS[next]
+                        MenuHost.push(
+                            ColorPickerMenu(
+                                title = s.label,
+                                allowAlpha = true,
+                                defaultArgb = s.default,
+                                getColor = { s.value },
+                                setColor = { s.value = it },
+                                onSave = { Settings.save() },
+                            )
+                        )
                     }
                     is Choice -> s.step(if (right) -1 else 1)
                     else -> if (s.default is Boolean) {
@@ -178,18 +193,9 @@ class FeatureEditor(val feature: Feature) : Menu {
         val listTop = py + PAD + 24
         val listBot = py + ph - PAD
         if (!inside(x, y, rx, listTop, rx + rw, listBot)) return
-        var cy = listTop - scroll
-        for (s in items()) {
-            if (s is Num && y in cy until (cy + ROW_H)) {
-                val step = if (s.step > 0) s.step else (s.max - s.min) / 40.0
-                s.value = s.snap(s.value + if (amount > 0) step else -step)
-                return
-            }
-            cy += ROW_H + GAP
-        }
         val totalH = items().size * (ROW_H + GAP)
         val viewH = (listBot - listTop).coerceAtLeast(ROW_H)
-        scroll = (scroll - (amount * 18).toInt()).coerceIn(0, (totalH - viewH).coerceAtLeast(0))
+        scroll = (scroll - (amount * 21).toInt()).coerceIn(0, (totalH - viewH).coerceAtLeast(0))
     }
 
     override fun key(code: Int, ctrl: Boolean): Boolean {

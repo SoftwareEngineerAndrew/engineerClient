@@ -9,6 +9,8 @@ import adm.ec.utils.playSoundAtPlayer
 import com.engineerclient.terminals.TermSounds
 import com.engineerclient.terminals.TerminalEvent
 import com.engineerclient.terminals.TerminalHandler
+import com.engineerclient.terminals.TerminalUtils
+import com.engineerclient.terminals.Terminals
 import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
@@ -54,16 +56,22 @@ open class TermSimGUI private constructor(val name: String, val size: Int, playe
         mc.gui.setScreen(this)
         create()
         ping = terminalPing
+        TerminalUtils.currentTerm?.update(menu.slots, -1)
     }
 
     open fun slotClick(slot: Slot, button: Int) {
         playTermSimSound()
     }
 
-    fun TerminalHandler.onComplete() {
+    protected fun finishSim() {
+        val term = TerminalUtils.lastTermOpened
         ScreenCloseEvent(this@TermSimGUI).postAndCatch()
-        if (PostGuard.wants<TerminalEvent.Solve>()) TerminalEvent.Solve(this).postAndCatch()
-        StartGUI.open(ping)
+        if (term != null && PostGuard.wants<TerminalEvent.Solve>()) TerminalEvent.Solve(term).postAndCatch()
+        if (Terminals.simCloseOnFinish) mc.gui.setScreen(null) else StartGUI.open(ping)
+    }
+
+    fun TerminalHandler.onComplete() {
+        finishSim()
     }
 
     override fun slotClicked(slot: Slot, i: Int, j: Int, clickType: ContainerInput) {
@@ -89,6 +97,7 @@ open class TermSimGUI private constructor(val name: String, val size: Int, playe
 
     protected fun Slot.setSlot(stack: ItemStack) {
         menu.setItem(index, menu.incrementStateId(), stack)
+        TerminalUtils.currentTerm?.update(menu.slots, index)
     }
 
     protected fun playTermSimSound() {

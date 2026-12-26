@@ -41,8 +41,8 @@ object IceFillPuzzle {
         val found = RoomFrame.findRoom(ROOM_NAME) ?: return
         val frame = found.second
 
-        if (activeFrame != frame) {
-            reset()
+        if (activeFrame != frame || currentPath.isEmpty()) {
+            if (activeFrame != frame) reset()
             activeFrame = frame
             solveFloors(level, frame, mode)
         }
@@ -68,7 +68,8 @@ object IceFillPuzzle {
                 val (a, b) = variants[vIdx]
                 val posA = frame.toWorld(a)
                 val posB = frame.toWorld(b)
-                if (isIceFloorBlock(level, posA) && isIceFloorBlock(level, posB)) {
+                if (!level.isLoaded(posA) || !level.isLoaded(posB)) continue
+                if (level.getBlockState(posA).isAir && !level.getBlockState(posB).isAir) {
                     matched = vIdx
                     break
                 }
@@ -112,16 +113,16 @@ object IceFillPuzzle {
             val a = currentPath[i]
             val b = currentPath[i + 1]
             ctx.line(
-                a.x + 0.5, a.y + 1.05, a.z + 0.5,
-                b.x + 0.5, b.y + 1.05, b.z + 0.5,
+                a.x + 0.5, a.y + 0.05, a.z + 0.5,
+                b.x + 0.5, b.y + 0.05, b.z + 0.5,
                 rgba,
                 lineWidth = 3f,
                 depth = true,
             )
         }
         val first = currentPath.first()
-        ctx.outlineBox(first.x.toDouble(), first.y.toDouble(), first.z.toDouble(), first.x + 1.0, first.y + 1.05, first.z + 1.0, rgba, 2.5f, true)
-        val last = Vec3(currentPath.last().x + 0.5, currentPath.last().y + 1.05, currentPath.last().z + 0.5)
+        ctx.outlineBox(first.x.toDouble(), first.y.toDouble(), first.z.toDouble(), first.x + 1.0, first.y + 0.1, first.z + 1.0, rgba, 2.5f, true)
+        val last = Vec3(currentPath.last().x + 0.5, currentPath.last().y + 0.05, currentPath.last().z + 0.5)
         ctx.filledBox(last.x - 0.18, last.y, last.z - 0.18, last.x + 0.18, last.y + 0.18, last.z + 0.18, rgba, true)
     }
 }

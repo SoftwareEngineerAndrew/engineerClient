@@ -107,14 +107,14 @@ object ClassWarning : Module(
         warnedSolo = playing
         if (floor == Floor.M7 && !soloM7 || floor == Floor.F7 && !soloF7) return
         val want = soloClass(floor, playing) ?: return
-        warn("&cNot &${want.colorCode}${label(want)}&c!", "§cYou're not on §${want.colorCode}${label(want)}§c!")
+        warn("&cNot ${want.colorCode}${label(want)}&c!", "§cYou're not on ${want.colorCode}${label(want)}§c!")
     }
 
     private fun checkDuplicates(classes: Map<String, DungeonClass>, countdown: Boolean) {
         val fresh = reminder.due(duplicates(classes), countdown)
         if (fresh.isEmpty()) return
         val text = fresh.entries.joinToString(", ") { (c, names) -> "${label(c)}: ${names.joinToString(" ")}" }
-        warn(fresh.keys.joinToString(" ") { "&${it.colorCode}Dupe ${label(it)}" }, "§cDupe class! §f$text")
+        warn(fresh.keys.joinToString(" ") { "${it.colorCode}Dupe ${label(it)}" }, "§cDupe class! §f$text")
         if (party) PartyChat.say("Dupe class: $text")
     }
 

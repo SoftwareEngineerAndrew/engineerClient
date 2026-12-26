@@ -24,7 +24,9 @@ import net.minecraft.core.BlockPos
 import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.entity.SkullBlockEntity
 import net.minecraft.world.phys.AABB
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 object SecretClicked : Module(
@@ -74,8 +76,10 @@ object SecretClicked : Module(
             val allowBoss = !DungeonUtils.inBoss || boxInBoss.value || chimeInBoss.value
             if (!allowBoss) return@on
             val state = this.state ?: mc.level?.getBlockState(pos) ?: return@on
-            if (!isSecretBlock(state)) return@on
-            recordSecretClick(pos.immutable(), locked = false)
+            if (!isSecretBlock(pos, state)) return@on
+            val imm = pos.immutable()
+            recordSecretClick(imm, locked = false)
+            adm.ec.events.core.EventBus.post(SecretPickupEvent.Interact(imm, state))
         }
 
         on<SecretPickupEvent> {
@@ -160,12 +164,20 @@ object SecretClicked : Module(
         pos.x + 1.0, pos.y + 1.0, pos.z + 1.0,
     )
 
-    private fun isSecretBlock(state: net.minecraft.world.level.block.state.BlockState): Boolean =
-        state.`is`(Blocks.CHEST) ||
-            state.`is`(Blocks.TRAPPED_CHEST) ||
-            state.`is`(Blocks.LEVER) ||
-            state.`is`(Blocks.PLAYER_HEAD) ||
-            state.`is`(Blocks.PLAYER_WALL_HEAD)
+    private val SECRET_SKULL_UUIDS = setOf(
+        UUID.fromString("2865274b-3097-394e-8149-ec629c72d850"), // Wither Essence
+        UUID.fromString("fed95410-aba1-39df-9b95-1d4f361eb66e"), // Redstone Key
+    )
+
+    private fun isSecretBlock(pos: BlockPos, state: net.minecraft.world.level.block.state.BlockState): Boolean {
+        if (state.`is`(Blocks.CHEST) || state.`is`(Blocks.TRAPPED_CHEST) || state.`is`(Blocks.LEVER)) return true
+        if (state.`is`(Blocks.PLAYER_HEAD) || state.`is`(Blocks.PLAYER_WALL_HEAD)) {
+            val be = mc.level?.getBlockEntity(pos) as? SkullBlockEntity ?: return false
+            val id = runCatching { be.ownerProfile?.partialProfile()?.id }.getOrNull() ?: return false
+            return id in SECRET_SKULL_UUIDS
+        }
+        return false
+    }
 
     override fun onDisable() {
         active.clear()

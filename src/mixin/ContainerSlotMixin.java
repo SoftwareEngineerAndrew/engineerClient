@@ -17,7 +17,9 @@ public class ContainerSlotMixin {
     @Inject(method = "extractSlot", at = @At("TAIL"))
     private void adm$slotOverlays(GuiGraphicsExtractor graphics, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
         AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
-        TermSolver.extractSlot(screen, graphics, slot);
+        if (!com.engineerclient.terminals.Terminals.INSTANCE.getEnabled()) {
+            TermSolver.extractSlot(screen, graphics, slot);
+        }
         if (PostGuard.wants(GuiEvent.DrawSlot.class)) {
             EventBus.INSTANCE.postAndCatch(new GuiEvent.DrawSlot(screen, graphics, slot));
         }

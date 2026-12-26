@@ -17,7 +17,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 object HudSettings : Feature("hud") {
-    val globalShadow = toggleVal("globalShadow", "Text drop shadow", false, visible = true).also {
+    val globalShadow = toggleVal("globalShadow", "Text drop shadow", true, visible = true).also {
         it.onChange { HudEngine.invalidateAll() }
     }
     val hideInDebug by toggle("Hide HUD in F3", true)

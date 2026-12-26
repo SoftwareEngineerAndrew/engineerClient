@@ -28,7 +28,9 @@ object ItemAnimations : Module(
     description = "Moves, turns and resizes the held item and changes its swing, swap and blocking.",
     key = null,
 ) {
-    private val reset by ActionSetting("Reset Values", desc = "Puts the sliders back to default.") { resetSliders() }
+    private val oldBlocking by BooleanSetting("Sword Blocking (1.8)", false, desc = "Holding right click with a sword shows 1.8.9's blocking pose.")
+    private val blockHit by BooleanSetting("Block Hitting", true, desc = "Swinging while blocking shows 1.7's block hit.").withDependency { oldBlocking }
+    private val noItemReset by BooleanSetting("No Item Reset On Swap", false, desc = "A new held item appears at once instead of lowering and raising.")
     private var xOffset by NumberSetting("X Offset", 0.0, -1.0..1.0, 0.001, desc = "Moves the held item sideways.")
     private var yOffset by NumberSetting("Y Offset", 0.0, -1.0..1.0, 0.001, desc = "Moves the held item up or down.")
     private var zOffset by NumberSetting("Z Offset", 0.0, -1.0..1.0, 0.001, desc = "Moves the held item closer or further.")
@@ -47,9 +49,7 @@ object ItemAnimations : Module(
     private val disableSwing by BooleanSetting("Disable Swing", false, desc = "No swing animation.")
     private val disableTermSwing by BooleanSetting("Disable Terminator Swing", false, desc = "No swing animation while holding a Terminator.")
     private val noHandSway by BooleanSetting("No Hand Sway", false, desc = "The item doesn't lag behind when you turn.")
-    private val noItemReset by BooleanSetting("No Item Reset On Swap", false, desc = "A new held item appears at once instead of lowering and raising.")
-    private val oldBlocking by BooleanSetting("Old Blocking", false, desc = "Holding right click with a sword shows 1.8.9's blocking pose.")
-    private val blockHit by BooleanSetting("Block Hitting", true, desc = "Swinging while blocking shows 1.7's block hit.").withDependency { oldBlocking }
+    private val reset by ActionSetting("Reset Values", desc = "Puts the sliders back to default.") { resetSliders() }
 
     private val snapshot = DoubleArray(8) { Double.NaN }
     private val heldTurn = Quaternionf()
@@ -103,6 +103,7 @@ object ItemAnimations : Module(
         yaw = 0.0; pitch = 0.0; roll = 0.0
         size = 0.0; swingSpeed = 0.0
         swingX = 1.0; swingY = 1.0; swingZ = 1.0
+        adm.ec.features.ModuleManager.saveConfig()
     }
 
     private fun syncSliders() {

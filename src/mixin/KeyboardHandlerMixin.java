@@ -12,6 +12,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class KeyboardHandlerMixin {
     @Inject(method = "keyPress", at = @At("TAIL"))
     private void adm$onKeyPress(long window, int action, KeyEvent event, CallbackInfo ci) {
-        if (event != null) Keybinds.onKeyPress(event.key(), action);
+        if (event != null) {
+            Keybinds.onKeyPress(event.key(), action);
+            adm.ec.features.ModuleManager.onKeyPress(event.key(), action);
+        }
     }
 }

@@ -84,8 +84,10 @@ object Core {
                 } else {
                     server = srv
                     mode = l.mode
-                    if (wasHere && !entering && !Run.over && Run.reached("open")) {
-                        Run.timeline += Moment(serverTick, ms, "away")
+                    if (wasHere && !entering) {
+                        if (!Run.over && Run.reached("open")) {
+                            Run.timeline += Moment(serverTick, ms, "away")
+                        }
                         Run.changed()
                     } else if (!wasHere && entering && srv == Run.server && !Run.over && Run.reached("open")) {
                         Run.timeline += Moment(serverTick, ms, "back")

@@ -6,6 +6,7 @@ import adm.kit.Feature
 import adm.kit.Num
 import adm.kit.Setting
 import adm.kit.Settings
+import com.mojang.blaze3d.platform.InputConstants
 
 object Panel : Menu {
     override val id = "panel"
@@ -16,6 +17,8 @@ object Panel : Menu {
     private var scrolled = 0
     private var subScroll = 0
     private var openEntry: Layout.Entry? = null
+    private var query = ""
+    private var searchFocused = false
 
     private const val TAB_W = 96
     private const val TAB_H = 16
@@ -23,6 +26,7 @@ object Panel : Menu {
     private const val COLS = 3
     private const val CARD_H = 22
     private const val SUB_H = 18
+    private const val SEARCH_H = 18
     private const val GAP = 4
     private const val SWITCH_H = 16
 
@@ -35,10 +39,14 @@ object Panel : Menu {
     private var swW = 0
     private var hudX = 0
     private var hudW = 0
+    private var sbx = 0
+    private var sby = 0
+    private var sbw = 0
+    private val contentTop get() = py + PAD + (if (openEntry == null) SEARCH_H + GAP else 0)
     private val cardW get() = (pw - TAB_W - PAD * 2 - GAP * (COLS - 1)) / COLS
-    private val rows get() = (ph - PAD * 2 + GAP) / (CARD_H + GAP)
+    private val rows get() = (py + ph - PAD - contentTop + GAP) / (CARD_H + GAP)
 
-    override fun open() { openEntry = null; subScroll = 0 }
+    override fun open() { openEntry = null; subScroll = 0; searchFocused = false }
 
     override fun draw(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
@@ -71,15 +79,40 @@ object Panel : Menu {
         if (focused != null && focused.feature != null) {
             drawSubSettings(c, focused, mx, my)
         } else {
-            val entries = tabs.getOrNull(tab)?.entries ?: return
-            for ((n, e) in entries.withIndex()) {
+            // Search bar at top of content area
+            sbx = px + TAB_W + PAD
+            sby = py + PAD
+            sbw = pw - TAB_W - PAD * 2
+            c.fill(sbx, sby, sbx + sbw, sby + SEARCH_H, th.header)
+            c.border(sbx, sby, sbx + sbw, sby + SEARCH_H, if (searchFocused) th.accent else th.border)
+            val shown = if (query.isEmpty()) "Search features & settings..." else query + (if (searchFocused && (System.currentTimeMillis() / 500L) % 2L == 0L) "_" else "")
+            c.text(shown, sbx + 6, sby + (SEARCH_H - c.line) / 2 + 1, if (query.isEmpty()) th.dim else th.text)
+            if (query.isNotEmpty()) {
+                c.text("x", sbx + sbw - 10, sby + (SEARCH_H - c.line) / 2 + 1, th.muted)
+            }
+
+            val matches = searchMatches(tabs)
+            if (matches.isEmpty() && query.isNotBlank()) {
+                val empty = "No matches for \"$query\""
+                c.text(empty, sbx + (sbw - c.width(empty)) / 2, contentTop + 20, th.dim)
+            }
+            for ((n, m) in matches.withIndex()) {
+                val e = m.entry
                 val (x, y) = card(n) ?: continue
                 val f = e.feature
                 val on = f?.enabled == true
                 c.fill(x, y, x + cardW, y + CARD_H, if (on) th.surfaceOn else th.surface)
                 if (on) c.fill(x, y, x + 2, y + CARD_H, th.accent)
                 if (f != null && inside(mx, my, x, y, x + cardW, y + CARD_H)) c.fill(x, y, x + cardW, y + CARD_H, th.hover)
-                c.text(fit(c, e.name, cardW - 14), x + 8, y + (CARD_H - c.line) / 2 + 1, if (f == null) th.dim else if (on) th.text else th.muted)
+                val subHint = if (query.isNotBlank() && !m.nameMatched && m.matchedSettings.isNotEmpty()) {
+                    m.matchedSettings.first()
+                } else null
+                if (subHint != null) {
+                    c.text(fit(c, e.name, cardW - 14), x + 8, y + 2, if (on) th.text else th.muted)
+                    c.text(fit(c, subHint, cardW - 14), x + 8, y + 11, th.accent)
+                } else {
+                    c.text(fit(c, e.name, cardW - 14), x + 8, y + (CARD_H - c.line) / 2 + 1, if (f == null) th.dim else if (on) th.text else th.muted)
+                }
             }
         }
 
@@ -158,10 +191,23 @@ object Panel : Menu {
         return out
     }
 
+    private fun searchMatches(tabs: List<Layout.Tab>): List<MenuSearch.Match> {
+        if (query.isBlank()) {
+            return tabs.getOrNull(tab)?.entries.orEmpty().map { MenuSearch.Match(it, true, emptyList()) }
+        }
+        val out = ArrayList<MenuSearch.Match>()
+        for (t in tabs) {
+            for (e in t.entries) {
+                MenuSearch.match(e, query)?.let { out += it }
+            }
+        }
+        return out
+    }
+
     private fun card(n: Int): Pair<Int, Int>? {
         val row = n / COLS - scrolled
         if (row !in 0 until rows) return null
-        return px + TAB_W + PAD + n % COLS * (cardW + GAP) to py + PAD + row * (CARD_H + GAP)
+        return px + TAB_W + PAD + n % COLS * (cardW + GAP) to contentTop + row * (CARD_H + GAP)
     }
 
     private fun fit(c: Canvas, s: String, w: Int): String {
@@ -222,14 +268,31 @@ object Panel : Menu {
             if (right) { openEntry = null; subScroll = 0 }
             return
         }
-        val entries = tabs.getOrNull(tab)?.entries ?: return
-        for ((n, e) in entries.withIndex()) {
+        if (inside(x, y, sbx, sby, sbx + sbw, sby + SEARCH_H) && openEntry == null) {
+            if (right || (query.isNotEmpty() && x >= sbx + sbw - 16)) {
+                query = ""
+                scrolled = 0
+            }
+            searchFocused = true
+            return
+        }
+        searchFocused = false
+
+        val matches = searchMatches(tabs)
+        for ((n, m) in matches.withIndex()) {
+            val e = m.entry
             val (cx, cy) = card(n) ?: continue
             if (inside(x, y, cx, cy, cx + cardW, cy + CARD_H)) {
                 val f = e.feature ?: return
                 if (right && (visibleSettings(f).isNotEmpty() || editorFor(f) != null)) {
-                    openEntry = e
-                    subScroll = 0
+                    val ed = editorFor(f)
+                    if (query.isNotBlank() && ed != null && m.matchedSettings.isNotEmpty()) {
+                        MenuSearch.applyFilterToEditor(ed, query)
+                        MenuHost.push(ed)
+                    } else {
+                        openEntry = e
+                        subScroll = 0
+                    }
                 } else f.enabled = !f.enabled
                 return
             }
@@ -276,8 +339,45 @@ object Panel : Menu {
             subScroll = (subScroll - step * (SUB_H + 2)).coerceIn(0, maxOf(0, totalH - (listBot - listTop)))
             return
         }
-        val entries = tabs.getOrNull(tab)?.entries?.size ?: return
+        val entries = searchMatches(tabs).size
         scrolled = (scrolled - step).coerceIn(0, maxOf(0, (entries + COLS - 1) / COLS - rows))
+    }
+
+    override fun key(code: Int, ctrl: Boolean): Boolean {
+        if (ctrl && code == InputConstants.KEY_F) {
+            searchFocused = true
+            openEntry = null
+            return true
+        }
+        if (code == InputConstants.KEY_ESCAPE && query.isNotEmpty()) {
+            query = ""
+            scrolled = 0
+            searchFocused = false
+            return true
+        }
+        if ((code == InputConstants.KEY_BACKSPACE || code == InputConstants.KEY_DELETE) && query.isNotEmpty()) {
+            query = if (ctrl) "" else query.dropLast(1)
+            scrolled = 0
+            return true
+        }
+        return false
+    }
+
+    override fun char(cp: Int): Boolean {
+        if (openEntry != null) return false
+        if (cp == 8 || cp == 127) {
+            if (query.isNotEmpty()) {
+                query = query.dropLast(1)
+                scrolled = 0
+                return true
+            }
+            return false
+        }
+        if (cp < 32 || query.length >= 48) return false
+        query += cp.toChar()
+        searchFocused = true
+        scrolled = 0
+        return true
     }
 
     private fun inside(x: Int, y: Int, x1: Int, y1: Int, x2: Int, y2: Int) = x in x1 until x2 && y in y1 until y2

@@ -55,7 +55,7 @@ class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY
         target = newTarget()
         lane++
         moved = true
-        if (lane > LANES) TerminalUtils.lastTermOpened?.onComplete()
+        if (lane > LANES) finishSim()
         super.slotClick(slot, button)
     }
 

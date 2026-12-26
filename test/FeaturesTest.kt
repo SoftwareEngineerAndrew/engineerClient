@@ -108,12 +108,13 @@ class FeaturesTest {
         assertEquals(0xD8FF5555.toInt(), ImportFeature.parseRgbaHex("#FF5555D8"))
         assertEquals(0xFF123456.toInt(), ImportFeature.parseRgbaHex("#123456"))
 
-        // Global text shadow defaults to false
-        assertFalse(HudSettings.shadowEnabled())
+        // Global text shadow defaults to true
+        assertTrue(HudSettings.shadowEnabled())
     }
 
     @Test
     fun legacyConfigImporterLoadsActiveCoreFeaturesAndShadow() {
+        val prevShadow = HudSettings.globalShadow.value
         val dir = java.nio.file.Files.createTempDirectory("ec-legacy-import")
         try {
             val admDir = dir.resolve("adm")
@@ -165,6 +166,7 @@ class FeaturesTest {
             assertFalse(Performance.showPing)
             assertEquals(0xFF3296DC.toInt(), Performance.nameColor.value)
         } finally {
+            HudSettings.globalShadow.value = prevShadow
             dir.toFile().deleteRecursively()
         }
     }
@@ -598,7 +600,7 @@ class FeaturesTest {
         assertFalse(Performance.dungeonCulling)
         assertFalse(adm.features.earlyenters.EarlyEnters.enabled)
         assertTrue(Etherwarp.fullBlock)
-        assertFalse(HudSettings.globalShadow.value)
+        assertTrue(HudSettings.globalShadow.value)
         assertTrue(Clutter.noTextShadowSetting)
 
         val probeMod = object : adm.ec.features.Module("TestEcOnProbe") {}
@@ -1140,5 +1142,170 @@ class FeaturesTest {
             assertEquals(expected1, actual1, "sum1 mismatch for count=$count")
             assertEquals(expected01, actual01, "sum01 mismatch for count=$count")
         }
+    }
+
+    @Test
+    fun dungeonRoomCoordsRoundTripAcrossAllRotations() {
+        val data = adm.ec.skyblock.RoomData(
+            name = "TestRoom",
+            type = adm.ec.skyblock.RoomType.NORMAL,
+            shape = adm.ec.skyblock.RoomShape.SHAPE_1X2,
+            secrets = 3,
+        )
+        val probeRel = net.minecraft.core.BlockPos(7, 72, 13)
+        val probeVec = net.minecraft.world.phys.Vec3(7.5, 72.25, 13.75)
+        for (rot in listOf(
+            adm.ec.skyblock.RoomRotation.SOUTH,
+            adm.ec.skyblock.RoomRotation.WEST,
+            adm.ec.skyblock.RoomRotation.NORTH,
+            adm.ec.skyblock.RoomRotation.EAST,
+        )) {
+            val room = adm.ec.skyblock.DungeonRoom("TestRoom", data, rotation = rot)
+            room.gridTiles.add(adm.ec.utils.IVec2(1, 2))
+            room.gridTiles.add(adm.ec.utils.IVec2(2, 2))
+            val real = room.getRealCoords(probeRel)
+            val back = room.getRelativeCoords(real)
+            assertEquals(probeRel, back, "BlockPos round-trip failed for $rot")
+
+            val realV = room.getRealCoords(probeVec)
+            val backV = room.getRelativeCoords(realV)
+            assertEquals(probeVec.x, backV.x, 1e-6, "Vec3 x round-trip failed for $rot")
+            assertEquals(probeVec.y, backV.y, 1e-6, "Vec3 y round-trip failed for $rot")
+            assertEquals(probeVec.z, backV.z, 1e-6, "Vec3 z round-trip failed for $rot")
+        }
+    }
+
+    @Test
+    fun slotBindsSupportsManyToOneInventoryToHotbar() {
+        val sb = adm.ec.features.player.SlotBinds
+        val links = mutableMapOf(36 to 9, 9 to 36) // legacy bidirectional link
+        assertTrue(sb.normalizeLinks(links))
+        assertEquals(mapOf(9 to 36), links)
+
+        sb.toggleBind(links, 10, 36)
+        sb.toggleBind(links, 36, 11)
+        assertEquals(36, links[9])
+        assertEquals(36, links[10])
+        assertEquals(36, links[11])
+        assertEquals(3, links.size)
+        assertNotNull(sb.resolvePartner(links, 36))
+
+        // Toggle off single inv->hotbar link without removing siblings
+        sb.toggleBind(links, 10, 36)
+        assertEquals(null, links[10])
+        assertEquals(36, links[9])
+        assertEquals(36, links[11])
+
+        // Clearing hotbar slot removes all links pointing to it
+        sb.toggleBind(links, 36, 36)
+        assertTrue(links.isEmpty())
+    }
+
+    @Test
+    fun keybindsCommandBindsRoundTripThroughSettings() {
+        val kb = adm.features.keybinds.Keybinds
+        val prev = kb.commandBinds.toList()
+        val prevEnabled = kb.enabled
+        try {
+            kb.commandBinds.clear()
+            kb.commandBinds.add(adm.features.keybinds.CommandBind("/p list", 71, false))
+            kb.commandBinds.add(adm.features.keybinds.CommandBind("warp dungeon_hub", 4, true))
+            val store = kb.settings.getValue("commandBinds")
+            val encoded = store.write()
+            kb.commandBinds.clear()
+            assertTrue(kb.commandBinds.isEmpty())
+            store.read(encoded)
+            assertEquals(2, kb.commandBinds.size)
+            assertEquals("/p list", kb.commandBinds[0].command)
+            assertEquals(71, kb.commandBinds[0].code)
+            assertFalse(kb.commandBinds[0].mouse)
+            assertEquals("warp dungeon_hub", kb.commandBinds[1].command)
+            assertEquals(4, kb.commandBinds[1].code)
+            assertTrue(kb.commandBinds[1].mouse)
+        } finally {
+            kb.enabled = prevEnabled
+            kb.commandBinds.clear()
+            kb.commandBinds.addAll(prev)
+        }
+    }
+
+    @Test
+    fun boulderSolutionsResourceLoadsValidPatterns() {
+        val stream = FeaturesTest::class.java.getResourceAsStream("/assets/engineerclient/puzzles/boulder-solutions.json")
+        assertNotNull(stream, "boulder-solutions.json must be on classpath")
+        val text = stream.bufferedReader().use { it.readText() }
+        val json = com.google.gson.JsonParser.parseString(text).asJsonObject
+        assertTrue(json.size() >= 8, "expected at least 8 boulder patterns, got ${json.size()}")
+        for ((pattern, steps) in json.entrySet()) {
+            assertTrue(pattern.length >= 6, "unexpected boulder pattern key '$pattern'")
+            assertTrue(steps.isJsonArray && steps.asJsonArray.size() > 0, "empty solution for $pattern")
+        }
+    }
+
+    @Test
+    fun menuSearchFindsBuriedEcSubsettings() {
+        val hadTickEnd = adm.ec.events.core.EventBus.hasListeners(adm.ec.events.TickEvent.End::class.java)
+        val animMod = com.engineerclient.render.ItemAnimations
+        val visMod = com.engineerclient.render.Visibility
+        val animFeat = object : adm.kit.Feature("test_anim_search", true) {}
+        val visFeat = object : adm.kit.Feature("test_vis_search", true) {}
+        val prevAnim = adm.kit.menu.MenuHost.editors.put(animFeat.id, adm.ec.features.EcModuleEditor(animMod))
+        val prevVis = adm.kit.menu.MenuHost.editors.put(visFeat.id, adm.ec.features.EcModuleEditor(visMod))
+        try {
+            val animEntry = adm.kit.menu.Layout.Entry(animMod.name, feature = animFeat)
+            val visEntry = adm.kit.menu.Layout.Entry(visMod.name, feature = visFeat)
+            val m1 = adm.kit.menu.MenuSearch.match(animEntry, "Sword Blocking")
+            assertNotNull(m1, "MenuSearch must find 'Sword Blocking' inside ItemAnimations")
+            assertTrue(m1.matchedSettings.any { it.contains("Sword Blocking", ignoreCase = true) })
+
+            val m2 = adm.kit.menu.MenuSearch.match(visEntry, "Explosion")
+            assertNotNull(m2, "MenuSearch must find explosion particle toggle inside Visibility")
+            assertTrue(m2.matchedSettings.any { it.contains("Explosion", ignoreCase = true) })
+        } finally {
+            if (prevAnim != null) adm.kit.menu.MenuHost.editors[animFeat.id] = prevAnim else adm.kit.menu.MenuHost.editors.remove(animFeat.id)
+            if (prevVis != null) adm.kit.menu.MenuHost.editors[visFeat.id] = prevVis else adm.kit.menu.MenuHost.editors.remove(visFeat.id)
+            if (!hadTickEnd) adm.ec.events.core.EventBus.removeOwner(visMod)
+        }
+    }
+
+    @Test
+    fun coreFiresRunChangedWhenLeavingFinishedDungeon() {
+        val prevLive = adm.line.Encoder.live
+        adm.line.Encoder.live = false
+        var calls = 0
+        var active = true
+        adm.line.Run.onChange { if (active) calls++ }
+        try {
+            adm.line.Core.reset()
+            adm.line.Core.read(1, adm.line.SessionLocation("m1", "SKYBLOCK", "s1", "dungeon", "The Catacombs"))
+            adm.line.Run.timeline += adm.line.Moment(10, 500L, "open")
+            adm.line.Run.timeline += adm.line.Moment(100, 5000L, "end")
+            assertTrue(adm.line.Run.over)
+            assertTrue(adm.line.Run.here)
+
+            val before = calls
+            adm.line.Core.read(2, adm.line.SessionLocation("h1", "SKYBLOCK", "hub1", "hub", "Hub"))
+            assertFalse(adm.line.Run.here)
+            assertTrue(calls > before, "Core must fire Run.changed() when leaving a finished dungeon")
+        } finally {
+            active = false
+            adm.line.Core.reset()
+            adm.line.Encoder.live = prevLive
+        }
+    }
+
+    @Test
+    fun colorIsMutableViaSetFromAndDungeonClassIncludesSectionSign() {
+        val c = adm.ec.utils.Color(0xFF112233.toInt())
+        val other = adm.ec.utils.Color(0xCC445566.toInt())
+        c.setFrom(other)
+        assertEquals(0xCC445566.toInt(), c.rgba)
+        assertEquals(0x44, c.red)
+        assertEquals(0x55, c.green)
+        assertEquals(0x66, c.blue)
+
+        assertTrue(adm.ec.skyblock.DungeonClass.MAGE.colorCode.startsWith("§"))
+        assertFalse(adm.ec.skyblock.DungeonClass.MAGE.colorCode.startsWith("§§"))
+        assertEquals("§b", adm.ec.skyblock.DungeonClass.MAGE.colorCode)
     }
 }

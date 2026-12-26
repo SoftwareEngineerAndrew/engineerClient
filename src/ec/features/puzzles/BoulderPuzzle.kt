@@ -57,11 +57,14 @@ object BoulderPuzzle {
         clicked += pos
     }
 
-    private fun scanPattern(level: net.minecraft.world.level.Level, frame: RoomFrame): String {
+    private const val END_X = 24
+    private const val END_Z = 24
+
+    fun scanPattern(level: net.minecraft.world.level.Level, frame: RoomFrame): String {
         val sb = StringBuilder(ROWS * COLS)
         for (r in 0 until ROWS) {
             for (c in 0 until COLS) {
-                val p = frame.toWorld(START_X + c * STRIDE, BOX_Y, START_Z + r * STRIDE)
+                val p = frame.toWorld(END_X - c * STRIDE, BOX_Y, END_Z - r * STRIDE)
                 val state = level.getBlockState(p)
                 sb.append(if (state.isAir || state.`is`(Blocks.WATER) || state.`is`(Blocks.LIGHT)) '0' else '1')
             }

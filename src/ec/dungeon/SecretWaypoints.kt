@@ -28,7 +28,7 @@ import adm.ec.events.SecretPickupEvent
 import adm.ec.events.TickEvent
 import adm.ec.events.core.SubscribeWhile
 import adm.ec.events.core.on
-import adm.ec.features.impl.dungeon.SecretClicked
+import adm.ec.features.dungeon.SecretClicked
 import adm.ec.skyblock.DungeonScan
 import adm.ec.skyblock.WorldScan
 import adm.ec.skyblock.DungeonRoom
@@ -346,9 +346,11 @@ object SecretWaypoints {
         val pack = roomsPack ?: return null.also { load() }
         val name = room.data?.name ?: return null
         val rot = Rot.fromWord(room.rotation?.name) ?: return null
-        val clay = room.clayPos ?: return null
+        val clay = room.clayPos
         val level = EngineerClient.mc.level ?: return null
-        if (name != "Fairy" && (!level.isLoaded(clay) || level.getBlockState(clay).block !== blueClay)) return null
+        if (name != "Fairy" && room.rotation == adm.ec.skyblock.RoomRotation.UNKNOWN &&
+            (!level.isLoaded(clay) || level.getBlockState(clay).block !== blueClay)
+        ) return null
         val tiles = room.tiles.map { Tile(it.x, it.z) }
         if (tiles.isEmpty() || tiles.any { it.x !in 0..5 || it.z !in 0..5 }) return null
         val design = core(room)?.let { pack.designByCore(it) }?.let { pack.design(it.design) } ?: pack.designsByName(name).firstOrNull() ?: return null

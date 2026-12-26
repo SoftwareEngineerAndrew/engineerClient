@@ -64,7 +64,10 @@ object Settings {
         for (f in features) {
             snap.add(f.id, JsonObject().apply {
                 addProperty("on", f.enabled)
-                for ((k, s) in f.settings) add(k, gson.toJsonTree(s.value))
+                for ((k, s) in f.settings) {
+                    if (s.default is String) addProperty(k, s.write())
+                    else add(k, gson.toJsonTree(s.value))
+                }
             })
         }
         io.execute {
@@ -145,6 +148,16 @@ object Settings {
                 if (v != null) s.value = v
             }
             else -> {
+                if (e.isJsonPrimitive && e.asJsonPrimitive.isString) {
+                    val raw = e.asString
+                    val parsed = s.read(raw)
+                    if (parsed != null) {
+                        if (s.options.isEmpty() || parsed.toString() in s.options) {
+                            s.value = parsed
+                        }
+                        return
+                    }
+                }
                 val v = gson.fromJson(e, s.default.javaClass) ?: return
                 if (s.options.isNotEmpty() && v.toString() !in s.options) return
                 s.value = v

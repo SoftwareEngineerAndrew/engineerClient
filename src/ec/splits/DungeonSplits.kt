@@ -14,6 +14,7 @@ import adm.ec.settings.impl.SelectorSetting
 import adm.ec.events.BlockUpdateEvent
 import adm.ec.events.EntityEvent
 import adm.ec.events.LevelEvent
+import adm.ec.events.LocationChangeEvent
 import adm.ec.events.RenderExtractEvent
 import adm.ec.events.TickEvent
 import adm.ec.events.core.EventBus
@@ -30,6 +31,7 @@ import adm.ec.skyblock.RoomType
 import adm.ec.utils.Colors
 import adm.ec.utils.render.text
 import adm.ec.skyblock.DungeonUtils
+import adm.ec.skyblock.Island
 import adm.ec.utils.texture
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
@@ -56,8 +58,10 @@ object DungeonSplits : Module(
     private val serverTicks get() = F7Boss.ticks
     private fun now() = Stamp(System.currentTimeMillis(), serverTicks)
 
+    private fun inDungeonOrSim() = DungeonUtils.inDungeons || com.engineerclient.p3sim.P3Sim.inSim
+
     private fun bloodHash(): Long =
-        if (bloodHideInBoss.enabled && DungeonUtils.inBoss) 0L
+        if (!inDungeonOrSim() || (bloodHideInBoss.enabled && DungeonUtils.inBoss)) 0L
         else EngineerHudCache.countWhile(blood.active) { if (blood.over) 1L else 0L }
 
     // Boss sub-split bests per floor; SubSplitGrades units: ticks, ms for real-time steps.
@@ -109,7 +113,10 @@ object DungeonSplits : Module(
                 "§6Crush §a0.95s", "§cKill §a0.15s", "§aAnimation §73.10s",
             ))
             draw(this, stormLines())
-        }.withStateHash { EngineerHudCache.countWhile(tracker.counting(SplitTracker.STORM) || subs.counting(SplitTracker.STORM), stormDone) }
+        }.withStateHash {
+            if (!inDungeonOrSim()) 0L
+            else EngineerHudCache.countWhile(tracker.counting(SplitTracker.STORM) || subs.counting(SplitTracker.STORM), stormDone)
+        }
     )
     private val stormDone = EngineerHudCache.linesHash { stormLines() }
     private fun stormOn() = stormHud.value.enabled
@@ -137,13 +144,16 @@ object DungeonSplits : Module(
         }.withStateHash { goldorHash() }
     )
 
-    private fun goldorLines() = if (core.startTick == null) emptyList() else core.lines(serverTicks, mc.player?.name?.string, core.counted(aliveNames()))
+    private fun goldorLines() = if (!inDungeonOrSim() || core.startTick == null) emptyList() else core.lines(serverTicks, mc.player?.name?.string, core.counted(aliveNames()))
     private val goldorHash = EngineerHudCache.linesHash { goldorLines() }
 
     private val termHud = registerSetting(
         HUD("Terminal Sub Split", "How long each terminal section took.", true, 750, 80, 1f) { example ->
             draw(this, termLines(if (example) listOf(8_700L to 174L, 7_700L to 154L, 9_100L to 182L, 10_350L to 207L) else termSections()))
-        }.withStateHash { EngineerHudCache.countWhile(subs.counting(SplitTracker.TERMS), termsDone) }
+        }.withStateHash {
+            if (!inDungeonOrSim()) 0L
+            else EngineerHudCache.countWhile(subs.counting(SplitTracker.TERMS), termsDone)
+        }
     )
     private fun termLines(times: List<Pair<Long, Long>>) = times.mapIndexedNotNull { i, (ms, ticks) ->
         if (!termShown.getOrElse(i) { true }) return@mapIndexedNotNull null
@@ -294,6 +304,8 @@ object DungeonSplits : Module(
         // 3 HUDs default off; ADM's HUD flag would also remove their toggle.
         bloodHud.value.enabled = false; stormHud.value.enabled = false; goldorHud.value.enabled = false
         on<LevelEvent.Load> { resetRun() }
+        on<LevelEvent.Unload> { resetRun() }
+        on<LocationChangeEvent> { if (current != Island.Dungeon) resetRun() }
 
         // ADM server tick: lags behind real time.
         on<TickEvent.ServerClient>(gate = adm.ec.events.core.GateState.DUNGEON) {
