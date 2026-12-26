@@ -22,12 +22,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(SkullBlockRenderer.class)
 public class SkullBlockRendererMixin {
     @Shadow @Final private PlayerSkinRenderCache playerSkinRenderCache;
+    @org.spongepowered.asm.mixin.Unique private boolean adm$pending;
 
     @Inject(method = "resolveSkullRenderType", at = @At("HEAD"), cancellable = true)
     private void adm$holdOrSkipPendingWorldSkull(SkullBlock.Type type, SkullBlockEntity entity, CallbackInfoReturnable<RenderType> cir) {
+        this.adm$pending = false;
         if (type == SkullBlock.Types.PLAYER && entity != null) {
             ResolvableProfile profile = entity.getOwnerProfile();
             if (SkullCache.isPendingCustom(this.playerSkinRenderCache, profile)) {
+                this.adm$pending = true;
                 cir.setReturnValue(SkullCache.getLastBlockSkull(entity.getBlockPos().asLong()));
             }
         }
@@ -35,10 +38,9 @@ public class SkullBlockRendererMixin {
 
     @Inject(method = "resolveSkullRenderType", at = @At("RETURN"))
     private void adm$recordResolvedWorldSkull(SkullBlock.Type type, SkullBlockEntity entity, CallbackInfoReturnable<RenderType> cir) {
-        if (type == SkullBlock.Types.PLAYER && entity != null) {
+        if (!this.adm$pending && type == SkullBlock.Types.PLAYER && entity != null) {
             RenderType rt = cir.getReturnValue();
-            ResolvableProfile profile = entity.getOwnerProfile();
-            if (rt != null && !SkullCache.isPendingCustom(this.playerSkinRenderCache, profile)) {
+            if (rt != null) {
                 SkullCache.setLastBlockSkull(entity.getBlockPos().asLong(), rt);
             }
         }

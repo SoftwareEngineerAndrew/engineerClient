@@ -45,6 +45,7 @@ object Performance : Feature("performance") {
 
     private val frameNs = LongArray(CAP)
     private val scratch = LongArray(CAP)
+    private val topHeap = LongArray(128)
     private var writeIdx = 0
     private var filled = 0
     private var lastFrameNs = 0L
@@ -180,7 +181,7 @@ object Performance : Feature("performance") {
         if ((!enabled || !performanceHud) && !ecWantsPing) return
         if (now - lastUpdateNs >= UPDATE_INTERVAL_NS) {
             lastUpdateNs = now
-            if (enabled && performanceHud) {
+            if (enabled && performanceHud && !ecOn("performance")) {
                 recompute()
             } else {
                 probePingIfDue()
@@ -223,16 +224,10 @@ object Performance : Feature("performance") {
 
         val fps = if (recentSum > 0L) ((recentCount.toDouble() * 1_000_000_000.0) / recentSum.toDouble()).roundToInt() else 0
 
-        Arrays.sort(scratch, 0, count)
-
         val slow1 = (count / 100).coerceAtLeast(1)
-        var sum1 = 0L
-        for (i in (count - slow1) until count) sum1 += scratch[i]
-        val fps1 = if (sum1 > 0L) ((slow1.toDouble() * 1_000_000_000.0) / sum1.toDouble()).roundToInt() else 0
-
         val slow01 = (count / 1000).coerceAtLeast(1)
-        var sum01 = 0L
-        for (i in (count - slow01) until count) sum01 += scratch[i]
+        val (sum1, sum01) = topSlowSums(scratch, count, slow1, slow01)
+        val fps1 = if (sum1 > 0L) ((slow1.toDouble() * 1_000_000_000.0) / sum1.toDouble()).roundToInt() else 0
         val fps01 = if (sum01 > 0L) ((slow01.toDouble() * 1_000_000_000.0) / sum01.toDouble()).roundToInt() else 0
 
         currentFps = fps
@@ -243,6 +238,52 @@ object Performance : Feature("performance") {
         if (pingMs > 0 && adm.ec.utils.ServerUtils.currentPing == 0) {
             adm.ec.utils.ServerUtils.onPing(pingMs)
         }
+    }
+
+    /** Computes (sum of slowest slow1 values, sum of slowest slow01 values) in O(N) using a bounded min-heap. */
+    internal fun topSlowSums(values: LongArray, count: Int, slow1: Int, slow01: Int): Pair<Long, Long> {
+        val k = slow1.coerceIn(1, count.coerceAtMost(topHeap.size))
+        val k01 = slow01.coerceIn(1, k)
+        val heap = topHeap
+        for (i in 0 until k) {
+            heap[i] = values[i]
+        }
+        // Build min-heap over heap[0 until k].
+        for (i in (k ushr 1) - 1 downTo 0) {
+            siftDown(heap, i, k)
+        }
+        for (i in k until count) {
+            val v = values[i]
+            if (v > heap[0]) {
+                heap[0] = v
+                siftDown(heap, 0, k)
+            }
+        }
+        Arrays.sort(heap, 0, k)
+        var sum1 = 0L
+        for (i in 0 until k) sum1 += heap[i]
+        var sum01 = 0L
+        for (i in (k - k01) until k) sum01 += heap[i]
+        return sum1 to sum01
+    }
+
+    private fun siftDown(heap: LongArray, start: Int, size: Int) {
+        var idx = start
+        val value = heap[idx]
+        val half = size ushr 1
+        while (idx < half) {
+            var child = (idx shl 1) + 1
+            var minVal = heap[child]
+            val right = child + 1
+            if (right < size && heap[right] < minVal) {
+                child = right
+                minVal = heap[right]
+            }
+            if (value <= minVal) break
+            heap[idx] = minVal
+            idx = child
+        }
+        heap[idx] = value
     }
 
     private fun probePingIfDue() {

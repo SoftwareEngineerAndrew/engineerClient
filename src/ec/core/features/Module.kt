@@ -258,7 +258,7 @@ object ModuleManager {
 
     internal fun syncHudPlacement(setting: HUDSetting) {
         val kh = hudKitMap[setting] ?: return
-        val win = runCatching { AdmMod.mc.window }.getOrNull()
+        val win = AdmMod.mc?.window
         if (win != null) {
             kh.place(win.guiScaledWidth, win.guiScaledHeight)
         }

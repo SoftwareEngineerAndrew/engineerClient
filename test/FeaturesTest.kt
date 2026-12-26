@@ -1122,4 +1122,23 @@ class FeaturesTest {
         assertFalse(com.engineerclient.misc.TeleportLaw.isSolid("vine"))
         assertFalse(com.engineerclient.misc.TeleportLaw.isSolid("leaf_litter"))
     }
+
+    @Test
+    fun performanceTopSlowSumsMatchesFullSort() {
+        val rng = java.util.Random(42L)
+        for (count in intArrayOf(1, 5, 50, 100, 1000, 5000)) {
+            val values = LongArray(count) { rng.nextInt(50_000_000).toLong() + 1L }
+            val sorted = values.copyOf()
+            java.util.Arrays.sort(sorted)
+            val slow1 = (count / 100).coerceAtLeast(1)
+            val slow01 = (count / 1000).coerceAtLeast(1)
+            var expected1 = 0L
+            for (i in (count - slow1) until count) expected1 += sorted[i]
+            var expected01 = 0L
+            for (i in (count - slow01) until count) expected01 += sorted[i]
+            val (actual1, actual01) = Performance.topSlowSums(values, count, slow1, slow01)
+            assertEquals(expected1, actual1, "sum1 mismatch for count=$count")
+            assertEquals(expected01, actual01, "sum01 mismatch for count=$count")
+        }
+    }
 }

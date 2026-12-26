@@ -37,20 +37,17 @@ object FramePacer {
 
     @JvmStatic
     fun shouldDeferPacket(packet: Packet<*>): Boolean {
+        if (packet !is ClientboundLevelChunkWithLightPacket && packet !is ClientboundForgetLevelChunkPacket) return false
         if (!pacingOn()) return false
         val mc = Minecraft.getInstance()
         val player = mc.player ?: return false
         // Never defer chunks during initial spawn/world load so spawn chunks finish immediately.
         if (player.tickCount < 20) return false
+        if (packet is ClientboundForgetLevelChunkPacket) return true
+        val chunk = packet as ClientboundLevelChunkWithLightPacket
         val pcx = player.chunkPosition().x
         val pcz = player.chunkPosition().z
-        return when (packet) {
-            is ClientboundLevelChunkWithLightPacket -> {
-                abs(packet.x - pcx) > NEAR_CHUNK_RADIUS || abs(packet.z - pcz) > NEAR_CHUNK_RADIUS
-            }
-            is ClientboundForgetLevelChunkPacket -> true
-            else -> false
-        }
+        return abs(chunk.x - pcx) > NEAR_CHUNK_RADIUS || abs(chunk.z - pcz) > NEAR_CHUNK_RADIUS
     }
 
     @JvmStatic

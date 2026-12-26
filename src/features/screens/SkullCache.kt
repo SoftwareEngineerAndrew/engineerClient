@@ -3,6 +3,9 @@ package adm.features.screens
 import adm.mixin.CustomDataAccessor
 import com.mojang.authlib.GameProfile
 import com.mojang.authlib.properties.Property
+import com.mojang.blaze3d.systems.RenderSystem
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.client.renderer.PlayerSkinRenderCache
 import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.resources.DefaultPlayerSkin
@@ -12,6 +15,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.ResolvableProfile
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.IdentityHashMap
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -28,12 +32,14 @@ object SkullCache {
     private val inFlightByHash = ConcurrentHashMap<String, CompletableFuture<Optional<PlayerSkinRenderCache.RenderInfo>>>()
     private val failedUntilByHash = ConcurrentHashMap<String, Long>()
     private val readyByProfile = ConcurrentHashMap<ResolvableProfile, PlayerSkinRenderCache.RenderInfo>()
+    // Render-thread O(1) identity fast-path avoids Base64 decoding & hashing on repeated skull renders.
+    private val readyByIdentity = IdentityHashMap<ResolvableProfile, PlayerSkinRenderCache.RenderInfo>(256)
 
     // Last-known-good visuals so animated skins or helmet swaps hold their previous frame
     // instead of flashing Steve OR invisible while a new texture hash finishes loading.
-    private val lastWornByEntity = ConcurrentHashMap<Int, RenderType>()
+    private val lastWornByEntity = Int2ObjectOpenHashMap<RenderType>(128)
     private val lastItemByKey = ConcurrentHashMap<String, PlayerSkinRenderCache.RenderInfo>()
-    private val lastBlockByPos = ConcurrentHashMap<Long, RenderType>()
+    private val lastBlockByPos = Long2ObjectOpenHashMap<RenderType>(256)
 
     @Volatile private var sentinel: PlayerSkinRenderCache.RenderInfo? = null
 
@@ -96,11 +102,17 @@ object SkullCache {
     @JvmStatic
     fun getReady(profile: ResolvableProfile?): PlayerSkinRenderCache.RenderInfo? {
         if (profile == null) return null
-        val hash = profileTextureHash(profile)
-        if (hash != null) {
-            readyByHash[hash]?.let { return it }
+        val onRender = RenderSystem.isOnRenderThread()
+        if (onRender) {
+            readyByIdentity[profile]?.let { return it }
         }
-        return readyByProfile[profile]
+        val hash = profileTextureHash(profile)
+        val found = (if (hash != null) readyByHash[hash] else null) ?: readyByProfile[profile]
+        if (found != null && onRender) {
+            if (readyByIdentity.size >= 4096) readyByIdentity.clear()
+            readyByIdentity[profile] = found
+        }
+        return found
     }
 
     @JvmStatic
@@ -141,16 +153,30 @@ object SkullCache {
      */
     @JvmStatic
     fun isPendingCustom(cache: PlayerSkinRenderCache, profile: ResolvableProfile?): Boolean {
+        if (profile == null) return false
+        val onRender = RenderSystem.isOnRenderThread()
+        if (onRender && readyByIdentity.containsKey(profile)) return false
         val hash = profileTextureHash(profile) ?: return false
-        if (readyByHash.containsKey(hash)) return false
+        readyByHash[hash]?.let { ready ->
+            if (onRender) {
+                if (readyByIdentity.size >= 4096) readyByIdentity.clear()
+                readyByIdentity[profile] = ready
+            }
+            return false
+        }
         val failedUntil = failedUntilByHash[hash]
         if (failedUntil != null && System.currentTimeMillis() < failedUntil) return false
-        val fut = cache.lookup(profile!!)
+        val fut = cache.lookup(profile)
         if (fut.isDone) {
             if (!fut.isCompletedExceptionally) {
                 val opt = fut.getNow(Optional.empty())
                 if (opt.isPresent) {
-                    readyByHash.putIfAbsent(hash, opt.get())
+                    val ready = opt.get()
+                    readyByHash.putIfAbsent(hash, ready)
+                    if (onRender) {
+                        if (readyByIdentity.size >= 4096) readyByIdentity.clear()
+                        readyByIdentity[profile] = ready
+                    }
                     failedUntilByHash.remove(hash)
                 }
             }
@@ -160,13 +186,14 @@ object SkullCache {
     }
 
     @JvmStatic
-    fun getLastWornSkull(entityId: Int): RenderType? = if (entityId < 0) null else lastWornByEntity[entityId]
+    fun getLastWornSkull(entityId: Int): RenderType? = if (entityId < 0) null else lastWornByEntity.get(entityId)
 
     @JvmStatic
     fun setLastWornSkull(entityId: Int, rt: RenderType?) {
         if (entityId < 0 || rt == null) return
+        if (lastWornByEntity.get(entityId) === rt) return
         if (lastWornByEntity.size > 2048) lastWornByEntity.clear()
-        lastWornByEntity[entityId] = rt
+        lastWornByEntity.put(entityId, rt)
     }
 
     @JvmStatic
@@ -175,13 +202,14 @@ object SkullCache {
     }
 
     @JvmStatic
-    fun getLastBlockSkull(posLong: Long): RenderType? = lastBlockByPos[posLong]
+    fun getLastBlockSkull(posLong: Long): RenderType? = lastBlockByPos.get(posLong)
 
     @JvmStatic
     fun setLastBlockSkull(posLong: Long, rt: RenderType?) {
         if (rt == null) return
+        if (lastBlockByPos.get(posLong) === rt) return
         if (lastBlockByPos.size > 4096) lastBlockByPos.clear()
-        lastBlockByPos[posLong] = rt
+        lastBlockByPos.put(posLong, rt)
     }
 
     @JvmStatic
@@ -189,10 +217,10 @@ object SkullCache {
         if (stack == null || stack.isEmpty) return null
         val cd = stack.get(DataComponents.CUSTOM_DATA) ?: return null
         val tag = (cd as Any as CustomDataAccessor).`adm$tag`()
-        val uuid = tag.getString("uuid").orElse(null)
-        if (!uuid.isNullOrEmpty()) return uuid
-        val id = tag.getString("id").orElse(null)
-        if (!id.isNullOrEmpty()) return id
+        val uuid = tag.getStringOr("uuid", "")
+        if (uuid.isNotEmpty()) return uuid
+        val id = tag.getStringOr("id", "")
+        if (id.isNotEmpty()) return id
         return null
     }
 
@@ -211,5 +239,8 @@ object SkullCache {
     fun clearWorldCaches() {
         lastWornByEntity.clear()
         lastBlockByPos.clear()
+        if (RenderSystem.isOnRenderThread()) {
+            readyByIdentity.clear()
+        }
     }
 }

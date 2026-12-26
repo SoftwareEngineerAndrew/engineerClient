@@ -76,6 +76,7 @@ object Adm : ClientModInitializer {
     private var open = false
     private var openHud = false
     private var rshiftDown = false
+    private var logFlushTicks = 0
     private val ecRenderBridge = object : Feature("ec_render_bridge", true) {}
 
     override fun onInitializeClient() {
@@ -226,7 +227,10 @@ object Adm : ClientModInitializer {
             Bus.tick()
             adm.ec.events.EventDispatcher.onEndClientTick()
             FastReload.tick()
-            Log.flush()
+            if (++logFlushTicks >= 20) {
+                logFlushTicks = 0
+                Log.flush()
+            }
         }
         ClientLifecycleEvents.CLIENT_STOPPING.register {
             Log.end()
