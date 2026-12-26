@@ -385,8 +385,15 @@ object EventBus {
     }
 
     @JvmStatic
-    fun wantsReceivePacket(packet: net.minecraft.network.protocol.Packet<*>): Boolean =
-        liveReceiveExact.containsKey(packet.javaClass) || liveReceiveSuper.isNotEmpty()
+    fun wantsReceivePacket(packet: net.minecraft.network.protocol.Packet<*>): Boolean {
+        if (liveReceiveExact.containsKey(packet.javaClass) || liveReceiveSuper.isNotEmpty()) return true
+        if (packet is net.minecraft.network.protocol.game.ClientboundBundlePacket) {
+            for (sub in packet.subPackets()) {
+                if (wantsReceivePacket(sub)) return true
+            }
+        }
+        return false
+    }
 
     @JvmStatic
     fun wantsSendPacket(packet: net.minecraft.network.protocol.Packet<*>): Boolean =
@@ -454,11 +461,18 @@ object EventBus {
     fun postPacketReceive(packet: net.minecraft.network.protocol.Packet<*>): Boolean {
         val exact = liveReceiveExact[packet.javaClass]
         val supers = liveReceiveSuper
-        if ((exact == null || exact.isEmpty()) && supers.isEmpty()) {
-            if (BusStats.enabled) BusStats.packetEventsSkipped.increment()
-            return false
+        var cancelled = false
+        if ((exact != null && exact.isNotEmpty()) || supers.isNotEmpty()) {
+            cancelled = dispatchMerged(PacketEvent.Receive(packet), exact, supers)
+        } else if (BusStats.enabled) {
+            BusStats.packetEventsSkipped.increment()
         }
-        return dispatchMerged(PacketEvent.Receive(packet), exact, supers)
+        if (!cancelled && packet is net.minecraft.network.protocol.game.ClientboundBundlePacket) {
+            for (sub in packet.subPackets()) {
+                postPacketReceive(sub)
+            }
+        }
+        return cancelled
     }
 
     @JvmStatic

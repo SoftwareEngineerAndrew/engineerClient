@@ -122,6 +122,56 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("TerminalSection install failed", it) }
         runCatching { com.engineerclient.splits.DungeonSplits.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("DungeonSplits install failed", it) }
+        runCatching { com.engineerclient.dungeon.F7Boss.init() }
+            .onFailure { adm.ec.AdmMod.logger.warn("F7Boss init failed", it) }
+        runCatching { com.engineerclient.DeadPlayers.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("DeadPlayers install failed", it) }
+        runCatching { com.engineerclient.skyblock.PingMenus.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("PingMenus install failed", it) }
+        runCatching { com.engineerclient.early.EarlyClick.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("EarlyClick install failed", it) }
+        runCatching { com.engineerclient.early.Sent.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Sent install failed", it) }
+        runCatching { com.engineerclient.secretping.EarlyPickup.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("EarlyPickup install failed", it) }
+        runCatching { com.engineerclient.dungeon.GhostMobs.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("GhostMobs install failed", it) }
+        runCatching { com.engineerclient.dungeon.SecretCounter.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("SecretCounter install failed", it) }
+        runCatching { com.engineerclient.misc.ItemHighlight.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("ItemHighlight install failed", it) }
+        runCatching { com.engineerclient.misc.InstantChime.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("InstantChime install failed", it) }
+        runCatching { com.engineerclient.tpmaze.TeamTpMaze.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("TeamTpMaze install failed", it) }
+        runCatching { com.engineerclient.mimic.MimicFinder.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("MimicFinder install failed", it) }
+        runCatching { com.engineerclient.skyblock.CloseChestOnKey.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("CloseChestOnKey install failed", it) }
+        runCatching { com.engineerclient.skyblock.ItemWorth.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("ItemWorth install failed", it) }
+        runCatching { com.engineerclient.practice.SimonSaysTracker.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("SimonSaysTracker install failed", it) }
+        runCatching { com.engineerclient.misc.SimonSaysAlerts.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("SimonSaysAlerts install failed", it) }
+        runCatching { com.engineerclient.party.PartyChat.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("PartyChat install failed", it) }
+        runCatching { com.engineerclient.misc.MasksUsed.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("MasksUsed install failed", it) }
+        runCatching { com.engineerclient.misc.MelodyChat.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("MelodyChat install failed", it) }
+        runCatching { com.engineerclient.misc.LcmMeleeWarning.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("LcmMeleeWarning install failed", it) }
+        runCatching { com.engineerclient.terminals.roles.StackAlert.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("StackAlert install failed", it) }
+        runCatching { com.engineerclient.misc.FreezeReport.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("FreezeReport install failed", it) }
+        runCatching { com.engineerclient.misc.PuzzleOverlay.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("PuzzleOverlay install failed", it) }
+        runCatching { com.engineerclient.misc.I4Complete }
+            .onFailure { adm.ec.AdmMod.logger.warn("I4Complete init failed", it) }
+        runCatching { adm.ec.features.dungeon.DungeonWaypoints.loadWaypoints() }
+            .onFailure { adm.ec.AdmMod.logger.warn("DungeonWaypoints load failed", it) }
         adm.ec.features.ModuleManager.loadConfig()
         runCatching { io.github.aeterna.Aeterna.initFromEngineerClient() }
             .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }

@@ -170,22 +170,29 @@ object TeamTpMaze {
     }
 
     // ADM TP Maze setting names (solver off via TpMazeRenderMixin); ours take their place
-    private val CORE_MAZE = listOf("mazeDropDown", "tpMaze", "mazeColorOne", "mazeColorMultiple", "mazeColorVisited", "mazeShowTracer", "mazeTracerColor", "mazeReset")
+    private val CORE_MAZE_NAMES = setOf("Teleport Maze", "TP Maze", "Maze Color One", "Maze Color Multiple", "Maze Color Visited", "Maze Show Tracer", "Maze Tracer Color", "Reset Maze")
 
     private fun replaceCoreSettings(ours: List<Setting<*>>) {
-        val old = CORE_MAZE.mapNotNull { n ->
-            runCatching { PuzzleSolvers::class.java.getDeclaredField("$n\$delegate").apply { isAccessible = true }.get(PuzzleSolvers) }.getOrNull()
-        }.toSet()
-        val settings = PuzzleSolvers.settings
-        if (old.isEmpty() || settings.none { it in old }) { for (s in ours) PuzzleSolvers.registerSetting(s); return }
+        val realSettings = adm.ec.features.puzzles.PuzzleSolvers.settings
+        val old = realSettings.filter { it.name in CORE_MAZE_NAMES }.toSet()
+        if (old.isEmpty()) {
+            for (s in ours) adm.ec.features.puzzles.PuzzleSolvers.registerSetting(s)
+            return
+        }
         val rebuilt = LinkedHashMap<String, Setting<*>>()
         var placed = false
-        for (s in settings) {
-            if (s in old) { if (!placed) { for (o in ours) rebuilt[o.name] = o; placed = true }; continue }
+        for (s in realSettings) {
+            if (s in old) {
+                if (!placed) {
+                    for (o in ours) rebuilt[o.name] = o
+                    placed = true
+                }
+                continue
+            }
             rebuilt[s.name] = s
         }
-        settings.clear()
-        settings.addAll(rebuilt.values)
+        realSettings.clear()
+        realSettings.addAll(rebuilt.values)
     }
 
     private fun isMazeCompleted(): Boolean =

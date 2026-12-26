@@ -1,6 +1,7 @@
 package adm.ec.skyblock
 
 import adm.ec.utils.IVec2
+import adm.ec.utils.noControlCodes
 import adm.line.Blessings
 import adm.line.BossState
 import adm.line.Core
@@ -41,19 +42,32 @@ object LocationUtils {
     private var lastRawMode: String? = null
     private var lastIsland: Island = Island.Unknown
 
+    @Volatile var simOverrideArea: Island? = null
+    @Volatile var simOverrideSkyblock: Boolean? = null
+
+    fun setSimOverride(area: Island?, skyblock: Boolean?) {
+        simOverrideArea = area
+        simOverrideSkyblock = skyblock
+        adm.ec.events.core.GateState.refresh()
+    }
+
     var currentArea: Island
         get() {
+            simOverrideArea?.let { return it }
             val raw = Core.mode
             if (raw != lastRawMode) {
                 lastRawMode = raw
                 lastIsland = mapMode(raw)
             }
-            return lastIsland
+            if (lastIsland != Island.Unknown) return lastIsland
+            val local = runCatching { adm.ec.AdmMod.mc.isLocalServer }.getOrDefault(false)
+            return if (local) Island.SinglePlayer else Island.Unknown
         }
         set(_) {}
 
     val isOnHypixel: Boolean get() = Core.server.isNotEmpty()
-    val isInSkyblock: Boolean get() = Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true && currentArea != Island.Unknown
+    val isInSkyblock: Boolean
+        get() = simOverrideSkyblock ?: (Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true && currentArea != Island.Unknown)
     val lobbyId: String get() = Core.server
 
     fun isCurrentArea(vararg areas: Island): Boolean = currentArea in areas
@@ -664,7 +678,37 @@ object DungeonUtils {
     val puzzleCount: Int get() = DungeonListener.dungeonStats.puzzleCount
     val clockRunning: Boolean get() = Core.inDungeon && Run.reached("open") && !Run.over
     val neededSecretsAmount: Int get() = totalSecrets
-    fun isSecretBat(entity: net.minecraft.world.entity.Entity?): Boolean = false
+    private val SECRET_ITEM_NAMES = setOf(
+        "healing viii splash potion",
+        "healing potion",
+        "decoy",
+        "dungeon chest key",
+        "defuse kit",
+        "inflatable jerry",
+        "spirit leap",
+        "trap",
+        "training weights",
+        "treasure talisman",
+        "architect's first draft",
+        "revive stone",
+        "superboom tnt",
+        "candycomb",
+        "wither essence",
+    )
+
+    fun isSecretBat(entity: net.minecraft.world.entity.Entity?): Boolean {
+        val bat = entity as? net.minecraft.world.entity.ambient.Bat ?: return false
+        if (!inDungeons || bat.hasCustomName()) return false
+        val maxHp = bat.maxHealth
+        return maxHp == 100f || maxHp == 200f || maxHp == 6f
+    }
+
+    fun isSecretItem(stack: net.minecraft.world.item.ItemStack): Boolean {
+        if (stack.isEmpty) return false
+        val clean = stack.hoverName.string.noControlCodes.trim().lowercase()
+        if (clean in SECRET_ITEM_NAMES) return true
+        return SECRET_ITEM_NAMES.any { clean.endsWith(it) || clean.contains(it) }
+    }
     fun calcScore(): Int = score
     fun calcScore(
         secrets: Int,

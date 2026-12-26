@@ -1308,4 +1308,140 @@ class FeaturesTest {
         assertFalse(adm.ec.skyblock.DungeonClass.MAGE.colorCode.startsWith("§§"))
         assertEquals("§b", adm.ec.skyblock.DungeonClass.MAGE.colorCode)
     }
+
+    @Test
+    fun serverUtilsTickMarkerAdvancesAndRefillsClickLimit() {
+        val su = adm.ec.utils.ServerUtils
+        val owner = Any()
+        var serverTickEvents = 0
+        try {
+            su.reset()
+            assertEquals(0L, su.serverTicks)
+            assertFalse(su.isTickMarker(net.minecraft.network.protocol.common.ClientboundPingPacket(0)))
+            assertTrue(su.isTickMarker(net.minecraft.network.protocol.common.ClientboundPingPacket(42)))
+
+            owner.on<adm.ec.events.TickEvent.Server> { serverTickEvents++ }
+            su.onPing(100)
+            assertEquals(2, su.pingTicks)
+            assertEquals(2, su.lowestPingTicks)
+
+            su.onServerTickPacket(net.minecraft.network.protocol.common.ClientboundPingPacket(1))
+            assertEquals(1L, su.serverTicks)
+            assertEquals(1L, su.serverTick)
+            assertTrue(su.arrivedMs > 0L)
+            assertEquals(1, serverTickEvents)
+
+            val cw = com.engineerclient.terminals.ClickWindow()
+            repeat(5) { cw.sent(1); cw.pling(1) }
+            assertTrue(cw.full(1), "ClickWindow must block after 5 clicks on tick 1")
+            assertFalse(cw.full(11), "ClickWindow must unblock after 10 server ticks")
+        } finally {
+            adm.ec.events.core.EventBus.removeOwner(owner)
+            su.reset()
+        }
+    }
+
+    @Test
+    fun eventBusUnwrapsBundlePackets() {
+        val owner = Any()
+        val seenIds = mutableListOf<Int>()
+        try {
+            owner.onReceive<net.minecraft.network.protocol.common.ClientboundPingPacket> {
+                seenIds.add(id)
+            }
+            val bundle = net.minecraft.network.protocol.game.ClientboundBundlePacket(
+                listOf(
+                    net.minecraft.network.protocol.common.ClientboundPingPacket(7),
+                    net.minecraft.network.protocol.common.ClientboundPingPacket(13),
+                )
+            )
+            assertTrue(adm.ec.events.core.EventBus.wantsReceivePacket(bundle))
+            adm.ec.events.core.EventBus.postPacketReceive(bundle)
+            assertEquals(listOf(7, 13), seenIds)
+        } finally {
+            adm.ec.events.core.EventBus.removeOwner(owner)
+        }
+    }
+
+    @Test
+    fun deadPlayersTracksDeathReviveAndReset() {
+        val dp = com.engineerclient.DeadPlayers
+        try {
+            dp.clear()
+            assertFalse(dp.isDead("TestPlayer"))
+            dp.markDead("TestPlayer")
+            assertTrue(dp.isDead("testplayer"))
+            dp.markAlive("TESTPLAYER")
+            assertFalse(dp.isDead("TestPlayer"))
+            dp.markDead("AnotherPlayer")
+            dp.clear()
+            assertFalse(dp.isDead("AnotherPlayer"))
+        } finally {
+            dp.clear()
+        }
+    }
+
+    @Test
+    fun locationUtilsSimOverrideWorks() {
+        val prevArea = adm.ec.skyblock.LocationUtils.simOverrideArea
+        val prevSb = adm.ec.skyblock.LocationUtils.simOverrideSkyblock
+        try {
+            adm.ec.skyblock.LocationUtils.setSimOverride(adm.ec.skyblock.Island.Dungeon, true)
+            assertEquals(adm.ec.skyblock.Island.Dungeon, adm.ec.skyblock.LocationUtils.currentArea)
+            assertTrue(adm.ec.skyblock.LocationUtils.isInSkyblock)
+
+            adm.ec.skyblock.LocationUtils.setSimOverride(null, null)
+            assertFalse(adm.ec.skyblock.LocationUtils.simOverrideArea != null)
+        } finally {
+            adm.ec.skyblock.LocationUtils.setSimOverride(prevArea, prevSb)
+        }
+    }
+
+    @Test
+    fun dungeonWaypointsJsonRoundTrip() {
+        val hadTickEnd = adm.ec.events.core.EventBus.hasListeners(adm.ec.events.TickEvent.End::class.java)
+        val dw = adm.ec.features.dungeon.DungeonWaypoints
+        val snapshot = dw.toJson()
+        try {
+            val sample = """
+                {
+                  "rooms": {
+                    "Dino": [
+                      { "x": 3.0, "y": 70.0, "z": 5.0, "color": -11141121, "filled": true, "depth": false, "sizeX": 1.0, "sizeY": 1.0, "sizeZ": 1.0, "type": "SECRET", "title": "Chest" }
+                    ]
+                  },
+                  "boss": [
+                    { "x": 54.0, "y": 64.0, "z": 100.0, "color": -16711936, "filled": false, "depth": true, "sizeX": 2.0, "sizeY": 2.0, "sizeZ": 2.0, "type": "NORMAL", "title": "Pad" }
+                  ]
+                }
+            """.trimIndent()
+            dw.fromJson(sample)
+            val dino = dw.waypointsForRoom("Dino")
+            assertEquals(1, dino.size)
+            assertEquals("Chest", dino[0].title)
+            assertEquals(adm.ec.features.dungeon.DungeonWaypoints.WaypointType.SECRET, dino[0].type)
+            val reencoded = dw.toJson()
+            assertTrue(reencoded.contains("\"Dino\""))
+            assertTrue(reencoded.contains("\"Pad\""))
+        } finally {
+            dw.fromJson(snapshot)
+            if (!hadTickEnd) adm.ec.events.core.EventBus.removeOwner(dw)
+        }
+    }
+
+    @Test
+    fun f7BossAndP3ProgressResetCleanly() {
+        com.engineerclient.dungeon.F7Boss.init()
+        try {
+            com.engineerclient.terminals.P3Progress.reset()
+            assertFalse(com.engineerclient.terminals.P3Progress.running)
+            assertEquals(1, com.engineerclient.terminals.P3Progress.section)
+            adm.ec.events.core.EventBus.post(adm.ec.events.LevelEvent.Load(null))
+            assertEquals(adm.ec.skyblock.M7Phases.Unknown, com.engineerclient.dungeon.F7Boss.phase)
+            assertFalse(com.engineerclient.dungeon.F7Boss.coreOpen)
+            assertFalse(com.engineerclient.dungeon.F7Boss.ended)
+        } finally {
+            adm.ec.events.core.EventBus.removeOwner(com.engineerclient.dungeon.F7Boss)
+        }
+    }
 }

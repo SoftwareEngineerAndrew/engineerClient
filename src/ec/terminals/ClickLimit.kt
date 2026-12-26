@@ -151,6 +151,7 @@ object ClickLimit {
     // true = block click. Game thread.
     fun blocks(): Boolean {
         if (!Terminals.clickLimit || isTermSimScreen()) return false
+        if (!pinged && ServerUtils.serverTicks == 0L) return false
         return synchronized(this) { window.full(ServerUtils.serverTicks.toInt()) }
     }
 

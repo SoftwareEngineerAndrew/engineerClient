@@ -358,18 +358,13 @@ object P3Sim : Module(
         setArea(Island.Unknown)
     }
 
-    // resolved once: ADM rename -> bridge off, not failing every tick
-    private val areaField = runCatching { LocationUtils::class.java.getDeclaredField("currentArea").apply { isAccessible = true } }.getOrNull()
-    private val skyblockField = runCatching { LocationUtils::class.java.getDeclaredField("isInSkyblock").apply { isAccessible = true } }.getOrNull()
-
     private fun setArea(area: Island) {
-        val areaField = areaField ?: return
-        val skyblockField = skyblockField ?: return
-        if (LocationUtils.currentArea != area) areaField.set(null, area)
-        // SinglePlayer (full run's clear) counts as SkyBlock for ADM gates
-        val skyblock = area == Island.Dungeon || area == Island.SinglePlayer
-        if (skyblockField.getBoolean(null) != skyblock) skyblockField.setBoolean(null, skyblock)
-        // reflection skips LocationUtils' setters, which keep event bus gates in step
-        adm.ec.events.core.GateState.refresh()
+        if (area == Island.Unknown) {
+            LocationUtils.setSimOverride(null, null)
+        } else {
+            // SinglePlayer (full run's clear) counts as SkyBlock for ADM gates
+            val skyblock = area == Island.Dungeon || area == Island.SinglePlayer
+            LocationUtils.setSimOverride(area, skyblock)
+        }
     }
 }

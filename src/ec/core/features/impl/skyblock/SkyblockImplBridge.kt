@@ -3,6 +3,7 @@
 package adm.ec.features.impl.skyblock
 
 import adm.ec.features.Module
+import adm.features.splits.Splits as FreshSplits
 
 object CommandKeybinds : Module("Command Keybinds")
 object PetDisplay : Module("Pet Display") {
@@ -10,5 +11,7 @@ object PetDisplay : Module("Pet Display") {
         adm.ec.features.player.PetDisplay.countText(stack, text)
 }
 object Splits : Module("Splits") {
-    @JvmField var showTickTime: Boolean = false
+    var showTickTime: Boolean
+        get() = FreshSplits.clock.value.contains("srv", ignoreCase = true) || FreshSplits.clock.value.equals("server", ignoreCase = true)
+        set(_) {}
 }

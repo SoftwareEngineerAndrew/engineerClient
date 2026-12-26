@@ -140,6 +140,7 @@
     "CameraRideMixin",
     "RenderCleanupParticleMixin",
     "ParticlePacketMixin",
+    "EntityPacketMixin",
     "RenderCleanupStuckArrowMixin",
     "RenderCleanupFireMixin",
     "RenderCleanupHurtMixin",

@@ -61,6 +61,8 @@ object SecretClicked : Module(
     private val chimeEvent by lazy { SoundEvent.createVariableRangeEvent(Identifier.parse("minecraft:entity.experience_orb.pickup")) }
     private val lockedEvent by lazy { SoundEvent.createVariableRangeEvent(Identifier.parse("minecraft:block.note_block.bass")) }
 
+    fun isChimeEnabled(): Boolean = enabled && secretChime.value
+
     init {
         on<LevelEvent.Load> {
             active.clear()
@@ -153,8 +155,8 @@ object SecretClicked : Module(
         playChime()
     }
 
-    private fun playChime() {
-        if (!secretChime.value) return
+    fun playChime() {
+        if (!enabled || !secretChime.value) return
         if (DungeonUtils.inBoss && !chimeInBoss.value) return
         playSoundAtPlayer(chimeEvent, 0.8f, 1.35f)
     }

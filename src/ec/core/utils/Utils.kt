@@ -175,7 +175,26 @@ private val RARITIES = arrayOf(
 )
 
 object IrisCompatability {
-    fun shaderPackInUse(): Boolean = false
+    private var resolved = false
+    private var instanceMethod: java.lang.reflect.Method? = null
+    private var activeMethod: java.lang.reflect.Method? = null
+
+    fun shaderPackInUse(): Boolean {
+        if (!resolved) {
+            resolved = true
+            runCatching {
+                val cls = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
+                instanceMethod = cls.getMethod("getInstance")
+                activeMethod = cls.getMethod("isShaderPackInUse")
+            }
+        }
+        val inst = instanceMethod ?: return false
+        val act = activeMethod ?: return false
+        return runCatching {
+            val api = inst.invoke(null) ?: return false
+            act.invoke(api) as? Boolean ?: false
+        }.getOrDefault(false)
+    }
 }
 
 val ItemStack.isEtherwarpItem: Boolean
@@ -258,7 +277,34 @@ object ServerUtils {
     val wallMillis: Long get() = System.currentTimeMillis()
 
     @JvmStatic
-    fun isTickMarker(packet: Any?): Boolean = false
+    fun isTickMarker(packet: Any?): Boolean =
+        packet is net.minecraft.network.protocol.common.ClientboundPingPacket && packet.id != 0
+
+    @JvmStatic
+    fun onServerTickPacket(packet: Any?) {
+        if (!isTickMarker(packet)) return
+        val tick = synchronized(this) {
+            serverTicks++
+            serverTick = serverTicks
+            arrivedMs = System.currentTimeMillis()
+            lastServerTickNanos = System.nanoTime()
+            pingTicks = kotlin.math.round(averagePing / 50f).toInt().coerceAtLeast(0)
+            lowestPingTicks = if (lowestPing > 0L) kotlin.math.round(lowestPing / 50.0).toInt().coerceAtLeast(0) else 0
+            serverTicks
+        }
+        if (adm.ec.events.core.EventBus.hasListeners(adm.ec.events.TickEvent.Server::class.java)) {
+            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+        }
+        runCatching {
+            val client = net.minecraft.client.Minecraft.getInstance()
+            client?.execute {
+                clientServerTick = tick
+                if (adm.ec.events.core.EventBus.hasListeners(adm.ec.events.TickEvent.ServerClient::class.java)) {
+                    adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.ServerClient)
+                }
+            }
+        }
+    }
 
     private var lastTimePacketMs: Long = 0L
     private val samples = FloatArray(20) { 20f }
@@ -295,6 +341,8 @@ object ServerUtils {
         var sum = 0L
         for (i in 0 until pingCount) sum += pingSamples[i]
         averagePing = sum.toFloat() / pingCount
+        pingTicks = kotlin.math.round(averagePing / 50f).toInt().coerceAtLeast(0)
+        lowestPingTicks = if (lowestPing > 0L) kotlin.math.round(lowestPing / 50.0).toInt().coerceAtLeast(0) else 0
     }
 
     fun onPing(ms: Long) = onPing(ms.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
@@ -309,6 +357,13 @@ object ServerUtils {
         ping = 0L
         averagePing = 0f
         lowestPing = 0L
+        pingTicks = 0
+        lowestPingTicks = 0
+        serverTicks = 0L
+        serverTick = 0L
+        clientServerTick = 0L
+        arrivedMs = 0L
+        lastServerTickNanos = 0L
         pingIdx = 0
         pingCount = 0
         pingSamples.fill(0)

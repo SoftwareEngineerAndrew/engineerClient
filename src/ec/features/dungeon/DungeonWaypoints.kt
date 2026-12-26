@@ -100,6 +100,7 @@ object DungeonWaypoints : Module(
     val resetCurrentRoom = +ActionSetting("Reset Current Room", desc = "Removes all waypoints stored for the current dungeon room.") {
         val room = DungeonUtils.currentRoomName
         roomWaypoints.remove(room)
+        saveWaypoints()
         modMessage("§eCleared waypoints for room §f$room§e.")
     }.withDependency { editModeGroup.value }
 
@@ -143,6 +144,7 @@ object DungeonWaypoints : Module(
             val existing = list.firstOrNull { it.x == px && it.y == py && it.z == pz }
             if (existing != null) {
                 list.remove(existing)
+                saveWaypoints()
                 modMessage("§cRemoved waypoint in §f$roomName")
             } else {
                 val col = when (waypointType.value) {
@@ -156,6 +158,7 @@ object DungeonWaypoints : Module(
                 val sz = if (useBlockSize.value) 1.0 else sizeZ.value.toDouble()
                 val wp = Waypoint(px, py, pz, col, nextFilled.value, nextDepthCheck.value, sx, sy, sz, waypointType.value)
                 list.add(wp)
+                saveWaypoints()
                 modMessage("§aAdded ${waypointType.value.name} waypoint in §f$roomName")
             }
         }
@@ -244,15 +247,102 @@ object DungeonWaypoints : Module(
 
     fun addRoomWaypoint(roomName: String, waypoint: Waypoint) {
         roomWaypoints.computeIfAbsent(roomName) { CopyOnWriteArrayList() }.add(waypoint)
+        saveWaypoints()
     }
 
     fun addBossWaypoint(waypoint: Waypoint) {
         bossWaypoints.add(waypoint)
+        saveWaypoints()
     }
 
     fun waypointsForRoom(roomName: String): List<Waypoint> = roomWaypoints[roomName] ?: emptyList()
 
     fun clearRoom(roomName: String) {
         roomWaypoints.remove(roomName)
+        saveWaypoints()
+    }
+
+    private fun waypointsFile(): java.nio.file.Path =
+        adm.kit.Settings.configDir.resolve("engineerclient").resolve("dungeon-waypoints.json")
+
+    internal fun toJson(): String {
+        val root = com.google.gson.JsonObject()
+        val roomsObj = com.google.gson.JsonObject()
+        for ((name, list) in roomWaypoints) {
+            val arr = com.google.gson.JsonArray()
+            for (wp in list) arr.add(encodeWaypoint(wp))
+            roomsObj.add(name, arr)
+        }
+        root.add("rooms", roomsObj)
+        val bossArr = com.google.gson.JsonArray()
+        for (wp in bossWaypoints) bossArr.add(encodeWaypoint(wp))
+        root.add("boss", bossArr)
+        return com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root)
+    }
+
+    internal fun fromJson(raw: String) {
+        if (raw.isBlank()) return
+        val root = runCatching { com.google.gson.JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return
+        roomWaypoints.clear()
+        bossWaypoints.clear()
+        root.getAsJsonObject("rooms")?.entrySet()?.forEach { (name, elem) ->
+            if (!elem.isJsonArray) return@forEach
+            val list = CopyOnWriteArrayList<Waypoint>()
+            for (item in elem.asJsonArray) {
+                decodeWaypoint(item)?.let { list.add(it) }
+            }
+            if (list.isNotEmpty()) roomWaypoints[name] = list
+        }
+        root.getAsJsonArray("boss")?.forEach { item ->
+            decodeWaypoint(item)?.let { bossWaypoints.add(it) }
+        }
+    }
+
+    private fun encodeWaypoint(wp: Waypoint): com.google.gson.JsonObject = com.google.gson.JsonObject().apply {
+        addProperty("x", wp.x)
+        addProperty("y", wp.y)
+        addProperty("z", wp.z)
+        addProperty("color", wp.color.rgba)
+        addProperty("filled", wp.filled)
+        addProperty("depth", wp.depth)
+        addProperty("sizeX", wp.sizeX)
+        addProperty("sizeY", wp.sizeY)
+        addProperty("sizeZ", wp.sizeZ)
+        addProperty("type", wp.type.name)
+        wp.title?.let { addProperty("title", it) }
+    }
+
+    private fun decodeWaypoint(elem: com.google.gson.JsonElement): Waypoint? {
+        if (!elem.isJsonObject) return null
+        val o = elem.asJsonObject
+        val x = o.get("x")?.asDouble ?: return null
+        val y = o.get("y")?.asDouble ?: return null
+        val z = o.get("z")?.asDouble ?: return null
+        val color = Color(o.get("color")?.asInt ?: Colors.MINECRAFT_AQUA.rgba)
+        val filled = o.get("filled")?.asBoolean ?: true
+        val depth = o.get("depth")?.asBoolean ?: false
+        val sizeX = o.get("sizeX")?.asDouble ?: 1.0
+        val sizeY = o.get("sizeY")?.asDouble ?: 1.0
+        val sizeZ = o.get("sizeZ")?.asDouble ?: 1.0
+        val type = runCatching { WaypointType.valueOf(o.get("type")?.asString ?: "NORMAL") }.getOrDefault(WaypointType.NORMAL)
+        val title = o.get("title")?.takeIf { !it.isJsonNull }?.asString
+        return Waypoint(x, y, z, color, filled, depth, sizeX, sizeY, sizeZ, type, title)
+    }
+
+    fun saveWaypoints() {
+        runCatching {
+            val file = waypointsFile()
+            java.nio.file.Files.createDirectories(file.parent)
+            java.nio.file.Files.writeString(file, toJson())
+        }.onFailure { adm.ec.AdmMod.logger.warn("Failed to save dungeon waypoints", it) }
+    }
+
+    fun loadWaypoints() {
+        runCatching {
+            val file = waypointsFile()
+            if (java.nio.file.Files.isRegularFile(file)) {
+                fromJson(java.nio.file.Files.readString(file))
+            }
+        }.onFailure { adm.ec.AdmMod.logger.warn("Failed to load dungeon waypoints", it) }
     }
 }

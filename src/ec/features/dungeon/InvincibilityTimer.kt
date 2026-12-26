@@ -203,6 +203,11 @@ object InvincibilityTimer : Module(
         return h
     }
 
+    fun wearingMask(): Boolean {
+        val helmetId = mc.player?.getItemBySlot(EquipmentSlot.HEAD)?.itemId.orEmpty()
+        return helmetId in ProcType.BONZO_MASK.defaultItemIds || helmetId in ProcType.SPIRIT_MASK.defaultItemIds
+    }
+
     fun usesItemOverlay(): Boolean = showOnItem.value
     fun usesDurabilityStyle(): Boolean = displayAsDurability.value
     fun itemCooldownColor(): Color = cooldownColor.value

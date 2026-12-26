@@ -19,6 +19,9 @@ public class ContainerBackgroundMixin {
 
     @Inject(method = "extractBackground", at = @At("HEAD"), cancellable = true)
     private void ec$termHideBg(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        if ((Object) this instanceof AbstractContainerScreen<?> screen && TermSolver.isCustomGuiActive(screen)) ci.cancel();
+        if ((Object) this instanceof AbstractContainerScreen<?> screen
+                && (TermSolver.isCustomGuiActive(screen) || adm.ec.features.dungeon.LeapMenu.isLeapOverlayActive(screen))) {
+            ci.cancel();
+        }
     }
 }

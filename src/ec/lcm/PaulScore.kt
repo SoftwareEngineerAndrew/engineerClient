@@ -14,15 +14,8 @@ object PaulScore {
     @JvmStatic
     fun label(): String = ClearInfo.paulScore.toString()
 
-    private val paulField by lazy {
-        runCatching {
-            Class.forName("adm.ec.skyblock.DungeonListener").getDeclaredField("paul").apply { isAccessible = true }
-        }.getOrNull()
-    }
-
-    // reflect ADM field `paul` to bypass the override; null if unreadable
     @JvmStatic
-    fun real(): Boolean? = runCatching { paulField?.getBoolean(null) }.getOrNull()
+    fun real(): Boolean = adm.line.DungeonScore.paulBonus
 
     @JvmStatic
     fun forced(): Boolean? = when (ClearInfo.paulScore) {

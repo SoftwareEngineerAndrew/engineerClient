@@ -17,10 +17,15 @@ public class ConnectionMixin {
     @Inject(method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true)
     private void adm$read(ChannelHandlerContext ctx, Packet<?> packet, CallbackInfo ci) {
         Encoder.INSTANCE.netty(packet);
-        if (((Connection) (Object) this).getPacketListener() instanceof ClientCommonPacketListener
-            && EventBus.wantsReceivePacket(packet)
-            && EventBus.postPacketReceive(packet)) {
-            ci.cancel();
+        if (((Connection) (Object) this).getPacketListener() instanceof ClientCommonPacketListener) {
+            if (!(packet instanceof net.minecraft.network.protocol.game.ClientboundBundlePacket)
+                && adm.ec.utils.ServerUtils.isTickMarker(packet)) {
+                adm.ec.utils.ServerUtils.onServerTickPacket(packet);
+            }
+            if (EventBus.wantsReceivePacket(packet)
+                && EventBus.postPacketReceive(packet)) {
+                ci.cancel();
+            }
         }
     }
 

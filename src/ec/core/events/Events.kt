@@ -10,6 +10,7 @@ import adm.ec.skyblock.Island
 import adm.ec.skyblock.LocationUtils
 import adm.ec.skyblock.MapCheckmark
 import adm.ec.utils.handlers.TickScheduler
+import adm.ec.utils.noControlCodes
 import adm.ec.utils.render.FrameBoxPool
 import adm.ec.utils.render.WorldDrawState
 import adm.kit.Bus
@@ -270,11 +271,7 @@ object EventDispatcher {
         if (installed) return
         installed = true
 
-        Bus.on(busBridge, adm.line.Tick::class.java) {
-            if (EventBus.hasListeners(TickEvent.Server::class.java)) {
-                EventBus.post(TickEvent.Server)
-            }
-        }
+        // TickEvent.Server is now posted from ServerUtils.onServerTickPacket on Hypixel server tick pings.
         Bus.on(busBridge, adm.line.Time::class.java) {
             adm.ec.utils.ServerUtils.onServerTimePacket()
         }
@@ -300,6 +297,7 @@ object EventDispatcher {
             lastLevel = level
             lastRoom = null
             lastScore = -1
+            clearSecretDedupe()
             DungeonScan.reset()
             adm.ec.features.impl.dungeon.map.tile.DungeonRoom.version = adm.line.Dungeon.changes
             adm.ec.features.impl.dungeon.DoorHighlight.sourceChanges = adm.line.Dungeon.changes.toLong()
@@ -313,6 +311,7 @@ object EventDispatcher {
             lastLevel = null
             lastRoom = null
             lastScore = -1
+            clearSecretDedupe()
             DungeonScan.reset()
             adm.ec.utils.ServerUtils.reset()
             adm.line.Core.reset()
@@ -331,6 +330,12 @@ object EventDispatcher {
             }
         }
         ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ ->
+            if (DungeonUtils.inDungeons && entity is net.minecraft.world.entity.item.ItemEntity) {
+                val player = adm.ec.AdmMod.mc.player
+                if (player != null && entity.distanceToSqr(player) <= 36.0) {
+                    onSecretItemEntityRemoved(entity)
+                }
+            }
             if (EventBus.hasListeners(EntityEvent.Remove::class.java)) {
                 EventBus.post(EntityEvent.Remove(entity))
             }
@@ -491,6 +496,30 @@ object EventDispatcher {
 
     fun chatText(packet: net.minecraft.network.protocol.game.ClientboundSystemChatPacket): String =
         packet.content().string
+
+    private val seenSecretItemIds = java.util.Collections.synchronizedSet(HashSet<Int>())
+    private val seenSecretBatIds = java.util.Collections.synchronizedSet(HashSet<Int>())
+
+    fun clearSecretDedupe() {
+        seenSecretItemIds.clear()
+        seenSecretBatIds.clear()
+    }
+
+    fun onSecretItemEntityRemoved(entity: net.minecraft.world.entity.item.ItemEntity) {
+        if (!DungeonUtils.inDungeons || !EventBus.hasListeners(SecretPickupEvent.Item::class.java)) return
+        val stack = entity.item
+        if (!DungeonUtils.isSecretItem(stack)) return
+        if (!seenSecretItemIds.add(entity.id)) return
+        val name = stack.hoverName.string.noControlCodes
+        EventBus.post(SecretPickupEvent.Item(entity, name))
+    }
+
+    fun onSecretBatEntityRemoved(entity: Entity) {
+        if (!DungeonUtils.inDungeons || !EventBus.hasListeners(SecretPickupEvent.Bat::class.java)) return
+        if (!DungeonUtils.isSecretBat(entity)) return
+        if (!seenSecretBatIds.add(entity.id)) return
+        EventBus.post(SecretPickupEvent.Bat(entity))
+    }
 
     fun dispatchRender(ctx: WorldRender.Context, delta: Float = 0f) {
         val d = if (delta != 0f) delta else runCatching {

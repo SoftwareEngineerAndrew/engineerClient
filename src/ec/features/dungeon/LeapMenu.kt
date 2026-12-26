@@ -2,6 +2,7 @@ package adm.ec.features.dungeon
 
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
+import adm.ec.events.ScreenCloseEvent
 import adm.ec.events.ScreenEvent
 import adm.ec.events.core.on
 import adm.ec.features.Category
@@ -22,6 +23,7 @@ import adm.ec.utils.Colors
 import adm.ec.utils.noControlCodes
 import adm.ec.utils.sendCommand
 import com.mojang.blaze3d.platform.InputConstants
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.inventory.ContainerInput
@@ -69,14 +71,24 @@ object LeapMenu : Module(
     @Volatile var lastDoorOpener: String = ""
         private set
 
+    @Volatile private var visualYaw: Float = 0f
+    @Volatile private var visualPitch: Float = 0f
+    @Volatile private var visualLookUntilMs: Long = 0L
+
     private val DOOR_OPEN_RE = Regex("""^(\S{1,16}) opened a WITHER door!$""")
+
+    private data class Rect(val x1: Int, val y1: Int, val x2: Int, val y2: Int) {
+        fun contains(mx: Int, my: Int): Boolean = mx in x1 until x2 && my in y1 until y2
+    }
 
     init {
         on<LevelEvent.Load> {
             lastDoorOpener = ""
+            visualLookUntilMs = 0L
         }
         on<LevelEvent.Unload> {
             lastDoorOpener = ""
+            visualLookUntilMs = 0L
         }
 
         on<MessageEvent> {
@@ -87,15 +99,182 @@ object LeapMenu : Module(
             }
         }
 
-        on<ScreenEvent.Open> {
-            if (!enabled || !DungeonUtils.inDungeons) return@on
+        on<ScreenEvent.KeyRelease> {
+            if (!onKeyRelease.value) return@on
             val container = screen as? AbstractContainerScreen<*> ?: return@on
-            if (!isSpiritLeapMenu(container)) return@on
-
-            val targetScreen = LeapMenuScreen(container)
-            cancel()
-            mc.execute { mc.gui.setScreen(targetScreen) }
+            if (isLeapOverlayActive(container) && handleLeapKey(container, input.key())) {
+                cancel()
+            }
         }
+
+        on<ScreenCloseEvent> {
+            if (screen is AbstractContainerScreen<*> && isSpiritLeapMenu(screen)) {
+                // Ensure no stale overlay look lingers after cancelled leap
+                if (visualLookUntilMs > 0L && System.currentTimeMillis() > visualLookUntilMs) {
+                    visualLookUntilMs = 0L
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun isLeapOverlayActive(screen: AbstractContainerScreen<*>): Boolean =
+        enabled && DungeonUtils.inDungeons && isSpiritLeapMenu(screen)
+
+    @JvmStatic
+    fun visualLook(partialTicks: Float): FloatArray? {
+        if (visualLookUntilMs <= 0L) return null
+        if (System.currentTimeMillis() > visualLookUntilMs) {
+            visualLookUntilMs = 0L
+            return null
+        }
+        return floatArrayOf(visualYaw, visualPitch)
+    }
+
+    private fun cardRects(screen: Screen): List<Rect> {
+        val scale = renderScale.value.coerceIn(0.5f, 2.0f)
+        val cardW = (150 * scale).toInt()
+        val cardH = (76 * scale).toInt()
+        val gap = (12 * scale).toInt()
+        val totalW = cardW * 2 + gap
+        val totalH = cardH * 2 + gap
+        val startX = (screen.width - totalW) / 2
+        val startY = (screen.height - totalH) / 2
+        return listOf(
+            Rect(startX, startY, startX + cardW, startY + cardH),
+            Rect(startX + cardW + gap, startY, startX + cardW * 2 + gap, startY + cardH),
+            Rect(startX, startY + cardH + gap, startX + cardW, startY + cardH * 2 + gap),
+            Rect(startX + cardW + gap, startY + cardH + gap, startX + cardW * 2 + gap, startY + cardH * 2 + gap),
+        )
+    }
+
+    @JvmStatic
+    fun renderOverlay(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
+        if (!isLeapOverlayActive(screen)) return false
+        val entries = sortedTeammates(screen)
+        if (leapVignette.value) {
+            graphics.fill(0, 0, screen.width, screen.height, leapVignetteColor.value.rgba)
+        }
+        val font = mc.font
+        val rects = cardRects(screen)
+        val titleY = (rects.first().y1 - 22).coerceAtLeast(8)
+        graphics.centeredText(font, "§lSpirit Leap", screen.width / 2, titleY, 0xFFFFFFFF.toInt())
+        for (i in 0 until 4) {
+            val r = rects[i]
+            val pair = entries.getOrNull(i)
+            val hovered = r.contains(mouseX, mouseY)
+            if (pair == null) {
+                graphics.fill(r.x1, r.y1, r.x2, r.y2, 0x6616161C)
+                drawRectBorder(graphics, r, 0x66444455)
+                graphics.centeredText(font, "§8Empty", (r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2 - 4, 0xFF888888.toInt())
+                continue
+            }
+            val player = pair.first
+            val baseCol = cardColor(player).rgba
+            val fillCol = if (hovered) brightenArgb(baseCol) else baseCol
+            graphics.fill(r.x1, r.y1, r.x2, r.y2, fillCol)
+            drawRectBorder(graphics, r, if (hovered) 0xFFFFFFFF.toInt() else ClassColors.colorFor(player.clazz).rgba)
+            val cx = (r.x1 + r.x2) / 2
+            val cy = (r.y1 + r.y2) / 2
+            val classLabel = player.clazz.name.lowercase().replaceFirstChar(Char::uppercase)
+            val mainText = if (onlyClasses.value) classLabel else player.name
+            val subText = if (onlyClasses.value) "" else classLabel
+            graphics.centeredText(font, mainText, cx, cy - (if (subText.isEmpty()) 4 else 9), 0xFFFFFFFF.toInt())
+            if (subText.isNotEmpty()) {
+                graphics.centeredText(font, subText, cx, cy + 3, 0xFFDDDDDD.toInt())
+            }
+            val keyLabel = cornerKeyHint(i)
+            if (keyLabel.isNotEmpty()) {
+                graphics.text(font, "§7[$keyLabel]", r.x1 + 6, r.y1 + 5, 0xFFCCCCCC.toInt(), true)
+            }
+        }
+        return true
+    }
+
+    @JvmStatic
+    fun handleMouseClick(screen: AbstractContainerScreen<*>, mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (!isLeapOverlayActive(screen)) return false
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return true
+        val entries = sortedTeammates(screen)
+        val rects = cardRects(screen)
+        val mx = mouseX.toInt()
+        val my = mouseY.toInt()
+        for (i in 0 until 4) {
+            val pair = entries.getOrNull(i) ?: continue
+            if (rects[i].contains(mx, my)) {
+                executeLeap(screen, pair.second, pair.first)
+                return true
+            }
+        }
+        return true
+    }
+
+    @JvmStatic
+    fun handleKeyPress(screen: AbstractContainerScreen<*>, keyCode: Int): Boolean {
+        if (!isLeapOverlayActive(screen)) return false
+        if (!onKeyRelease.value && handleLeapKey(screen, keyCode)) return true
+        return false
+    }
+
+    private fun handleLeapKey(screen: AbstractContainerScreen<*>, keyCode: Int): Boolean {
+        if (keyCode == InputConstants.UNKNOWN.value) return false
+        val entries = sortedTeammates(screen)
+        when (keybindMode.value) {
+            KeybindMode.CORNER -> {
+                val idx = when (keyCode) {
+                    topLeftKey.value.value -> 0
+                    topRightKey.value.value -> 1
+                    bottomLeftKey.value.value -> 2
+                    bottomRightKey.value.value -> 3
+                    else -> -1
+                }
+                if (idx >= 0) {
+                    val pair = entries.getOrNull(idx) ?: return false
+                    executeLeap(screen, pair.second, pair.first)
+                    return true
+                }
+            }
+            KeybindMode.CLASS -> {
+                val targetClass = when (keyCode) {
+                    archerKey.value.value -> DungeonClass.ARCHER
+                    berserkerKey.value.value -> DungeonClass.BERSERK
+                    healerKey.value.value -> DungeonClass.HEALER
+                    mageKey.value.value -> DungeonClass.MAGE
+                    tankKey.value.value -> DungeonClass.TANK
+                    else -> return false
+                }
+                val pair = entries.firstOrNull { it.first.clazz == targetClass } ?: return false
+                executeLeap(screen, pair.second, pair.first)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun cornerKeyHint(index: Int): String = when (keybindMode.value) {
+        KeybindMode.CORNER -> when (index) {
+            0 -> topLeftKey.value.displayName.string
+            1 -> topRightKey.value.displayName.string
+            2 -> bottomLeftKey.value.displayName.string
+            3 -> bottomRightKey.value.displayName.string
+            else -> ""
+        }
+        KeybindMode.CLASS -> ""
+    }
+
+    private fun drawRectBorder(g: GuiGraphicsExtractor, r: Rect, color: Int) {
+        g.fill(r.x1, r.y1, r.x2, r.y1 + 1, color)
+        g.fill(r.x1, r.y2 - 1, r.x2, r.y2, color)
+        g.fill(r.x1, r.y1 + 1, r.x1 + 1, r.y2 - 1, color)
+        g.fill(r.x2 - 1, r.y1 + 1, r.x2, r.y2 - 1, color)
+    }
+
+    private fun brightenArgb(argb: Int): Int {
+        val a = (argb ushr 24) and 0xFF
+        val r = (((argb ushr 16) and 0xFF) + 28).coerceAtMost(255)
+        val g = (((argb ushr 8) and 0xFF) + 28).coerceAtMost(255)
+        val b = ((argb and 0xFF) + 28).coerceAtMost(255)
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     fun isSpiritLeapMenu(screen: Screen?): Boolean {
@@ -156,13 +335,15 @@ object LeapMenu : Module(
         }
         val targetEntity = target.entity
         if (followTheirLook.value && targetEntity != null) {
-            player.yRot = targetEntity.yRot
-            player.xRot = targetEntity.xRot
+            visualYaw = targetEntity.yRot
+            visualPitch = targetEntity.xRot
+            visualLookUntilMs = System.currentTimeMillis() + 600L
         } else if (moveViewEarly.value && targetEntity != null) {
             val dx = targetEntity.x - player.x
             val dz = targetEntity.z - player.z
-            val yaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
-            player.yRot = yaw
+            visualYaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
+            visualPitch = player.xRot
+            visualLookUntilMs = System.currentTimeMillis() + 600L
         }
 
         mode.handleContainerInput(backing.menu.containerId, slotIndex, 0, ContainerInput.PICKUP, player)
