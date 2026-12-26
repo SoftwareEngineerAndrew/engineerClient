@@ -100,6 +100,24 @@ object Adm : ClientModInitializer {
         MenuHost.init()
         adm.ec.events.EventDispatcher.install()
         adm.ec.features.ModuleManager.loadConfig()
+        runCatching { io.github.aeterna.Aeterna.initFromEngineerClient() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }
+        runCatching { com.engineerclient.performance.AeternaModule.installEngineSync() }
+            .onFailure { adm.ec.AdmMod.logger.warn("AeternaModule sync failed", it) }
+        runCatching { com.engineerclient.culling.ChunkCulling.installEngineSync() }
+            .onFailure { adm.ec.AdmMod.logger.warn("ChunkCulling sync failed", it) }
+        runCatching { com.engineerclient.culling.EntityCulling.installEngineSync() }
+            .onFailure { adm.ec.AdmMod.logger.warn("EntityCulling sync failed", it) }
+        runCatching { com.engineerclient.dungeon.PosMsgCommand.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("PosMsgCommand install failed", it) }
+        runCatching { com.engineerclient.misc.LeapOrder.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("LeapOrder install failed", it) }
+        runCatching { com.engineerclient.dungeon.BossWaypoints }
+            .onFailure { adm.ec.AdmMod.logger.warn("BossWaypoints init failed", it) }
+        runCatching { com.engineerclient.misc.UpdateCheck.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("UpdateCheck install failed", it) }
+        runCatching { com.engineerclient.skyblock.RunsLogger.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("RunsLogger install failed", it) }
         adm.kit.WorldRender.register(ecRenderBridge) { ctx ->
             if (adm.ec.events.core.EventBus.hasListeners(adm.ec.events.RenderExtractEvent::class.java)) {
                 adm.ec.events.EventDispatcher.dispatchRender(ctx)
@@ -171,6 +189,13 @@ object Adm : ClientModInitializer {
                             )
                     )
             )
+            for (name in com.engineerclient.EngineerClient.COMMANDS) {
+                d.register(
+                    literal(name)
+                        .executes { open = true; 1 }
+                        .then(literal("hud").executes { openHud = true; 1 })
+                )
+            }
             d.register(
                 literal("dt")
                     .executes { DungeonQueue.setDowntime(""); 1 }
