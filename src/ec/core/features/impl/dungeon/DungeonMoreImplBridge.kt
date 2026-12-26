@@ -58,8 +58,6 @@ object SecretClicked {
 }
 
 object LeapMenu {
-    enum class Sorting { ODDBALL, NAME, CLASS, CUSTOM, DEFAULT }
-
     val enabled: Boolean get() = adm.ec.features.dungeon.LeapMenu.enabled
     val settings: MutableList<Setting<*>> get() = adm.ec.features.dungeon.LeapMenu.settings
     fun <S : Setting<*>> registerSetting(setting: S): S =

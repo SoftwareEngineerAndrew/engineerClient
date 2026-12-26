@@ -1696,4 +1696,17 @@ class FeaturesTest {
         intSetting.setFromDouble(-5.0)
         assertEquals(0, intSetting.value)
     }
+
+    @Test
+    fun leapOrderCustomReadsAndUpdatesRealLeapMenuSorting() {
+        val prev = adm.ec.features.dungeon.LeapMenu.sorting.value
+        try {
+            adm.ec.features.dungeon.LeapMenu.sorting.value = adm.ec.features.dungeon.LeapMenu.Sorting.CLASS
+            assertFalse(com.engineerclient.misc.LeapOrder.custom)
+            adm.ec.features.dungeon.LeapMenu.sorting.value = adm.ec.features.dungeon.LeapMenu.Sorting.CUSTOM
+            assertTrue(com.engineerclient.misc.LeapOrder.custom)
+        } finally {
+            adm.ec.features.dungeon.LeapMenu.sorting.value = prev
+        }
+    }
 }

@@ -4,9 +4,8 @@ import com.engineerclient.EngineerClient
 import adm.ec.AdmMod.mc
 import com.engineerclient.adr.PartyTracker
 import com.mojang.brigadier.arguments.StringArgumentType
-import adm.ec.settings.impl.SelectorSetting
 import adm.ec.features.ModuleManager
-import adm.ec.features.impl.dungeon.LeapMenu
+import adm.ec.features.dungeon.LeapMenu
 import adm.ec.utils.Color
 import adm.ec.utils.render.roundedRectOutlined
 import adm.ec.utils.render.text
@@ -166,7 +165,7 @@ object LeapOrder {
         DungeonUtils.customLeapOrder = names.filter { it.isNotBlank() }.map { it.lowercase(Locale.ROOT) }
     }
 
-    private val sorting get() = LeapMenu.settings.firstOrNull { it.name == "Sorting" } as? SelectorSetting<LeapMenu.Sorting>
+    private val sorting get() = LeapMenu.sorting
 
     val custom get() = sorting?.value == LeapMenu.Sorting.CUSTOM
 
