@@ -25,7 +25,7 @@ object TextPlain {
         return when (bytes[0].toInt() and 0xff) {
             1 -> String(bytes, 1, bytes.size - 1)
             2 -> {
-                val r = LogIn().apply { of(bytes, bytes.size, 1) }
+                val r = LogReader().apply { of(bytes, bytes.size, 1) }
                 val sb = StringBuilder()
                 readSimple(r, sb)
                 sb.toString()
@@ -37,14 +37,14 @@ object TextPlain {
 
     // Reads (prefix, suffix) plain text from a TeamSet(method=0 or 2) compact payload.
     fun teamParams(bytes: ByteArray): Pair<String, String> {
-        val r = LogIn().apply { of(bytes, bytes.size, 0) }
+        val r = LogReader().apply { of(bytes, bytes.size, 0) }
         readEmbedded(r) // displayName
         val pref = readEmbedded(r)
         val suff = readEmbedded(r)
         return pref to suff
     }
 
-    private fun readEmbedded(r: LogIn): String = when (r.u8()) {
+    private fun readEmbedded(r: LogReader): String = when (r.u8()) {
         1 -> String(r.blob())
         2 -> {
             val sb = StringBuilder()
@@ -58,7 +58,7 @@ object TextPlain {
         else -> ""
     }
 
-    private fun readSimple(r: LogIn, sb: StringBuilder) {
+    private fun readSimple(r: LogReader, sb: StringBuilder) {
         val flags = r.u8()
         val hasText = (flags and 1) != 0
         val hasSibs = (flags and 2) != 0

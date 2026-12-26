@@ -193,7 +193,7 @@ object TextLog {
         }
     }
 
-    private fun readSimpleNode(r: LogIn): Component {
+    private fun readSimpleNode(r: LogReader): Component {
         val flags = r.u8()
         val hasText = (flags and 1) != 0
         val hasSibs = (flags and 2) != 0
@@ -266,7 +266,7 @@ object TextLog {
             0 -> decodeCompWire(bytes, 1, bytes.size - 1, reg)
             1 -> Component.literal(String(bytes, 1, bytes.size - 1))
             2 -> {
-                val r = LogIn().apply { of(bytes, bytes.size, 1) }
+                val r = LogReader().apply { of(bytes, bytes.size, 1) }
                 readSimpleNode(r)
             }
             else -> error("unknown compact component tag $tag")
@@ -290,7 +290,7 @@ object TextLog {
         }
     }
 
-    private fun readCompEmbedded(r: LogIn, reg: RegistryAccess): Component = when (val tag = r.u8()) {
+    private fun readCompEmbedded(r: LogReader, reg: RegistryAccess): Component = when (val tag = r.u8()) {
         0 -> {
             val raw = r.blob()
             decodeCompWire(raw, 0, raw.size, reg)
@@ -370,7 +370,7 @@ object TextLog {
         out.u8(if (par.color().isPresent) par.color().get().ordinal + 1 else 0)
     }
 
-    private fun readParamsCompact(r: LogIn, reg: RegistryAccess): ClientboundSetPlayerTeamPacket.Parameters {
+    private fun readParamsCompact(r: LogReader, reg: RegistryAccess): ClientboundSetPlayerTeamPacket.Parameters {
         val disp = readCompEmbedded(r, reg)
         val pref = readCompEmbedded(r, reg)
         val suff = readCompEmbedded(r, reg)
@@ -1000,7 +1000,7 @@ object TextLog {
                 is TeamSet -> {
                     val reg = Values.registries ?: error("TextLog.Reader needs registries")
                     val st = teams[l.id]
-                    val r = LogIn().apply { of(l.data, l.data.size, 0) }
+                    val r = LogReader().apply { of(l.data, l.data.size, 0) }
                     when (l.method) {
                         0 -> {
                             val par = readParamsCompact(r, reg)

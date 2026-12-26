@@ -703,7 +703,7 @@ object TabLog {
                 out += Peek.playerInfoUpdate(EnumSet.of(Action.UPDATE_LIST_ORDER), listOf(Entry(uuid, null, false, 0, GameType.DEFAULT_MODE, null, false, 0, null)))
                 return
             }
-            val r = LogIn().apply { of(tail, tail.size, 1) }
+            val r = LogReader().apply { of(tail, tail.size, 1) }
             val count = hdr and 0x7f
             repeat(count) {
                 val tag = r.u8()
@@ -798,7 +798,7 @@ object TabLog {
                     out += Peek.playerInfoUpdate(EnumSet.of(Action.UPDATE_DISPLAY_NAME), listOf(e))
                 }
                 is TabUpd -> {
-                    val r = LogIn().apply { of(l.data, l.data.size) }
+                    val r = LogReader().apply { of(l.data, l.data.size) }
                     val mask = r.u8()
                     val actions = EnumSet.noneOf(Action::class.java)
                     for (a in ACTIONS) if ((mask and (1 shl a.ordinal)) != 0) actions.add(a)
@@ -878,7 +878,7 @@ object TabLog {
                     out += ClientboundPlayerInfoRemovePacket(uuids)
                 }
                 is TabRemu -> {
-                    val r = LogIn().apply { of(l.data, l.data.size) }
+                    val r = LogReader().apply { of(l.data, l.data.size) }
                     val n = r.varint()
                     val uuids = ArrayList<UUID>(n)
                     repeat(n) {

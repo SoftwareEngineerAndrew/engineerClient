@@ -2131,4 +2131,34 @@ class FeaturesTest {
             adm.kit.HudEngine.editing = prevEditing
         }
     }
+
+    @Test
+    fun noCaseInsensitiveClassNameCollisions() {
+        assertEquals("adm.line.Login", adm.line.Login::class.java.name)
+        assertEquals("adm.line.LogReader", adm.line.LogReader::class.java.name)
+        assertEquals("damageinfo", adm.features.damage.DamageInfo.id)
+
+        val dirs = listOf(
+            java.nio.file.Path.of("build/classes/kotlin/main"),
+            java.nio.file.Path.of("build/classes/java/main"),
+        ).filter { java.nio.file.Files.isDirectory(it) }
+        assertTrue(dirs.isNotEmpty(), "Expected compiled main class directories to exist")
+
+        val byLower = HashMap<String, MutableList<String>>()
+        for (dir in dirs) {
+            java.nio.file.Files.walk(dir).use { stream ->
+                stream
+                    .filter { java.nio.file.Files.isRegularFile(it) && it.toString().endsWith(".class") }
+                    .forEach { file ->
+                        val rel = dir.relativize(file).toString().replace('\\', '/')
+                        byLower.getOrPut(rel.lowercase()) { mutableListOf() }.add(rel)
+                    }
+            }
+        }
+        val collisions = byLower.values.filter { it.size > 1 }.sortedBy { it.first() }
+        assertTrue(
+            collisions.isEmpty(),
+            "Found case-insensitive class collisions that break Windows/macOS: $collisions",
+        )
+    }
 }

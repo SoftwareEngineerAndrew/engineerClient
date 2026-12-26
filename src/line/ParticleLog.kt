@@ -228,7 +228,7 @@ object ParticleLog {
         if (len >= 4) out.u8((v ushr 24) and 0xff)
     }
 
-    private fun readSignedLE(r: LogIn, len: Int): Int = when (len) {
+    private fun readSignedLE(r: LogReader, len: Int): Int = when (len) {
         0 -> 0
         1 -> r.u8().toByte().toInt()
         2 -> {
@@ -516,7 +516,7 @@ object ParticleLog {
 
         private val styles = ArrayList<Style>()
         private val cache = PosCache(withHash = false)
-        private val reader = LogIn()
+        private val reader = LogReader()
         private var globalX = 0
         private var globalY = 0
         private var globalZ = 0

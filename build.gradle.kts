@@ -196,7 +196,7 @@ val generateLines = tasks.register("generateLines") {
         sb.appendLine()
         sb.appendLine("object Lines {")
         sb.appendLine("    const val COUNT = ${forms.size}")
-        sb.appendLine("    internal fun read(r: LogIn, formId: Int): Line = when (formId) {")
+        sb.appendLine("    internal fun read(r: LogReader, formId: Int): Line = when (formId) {")
         for ((id, name, pair) in forms) {
             val (cls, blanks) = pair
             if (blanks.isEmpty()) {
