@@ -190,6 +190,7 @@ object Adm : ClientModInitializer {
                     )
             )
             for (name in com.engineerclient.EngineerClient.COMMANDS) {
+                if (name == "adm") continue
                 d.register(
                     literal(name)
                         .executes { open = true; 1 }
