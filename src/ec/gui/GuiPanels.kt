@@ -1,16 +1,28 @@
 package com.engineerclient.gui
 
 import adm.ec.AdmMod.mc
-import com.mojang.blaze3d.platform.InputConstants
-import adm.ec.settings.RenderableSetting
 import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.features.ModuleManager
+import adm.ec.settings.RenderableSetting
+import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.ActionSetting
+import adm.ec.settings.impl.BooleanSetting
+import adm.ec.settings.impl.ColorSetting
+import adm.ec.settings.impl.NumberSetting
+import adm.ec.settings.impl.StringSelectorSetting
+import adm.ec.settings.impl.StringSetting
+import adm.ec.utils.Color
 import adm.ec.utils.Color.Companion.brighter
 import adm.ec.utils.Color.Companion.darker
 import adm.ec.utils.render.Corners
 import adm.ec.utils.render.roundedRect
 import adm.ec.utils.render.roundedShadow
+import adm.kit.Settings
+import adm.kit.menu.Layout
+import adm.kit.menu.MenuHost
+import com.google.gson.JsonObject
+import com.mojang.blaze3d.platform.InputConstants
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -19,28 +31,59 @@ object Placement {
     // kept out of panels, opened on their own
     val HIDDEN = setOf("POV Previews")
 
-    val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance", "AscentClient", "Devgineer Client", "Ashley Client", "M4")
+    val PANELS = listOf("Dungeon", "Boss", "M4", "Player", "Visuals", "Engine", "Client")
 
     fun home(name: String): Pair<Int, Int> {
         val i = PANELS.indexOf(name).coerceAtLeast(0)
-        return 10 + (i % 6) * (Theme.WIDTH + 10) to 10 + (i / 6) * 220
+        return Panel.home(i, PANELS.size)
     }
 
     private val lists = listOf(
-        "Dungeons" to listOf("Leap Menu", "Splits", "Sub Splits", "Highlights", "Waypoints", "Better Party Finder", "Class Colors", "Class Warning", "Refill", "Mage Beam", "Boss Bar", "Dungeon Queue", "Blessing Display", "Livid Solver", "Terracotta Timer", "ADR", "All Sub Splits", "Maxor Crystals", "Better Recorder", "Dungeon Recorder", "Boss Recorder"),
-        "Clear" to listOf("BR Roles", "Dungeon Map", "Clear Info", "Secrets", "Secret Ping", "Puzzles", "Door Highlight", "Block Instaclear", "Mimic", "LCM Mini Warning", "Blood Camp", "Dungeonbreaker", "Explosive Shot", "Clear Gallery"),
-        "F7/M7 Boss" to listOf("Terminal GUIs", "Terminal Section", "Devices", "EE Highlight", "Recore", "Tick Timers", "Melody Message", "Positional Messages", "Invincibility Timer", "Mask Warning", "Storm Last Breath", "Wither Dragons", "Crit Highlights", "Relics", "Spring Boots", "Agro Sphere", "i4 Aim", "ADS"),
-        "Skyblock" to listOf("Etherwarp", "Legit Zpew", "Command Keybinds", "Command Aliases", "Ragnarock", "Gyro Wand", "Player Display", "Pet Display", "Arrows", "Random Stuff", "Chat Commands", "Fast Launch", "Sound Collector"),
-        "Render" to listOf("Visibility", "Sounds", "Camera", "Item Animations", "Player Size", "Block Overlay", "Colors", "Click GUI", "Render Tweaks"),
-        "Inventory" to listOf("50 Ping Menus", "LD WD Pet Keybinds", "Slot Binds", "Search Bar", "Item Protection", "Item Tweaks", "Enchant Colors", "Scrollable Tooltip", "Croesus", "Salvage Overlay"),
-        "M4" to listOf("Bear Timer", "Block Overkill", "M4 Titles", "M4 Waypoints", "M4 Highlight", "Stun Timer", "Rabbits", "Mob Counter", "Hide Crowd", "Hide Spirit Tags"),
-        "Performance" to listOf("Render Engine", "Entity Engine", "Item & Name Tag Engine", "Terrain Draw", "Chunk Build Engine", "World Overlays", "Hook Engine", "Tick Engine", "Chunk Culling", "Entity Culling", "Particle Culling", "Performance", "Lag Warning"),
+        "Dungeon" to listOf(
+            "Dungeon Map", "Clear Info", "Sub Splits", "BR Roles",
+            "Secret Clicked", "Secret Ping", "Dungeon Waypoints", "Door Highlight", "Highlight",
+            "Puzzle Solvers", "Blood Camp", "Better Party Finder", "Dungeon Queue",
+            "Leap Menu", "Croesus", "Salvage Overlay", "Refill",
+            "Positional Messages", "Crit Highlights", "Dungeonbreaker", "Mimic",
+            "Class Colors", "Class Warning", "Blessing Display", "ADR",
+            "Clear Gallery", "POV Previews", "LCM Mini Warning",
+        ),
+        "Boss" to listOf(
+            "Wither Dragons", "Relics", "Terminal GUIs", "Terminal Section",
+            "Devices", "Tick Timers", "EE Highlight", "Recore",
+            "Melody Message", "Storm Last Breath", "Boss Dead",
+            "Invincibility Timer", "Mask Warning", "Livid Solver",
+            "Terracotta Timer", "Agro Sphere", "Explosive Shot", "ADS",
+        ),
+        "M4" to listOf(
+            "Bear Timer", "Block Overkill", "Hide Crowd", "Hide Spirit Tags",
+            "M4 Highlight", "M4 Titles", "M4 Waypoints", "Mob Counter",
+            "Rabbits", "Stun Timer",
+        ),
+        "Player" to listOf(
+            "Etherwarp", "Legit Zpew", "Camera", "Item Animations",
+            "Item Tweaks", "Item Protection", "Enchant Colors", "Arrows",
+            "Ragnarock", "GyroWand", "Mage Beam", "PlayerDisplay",
+            "PlayerSize", "PetDisplay", "SlotBinds", "SpringBoots",
+            "MenuKeybinds", "AbilityKeybind", "ChatCommands", "Command Aliases",
+            "50 Ping Menus", "Search Bar", "Random Stuff",
+        ),
+        "Visuals" to listOf(
+            "Visibility", "Block Overlay", "Boss Bar", "Sounds",
+            "Scrollable Tooltip", "Pack Disabler", "Custom Textures",
+            "Colors", "Block Instaclear", "Lag Warning",
+        ),
+        "Engine" to listOf(
+            "Performance", "Render Engine", "Chunk Build Engine",
+            "Entity Engine", "Hook Engine", "Item & Name Tag Engine",
+            "Tick Engine", "World Overlays", "Terrain Draw",
+            "Chunk Culling", "Entity Culling", "Particle Culling",
+        ),
     )
 
     private val byName: Map<String, String> = lists.flatMap { (panel, names) -> names.map { it to panel } }.toMap()
 
-    // panels in list order, else widest name first (rank 0)
-    private val ORDERED = setOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance", "M4")
+    private val ORDERED = PANELS.toSet()
 
     fun rank(module: Module): Int {
         if (of(module) !in ORDERED) return 0
@@ -50,29 +93,39 @@ object Placement {
     private val order: List<String> by lazy { lists.flatMap { it.second } }
 
     fun of(module: Module): String {
-        // addon modules: own panel named by their category
         when (module.category.name) {
-            "Ascent Client" -> return "AscentClient"
-            "Devgineer Client", "Ashley Client" -> return module.category.name
-            // a Performance module missing from the list above still lands in its panel (7 engines once fell through to Skyblock)
-            "Performance" -> return byName[module.name] ?: "Performance"
+            "Performance" -> return byName[module.name] ?: "Engine"
         }
         byName[module.name]?.let { return it }
         return when (module.category) {
-            Category.DUNGEON -> "Clear"
-            Category.BOSS -> "Dungeons"
-            Category.NETHER -> "Crimson Isle"
-            Category.RENDER -> "Render"
-            else -> "Skyblock"
+            Category.DUNGEON -> "Dungeon"
+            Category.FLOOR7, Category.BOSS -> "Boss"
+            Category.RENDER -> "Visuals"
+            Category.PERFORMANCE, Category.DEV -> "Engine"
+            else -> "Player"
         }
     }
 }
 
-class ModuleView(val module: Module) {
-    val views = module.settings.filterIsInstance<RenderableSetting<*>>().map(SettingView::of)
+class ModuleView(
+    val name: String,
+    val description: String,
+    private val isEnabled: () -> Boolean,
+    private val onToggle: () -> Unit,
+    val views: List<SettingView>,
+) {
+    constructor(module: Module) : this(
+        name = module.name,
+        description = module.description,
+        isEnabled = { module.enabled },
+        onToggle = { module.toggle() },
+        views = module.settings.filterIsInstance<RenderableSetting<*>>().map(SettingView::of),
+    )
+
+    val enabled: Boolean get() = isEnabled()
     var expanded = false
     private val expand = Anim(250f)
-    private val toggled = Anim(150f, module.enabled)
+    private val toggled = Anim(150f, enabled)
     private val hover = Anim(150f)
     private val shown = Anim(150f, true)
 
@@ -90,7 +143,7 @@ class ModuleView(val module: Module) {
     private var headerColor = 0
 
     fun layout() {
-        nameX = (Theme.WIDTH - mc.font.width(module.name)) / 2
+        nameX = (Theme.WIDTH - mc.font.width(name)) / 2
         minusX = Theme.WIDTH - Theme.PAD - mc.font.width("-")
         plusX = Theme.WIDTH - Theme.PAD - mc.font.width("+")
     }
@@ -102,7 +155,7 @@ class ModuleView(val module: Module) {
     private fun match(query: String) {
         if (query == matchQuery) return
         matchQuery = query
-        nameMatch = query.isEmpty() || module.name.contains(query, true)
+        nameMatch = query.isEmpty() || name.contains(query, true)
         // settings match even when the module name does: "door" must reveal Highlight Normal Doors inside Door Highlight
         settingMatch = if (query.isEmpty()) emptySet() else {
             val found = HashSet<RenderableSetting<*>>()
@@ -161,7 +214,7 @@ class ModuleView(val module: Module) {
     }
 
     private fun header(ui: Ui, x: Int, y: Int) {
-        val t = toggled.update(module.enabled)
+        val t = toggled.update(enabled)
         val h = hover.update(ui.hovered(x, y, x + Theme.WIDTH, y + Theme.MODULE))
         val accent = Theme.accent.rgba
         // colour changes only during animation or accent change
@@ -172,10 +225,80 @@ class ModuleView(val module: Module) {
             headerColor = color
         }
         ui.g.fill(x, y, x + Theme.WIDTH, y + Theme.MODULE, headerColor)
-        ui.text(module.name, x + nameX, y + (Theme.MODULE - 8) / 2)
+        ui.text(name, x + nameX, y + (Theme.MODULE - 8) / 2)
         if (views.isNotEmpty()) ui.text(if (expanded) "-" else "+", x + if (expanded) minusX else plusX, y + (Theme.MODULE - 8) / 2, 0x80FFFFFF.toInt())
-        ui.tooltip(x, y, x + Theme.WIDTH, y + Theme.MODULE, module.description)
-        ui.click(x, y, x + Theme.WIDTH, y + Theme.MODULE, right = { if (views.isNotEmpty()) expanded = !expanded }) { module.toggle() }
+        ui.tooltip(x, y, x + Theme.WIDTH, y + Theme.MODULE, description)
+        ui.click(x, y, x + Theme.WIDTH, y + Theme.MODULE, right = { if (views.isNotEmpty()) expanded = !expanded }) { onToggle() }
+    }
+
+    companion object {
+        private fun fmtPick(d: Double): String = if (d == Math.floor(d)) d.toLong().toString() else d.toString()
+
+        fun forFeature(displayName: String, feature: adm.kit.Feature): ModuleView {
+            val bridged = ArrayList<SettingView>()
+            for (s in feature.settings.values) {
+                if (!s.visible) continue
+                val proxy: RenderableSetting<*> = when (s) {
+                    is adm.kit.Toggle -> object : BooleanSetting(s.label, s.default) {
+                        override var value: Boolean
+                            get() = s.value
+                            set(v) { s.value = v }
+                    }
+                    is adm.kit.Choice -> object : StringSelectorSetting(s.label, s.default, s.options) {
+                        override var value: String
+                            get() = s.value
+                            set(v) { s.pick(v) }
+                    }
+                    is adm.kit.Num -> object : NumberSetting<Double>(s.label, s.default, s.min, s.max, s.step) {
+                        override var value: Double
+                            get() = s.value
+                            set(v) { s.value = s.snap(v) }
+                    }
+                    is adm.kit.Pick -> {
+                        val labels = s.numOptions.map(::fmtPick)
+                        val labelToVal = s.numOptions.associateBy(::fmtPick)
+                        object : StringSelectorSetting(s.label, fmtPick(s.default), labels) {
+                            override var value: String
+                                get() = fmtPick(s.value)
+                                set(v) { labelToVal[v]?.let { s.value = it } }
+                        }
+                    }
+                    is adm.kit.Colour -> object : ColorSetting(s.label, Color(s.default), allowAlpha = true) {
+                        override var value: Color
+                            get() = Color(s.value)
+                            set(v) { s.value = v.rgba }
+                    }
+                    is adm.kit.Text -> object : StringSetting(s.label, s.default) {
+                        override var value: String
+                            get() = s.value
+                            set(v) { s.value = v }
+                    }
+                    else -> if (s.options.isNotEmpty()) {
+                        object : StringSelectorSetting(s.label, s.default.toString(), s.options) {
+                            override var value: String
+                                get() = s.value.toString()
+                                set(v) { s.load(v) }
+                        }
+                    } else continue
+                }
+                s.shownWhen?.let { pred -> proxy.withDependency(pred) }
+                bridged += SettingView.of(proxy)
+            }
+            MenuHost.editors[feature.id]?.let { editor ->
+                bridged += SettingView.of(
+                    ActionSetting("Open Editor", desc = "Open the full $displayName editor.") {
+                        AdmClickGui.openKitEditor(editor)
+                    }
+                )
+            }
+            return ModuleView(
+                name = displayName,
+                description = "",
+                isEnabled = { feature.enabled },
+                onToggle = { feature.enabled = !feature.enabled },
+                views = bridged,
+            )
+        }
     }
 }
 
@@ -229,6 +352,7 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
                 InputConstants.MOUSE_BUTTON_RIGHT -> {
                     data.extended = !data.extended
                     scroll = 0f
+                    Panel.savePositions()
                 }
                 InputConstants.MOUSE_BUTTON_LEFT -> {
                     val grabX = mx - x
@@ -236,7 +360,7 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
                     AdmClickGui.drag({ dx, dy ->
                         data.x = (dx - grabX).toInt().coerceIn(0, maxX(vw))
                         data.y = (dy - grabY).toInt().coerceIn(0, maxY(vh))
-                    })
+                    }) { Panel.savePositions() }
                 }
                 else -> return@hit false
             }
@@ -260,7 +384,7 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
             }
         }
 
-        val accented = shown > 0 && offset >= maxScroll && lastShown?.module?.enabled == true
+        val accented = shown > 0 && offset >= maxScroll && lastShown?.enabled == true
         ui.g.roundedRect(x, bottom - Theme.CAP, x + Theme.WIDTH, bottom, (if (accented) Theme.accent else Theme.background).rgba, BOTTOM)
     }
 
@@ -271,21 +395,97 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
 
     companion object {
         const val MIN_LIST = 72
+        private const val POS_VERSION = 2
         private val ALL = Corners(Theme.RADIUS)
         private val TOP = Corners(Theme.RADIUS, Theme.RADIUS, 0f, 0f)
         private val BOTTOM = Corners(0f, 0f, Theme.RADIUS, Theme.RADIUS)
         private val panelPositions = HashMap<String, PanelData>()
+        private var positionsLoaded = false
 
-        fun build(views: (Module) -> ModuleView): List<Panel> {
-            val grouped = LinkedHashMap<String, MutableList<Module>>()
-            // positions saved before panel rename/narrowing would pile them up
-            if ("Six Wide" !in panelPositions) { panelPositions.clear(); panelPositions["Six Wide"] = PanelData(0, 0) }
-            for (name in Placement.PANELS) grouped[name] = mutableListOf()
-            for (m in ModuleManager.modules) if (m.name !in Placement.HIDDEN) grouped.getOrPut(Placement.of(m)) { mutableListOf() }.add(m)
-            return grouped.filterValues { it.isNotEmpty() }.map { (name, list) ->
-                val (x, y) = Placement.home(name)
-                Panel(name, list.sortedWith(compareBy<Module> { Placement.rank(it) }.thenByDescending { mc.font.width(it.name) }).map(views), x, y)
+        fun home(index: Int, totalPanels: Int, vw: Int = 960): Pair<Int, Int> {
+            val stepX = Theme.WIDTH + 10
+            val perRow = ((vw - 20 + 10) / stepX).coerceIn(1, totalPanels.coerceAtLeast(1))
+            if (totalPanels == 7 && perRow == 6 && index == 6) {
+                return 10 + 4 * stepX to 258
+            }
+            return 10 + (index % perRow) * stepX to 26 + (index / perRow) * 210
+        }
+
+        fun loadPositions() {
+            if (positionsLoaded) return
+            positionsLoaded = true
+            val obj = Settings.ui.get("classicPanels")?.takeIf { it.isJsonObject }?.asJsonObject ?: return
+            val ver = obj.get("_v")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 0
+            if (ver != POS_VERSION) {
+                panelPositions.clear()
+                return
+            }
+            for ((k, v) in obj.entrySet()) {
+                if (k == "_v" || !v.isJsonObject) continue
+                val o = v.asJsonObject
+                val x = o.get("x")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: continue
+                val y = o.get("y")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: continue
+                val ext = o.get("extended")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: true
+                panelPositions[k] = PanelData(x, y, ext)
             }
         }
+
+        fun savePositions() {
+            if (panelPositions.isEmpty()) return
+            val obj = JsonObject()
+            obj.addProperty("_v", POS_VERSION)
+            for ((k, p) in panelPositions) {
+                obj.add(k, JsonObject().apply {
+                    addProperty("x", p.x)
+                    addProperty("y", p.y)
+                    addProperty("extended", p.extended)
+                })
+            }
+            Settings.ui.add("classicPanels", obj)
+            Settings.save()
+        }
+
+        fun buildFromTabs(
+            tabs: List<Layout.Tab>,
+            vw: Int = 960,
+            moduleView: (Module) -> ModuleView = ::ModuleView,
+            featureView: (String, adm.kit.Feature) -> ModuleView = ModuleView::forFeature,
+        ): List<Panel> {
+            loadPositions()
+            if (tabs.isEmpty()) return buildFallback(vw, moduleView)
+            val result = ArrayList<Panel>(tabs.size)
+            for ((i, tab) in tabs.withIndex()) {
+                val items = ArrayList<ModuleView>(tab.entries.size)
+                for (entry in tab.entries) {
+                    val feat = entry.feature ?: continue
+                    val ecMod = ModuleManager.moduleForFeature(feat)
+                    if (ecMod != null) {
+                        if (ecMod.name in Placement.HIDDEN) continue
+                        items += moduleView(ecMod)
+                    } else {
+                        items += featureView(entry.name, feat)
+                    }
+                }
+                if (items.isEmpty()) continue
+                val (x, y) = home(i, tabs.size, vw)
+                result += Panel(tab.name, items, x, y)
+            }
+            return result
+        }
+
+        private fun buildFallback(vw: Int, views: (Module) -> ModuleView): List<Panel> {
+            val grouped = LinkedHashMap<String, MutableList<Module>>()
+            for (name in Placement.PANELS) grouped[name] = mutableListOf()
+            for (m in ModuleManager.modules) if (m.name !in Placement.HIDDEN) grouped.getOrPut(Placement.of(m)) { mutableListOf() }.add(m)
+            val nonEmpty = grouped.filterValues { it.isNotEmpty() }
+            val entries = nonEmpty.entries.toList()
+            return entries.mapIndexed { i, (name, list) ->
+                val (x, y) = home(i, entries.size, vw)
+                Panel(name, list.sortedBy { Placement.rank(it) }.map(views), x, y)
+            }
+        }
+
+        fun build(views: (Module) -> ModuleView): List<Panel> =
+            buildFromTabs(MenuHost.tabs, vw = 960, moduleView = views)
     }
 }

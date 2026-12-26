@@ -33,7 +33,16 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
 
     override fun extractBackground(g: GuiGraphicsExtractor, mx: Int, my: Int, delta: Float) {}
 
+    private fun redirectIfClassic(): Boolean {
+        if (MenuHost.current === ClassicMenu) {
+            minecraft.gui.setScreen(com.engineerclient.gui.AdmClickGui)
+            return true
+        }
+        return false
+    }
+
     override fun extractRenderState(g: GuiGraphicsExtractor, mx: Int, my: Int, delta: Float) {
+        if (MenuHost.current === ClassicMenu) return
         this.g = g
         MenuHost.current.draw(canvas, width, height, mx, my)
         this.g = null
@@ -44,6 +53,7 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
         EditorUi.ctrl = e.hasControlDown()
         if (MenuHost.current.mouseButton(e.button())) return true
         MenuHost.current.click(e.x().toInt(), e.y().toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
+        redirectIfClassic()
         return true
     }
 
@@ -67,8 +77,14 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
         EditorUi.ctrl = e.hasControlDown()
         if (e.isPaste && MenuHost.current.type(minecraft.keyboardHandler.clipboard)) return true
         val ctrl = e.hasControlDown()
-        if (MenuHost.current.key(e.key(), ctrl)) return true
-        if (e.isEscape && MenuHost.pop()) return true
+        if (MenuHost.current.key(e.key(), ctrl)) {
+            redirectIfClassic()
+            return true
+        }
+        if (e.isEscape && MenuHost.pop()) {
+            redirectIfClassic()
+            return true
+        }
         return super.keyPressed(e)
     }
 
@@ -77,7 +93,10 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
     }
 
     // MC 26.3 only delivers charTyped while text input is active on the screen.
-    override fun tick() = minecraft.textInputManager().startTextInput(this)
+    override fun tick() {
+        if (redirectIfClassic()) return
+        minecraft.textInputManager().startTextInput(this)
+    }
     override fun isInputCaptured() = true
     override fun isPauseScreen() = false
 

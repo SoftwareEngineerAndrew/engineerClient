@@ -69,7 +69,7 @@ open class BooleanSetting(
     }
 }
 
-class NumberSetting<T>(
+open class NumberSetting<T>(
     name: String,
     override val default: T,
     val min: Double,
@@ -259,7 +259,7 @@ class SelectorSetting<T : Enum<T>>(
     }
 }
 
-class StringSelectorSetting(
+open class StringSelectorSetting(
     name: String,
     override val default: String,
     val options: List<String>,
@@ -293,7 +293,7 @@ class StringSelectorSetting(
     }
 }
 
-class ColorSetting(
+open class ColorSetting(
     name: String,
     override val default: Color,
     val allowAlpha: Boolean = false,
@@ -316,7 +316,7 @@ class ColorSetting(
     }
 }
 
-class StringSetting(
+open class StringSetting(
     name: String,
     override val default: String = "",
     val length: Int = 64,

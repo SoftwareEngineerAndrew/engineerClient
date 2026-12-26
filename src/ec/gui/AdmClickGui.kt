@@ -1,14 +1,19 @@
 package com.engineerclient.gui
 
 import adm.ec.AdmMod.mc
-import com.engineerclient.splits.SplitsLook
-import com.mojang.blaze3d.platform.InputConstants
 import adm.ec.features.Module
 import adm.ec.features.ModuleManager
 import adm.ec.features.impl.render.ClickGUIModule
 import adm.ec.utils.Color.Companion.hsbMax
 import adm.ec.utils.render.Corners
 import adm.ec.utils.render.roundedRectOutlined
+import adm.kit.Settings
+import adm.kit.menu.ClassicMenu
+import adm.kit.menu.Menu
+import adm.kit.menu.MenuHost
+import adm.kit.menu.MenuScreen
+import com.engineerclient.splits.SplitsLook
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.CharacterEvent
@@ -24,12 +29,16 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
 
     private val search = TextField(24)
     private val moduleViews = HashMap<Module, ModuleView>()
+    private val featureViews = HashMap<adm.kit.Feature, ModuleView>()
     private var panels = mutableListOf<Panel>()
     private var full = mutableListOf<Panel>()
     private var solo: Module? = null
-    private var builtFor = -1
+    private var builtSignature = 0
     private var hits = ArrayList<Hit>(256)
     private var backHits = ArrayList<Hit>(256)
+    private var swX = 0
+    private var swY = 0
+    private var swW = 0
 
     var focus: Any? = null
         private set
@@ -58,7 +67,6 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         focus = null
         if (was is TextField) {
             was.deselect()
-            mc.textInputManager().stopTextInput(was)
             was.onDone?.invoke()
         }
     }
@@ -79,7 +87,35 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         mc.gui.setScreen(this)
     }
 
+    fun openKitEditor(menu: Menu) {
+        unfocus()
+        mc.gui.setScreen(MenuScreen(menu))
+    }
+
     private fun view(module: Module) = moduleViews.getOrPut(module) { ModuleView(module) }
+
+    private fun viewFeature(displayName: String, feature: adm.kit.Feature) =
+        featureViews.getOrPut(feature) { ModuleView.forFeature(displayName, feature) }
+
+    private fun computeSignature(): Int {
+        var h = ModuleManager.modules.size
+        val tabs = MenuHost.tabs
+        h = h * 31 + tabs.size
+        for (t in tabs) {
+            h = h * 31 + t.name.hashCode()
+            h = h * 31 + t.entries.size
+        }
+        return h
+    }
+
+    private fun overChrome(mx: Double, my: Double): Boolean {
+        val sx0 = vw / 2 - SEARCH_W / 2
+        val sy0 = vh - SEARCH_BOTTOM
+        val bx0 = sx0 + SEARCH_W + HUD_BUTTON_GAP
+        val overSearch = mx >= sx0 && mx < bx0 + HUD_BUTTON_W && my >= sy0 && my < sy0 + SEARCH_H
+        val overSwitcher = swW > 0 && mx >= swX && mx < swX + swW && my >= swY && my < swY + SWITCH_H
+        return overSearch || overSwitcher
+    }
 
     /**
      * N02: every ModuleView / SettingView and the panels' text layout, built once after game load (ColdStart, client tick, title
@@ -88,13 +124,19 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
      * an earlier open (views always persisted across opens).
      */
     fun prebuild() {
-        if (builtFor == ModuleManager.modules.size) return
+        val sig = computeSignature()
+        if (builtSignature == sig && full.isNotEmpty()) return
         val t0 = System.nanoTime()
-        full = Panel.build(::view).toMutableList()
-        builtFor = ModuleManager.modules.size
+        full = Panel.buildFromTabs(MenuHost.tabs, vw = 960, moduleView = ::view, featureView = ::viewFeature).toMutableList()
+        builtSignature = sig
         for (p in full) p.layout()
         prebuildMs = (System.nanoTime() - t0) / 1e6
-        com.engineerclient.EngineerClient.logger.info("[GUI][PREBUILD] panels={} modules={} views={} ms={}", full.size, builtFor, moduleViews.values.sumOf { it.views.size }, prebuildMs)
+        com.engineerclient.EngineerClient.logger.info(
+            "[GUI][PREBUILD] panels={} modules={} views={} ms={}",
+            full.size, ModuleManager.modules.size,
+            moduleViews.values.sumOf { it.views.size } + featureViews.values.sumOf { it.views.size },
+            prebuildMs,
+        )
     }
 
     var prebuildMs = -1.0
@@ -103,18 +145,18 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
 
     override fun init() {
         val t0 = System.nanoTime()
-        scale = Theme.clickGuiScale / mc.window.guiScale
-        val rebuilt = builtFor != ModuleManager.modules.size
+        scale = Theme.clickGuiScale / mc.window.guiScale.coerceAtLeast(1)
+        val sig = computeSignature()
+        val rebuilt = builtSignature != sig || full.isEmpty()
         if (rebuilt) {
-            full = Panel.build(::view).toMutableList()
-            builtFor = ModuleManager.modules.size
+            full = Panel.buildFromTabs(MenuHost.tabs, vw = vw, moduleView = ::view, featureView = ::viewFeature).toMutableList()
+            builtSignature = sig
         }
         val one = solo
         panels = if (one == null) full
-        else mutableListOf(Panel(one.name, listOf(view(one).also { it.expanded = true }), (vw - Theme.WIDTH) / 2, 20, dataKey = "solo:${one.name}"))
+        else mutableListOf(Panel(one.name, listOf(view(one).also { it.expanded = true }), (vw - Theme.WIDTH) / 2, 26, dataKey = "solo:${one.name}"))
         for (p in panels) p.layout()
         tipShown = null
-        lastTextInputFocus = null
         focus(search)
         runCatching { SplitsLook.refreshPlaceholders() }
         if (opens++ == 0 || rebuilt) {
@@ -122,14 +164,15 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         }
     }
 
-    private var lastTextInputFocus: Any? = null
+    override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        if (mc.level != null) {
+            graphics.fill(0, 0, width, height, 0x55000000)
+        } else {
+            super.extractBackground(graphics, mouseX, mouseY, partialTick)
+        }
+    }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-        // MC 26.3 sends typed chars only while text input on; only call on focus change.
-        if (focus !== lastTextInputFocus) {
-            lastTextInputFocus = focus
-            (focus as? TextField)?.let { mc.textInputManager().startTextInput(it) }
-        }
         val mx = mouseX / scale.toDouble()
         val my = mouseY / scale.toDouble()
         val frameHits = backHits
@@ -139,9 +182,8 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         val sx0 = vw / 2 - SEARCH_W / 2
         val sy0 = vh - SEARCH_BOTTOM
         val bx0 = sx0 + SEARCH_W + HUD_BUTTON_GAP
-        // the search bar and the Move HUDs button beside it sit over the panels: hovering them hovers no panel
-        val overSearch = mx >= sx0 && mx < bx0 + HUD_BUTTON_W && my >= sy0 && my < sy0 + SEARCH_H
-        val top = if (overSearch || dragMove != null) null else panels.lastOrNull { it.bounds.contains(mx, my) }
+        // the search bar, Move HUDs button, and UI switcher sit over the panels: hovering them hovers no panel
+        val top = if (overChrome(mx, my) || dragMove != null) null else panels.lastOrNull { it.bounds.contains(mx, my) }
         hoveredView = null
         tipText = null
 
@@ -154,9 +196,11 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
             ui.hoverEnabled = panel === top
             panel.draw(ui, vw, vh, query, openMatches)
         }
+        graphics.nextStratum()
         ui.hoverEnabled = dragMove == null
         search.draw(ui, sx0, sy0, sx0 + SEARCH_W, sy0 + SEARCH_H, "Search...", centered = true, radius = 6f)
         drawHudButton(ui, bx0, sy0)
+        drawUiSwitcher(ui)
         ui.text("§lADM", 6, vh - 14, Theme.accent.rgba)
         drawTooltip(ui)
         graphics.pose().popMatrix()
@@ -172,12 +216,29 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         ui.g.roundedRectOutlined(x0, y0, x1, y1, Theme.surface.hoverTint(if (hover) 0.4f else 0f), Theme.accent.rgba, 1f, hudButtonCorners)
         ui.textCentered("Move HUDs", x0, y0, x1, y1)
         ui.click(x0, y0, x1, y1, owner = hudButtonCorners) {
+            openKitEditor(adm.kit.menu.HudEditor)
+        }
+    }
+
+    private fun drawUiSwitcher(ui: Ui) {
+        val txt = "UI: ${ClassicMenu.label}"
+        swW = ui.font.width(txt) + 12
+        swX = vw - swW - 6
+        swY = 6
+        val x1 = swX + swW
+        val y1 = swY + SWITCH_H
+        val hover = ui.hovered(swX, swY, x1, y1)
+        ui.g.roundedRectOutlined(swX, swY, x1, y1, Theme.surface.hoverTint(if (hover) 0.4f else 0f), Theme.accent.rgba, 1f, switcherCorners)
+        ui.textCentered(txt, swX, swY, x1, y1, Theme.muted)
+        ui.click(swX, swY, x1, y1, owner = switcherCorners) {
             unfocus()
-            mc.gui.setScreen(adm.kit.menu.MenuScreen(adm.kit.menu.HudEditor))
+            MenuHost.cycle()
+            mc.gui.setScreen(MenuScreen())
         }
     }
 
     private val hudButtonCorners = Corners(6f)
+    private val switcherCorners = Corners(4f)
 
     private fun drawTooltip(ui: Ui) {
         val text = tipText
@@ -203,10 +264,17 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         (focus as? KeybindView)?.let { if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) { it.bindMouse(event.button()); return true } }
         val x = event.x() / scale
         val y = event.y() / scale
-        panels.lastOrNull { it.bounds.contains(x, y) }?.let { if (panels.last() !== it) { panels.remove(it); panels.add(it) } }
+        if (!overChrome(x, y)) {
+            panels.lastOrNull { it.bounds.contains(x, y) }?.let { if (panels.last() !== it) { panels.remove(it); panels.add(it) } }
+        }
         val hit = hits.asReversed().firstOrNull { it.rect.contains(x, y) }
         if (focus != null && hit?.owner !== focus) unfocus()
+        val wasClassic = MenuHost.active === ClassicMenu
         hit?.onPress?.invoke(event.button(), x, y)
+        if (solo == null && wasClassic && MenuHost.active !== ClassicMenu) {
+            unfocus()
+            mc.gui.setScreen(MenuScreen())
+        }
         return true
     }
 
@@ -265,12 +333,22 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         return super.keyPressed(event)
     }
 
+    override fun tick() {
+        if (focus is KeybindView) mc.textInputManager().stopTextInput(this)
+        else mc.textInputManager().startTextInput(this)
+    }
+
+    override fun isInputCaptured(): Boolean = true
+
     override fun removed() {
+        mc.textInputManager().stopTextInput(this)
         solo = null
         unfocus()
         dragMove = null
         dragEnd = null
+        Panel.savePositions()
         ModuleManager.saveConfigurations()
+        Settings.save()
         super.removed()
     }
 
@@ -281,6 +359,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
     private const val SEARCH_BOTTOM = 45
     private const val HUD_BUTTON_W = 60
     private const val HUD_BUTTON_GAP = 6
+    private const val SWITCH_H = 16
     private const val TOOLTIP_DELAY = 500L
     private val TIP_CORNERS = Corners(Theme.RADIUS)
 }

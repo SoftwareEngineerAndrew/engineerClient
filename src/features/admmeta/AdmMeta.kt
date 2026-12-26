@@ -26,7 +26,7 @@ object HudSettings : Feature("hud") {
 }
 
 object MenuSettings : Feature("menu") {
-    val layout by choice("Layout", listOf("columns", "panel"), "columns")
+    val layout by choice("Layout", listOf("columns", "panel", "engineerclient"), "columns")
     private var syncing = false
 
     init {

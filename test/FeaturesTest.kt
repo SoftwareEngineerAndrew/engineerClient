@@ -1548,4 +1548,152 @@ class FeaturesTest {
             cam.setEnabled(prevEn)
         }
     }
+
+    @Test
+    fun classicMenuOptionAndCyclePersistLayout() {
+        val prevActive = adm.kit.menu.MenuHost.active.id
+        val prevUi = adm.kit.Settings.ui.get("menu")?.deepCopy()
+        val prevLayout = adm.features.admmeta.MenuSettings.layout
+        try {
+            assertTrue(adm.kit.menu.MenuHost.menus.any { it.id == "engineerclient" && it === adm.kit.menu.ClassicMenu })
+            val layoutSetting = adm.features.admmeta.MenuSettings.settings["layout"]!!
+            assertTrue("engineerclient" in layoutSetting.options)
+
+            if (adm.kit.menu.MenuHost.active.id == "columns") {
+                adm.kit.menu.MenuHost.use("panel", save = false)
+            }
+            adm.kit.menu.MenuHost.use("columns", save = false)
+            assertEquals("columns", adm.kit.menu.MenuHost.active.id)
+            assertEquals("columns", adm.kit.Settings.ui.get("menu")?.asString)
+            assertEquals("columns", adm.features.admmeta.MenuSettings.layout)
+
+            adm.kit.menu.MenuHost.cycle()
+            assertEquals("panel", adm.kit.menu.MenuHost.active.id)
+            assertEquals("panel", adm.kit.Settings.ui.get("menu")?.asString)
+            assertEquals("panel", adm.features.admmeta.MenuSettings.layout)
+
+            adm.kit.menu.MenuHost.cycle()
+            assertEquals("engineerclient", adm.kit.menu.MenuHost.active.id)
+            assertEquals("engineerclient", adm.kit.Settings.ui.get("menu")?.asString)
+            assertEquals("engineerclient", adm.features.admmeta.MenuSettings.layout)
+
+            adm.kit.menu.MenuHost.cycle()
+            assertEquals("columns", adm.kit.menu.MenuHost.active.id)
+
+            // Aliases resolve cleanly to ClassicMenu
+            adm.kit.menu.MenuHost.use("classic", save = false)
+            assertEquals("engineerclient", adm.kit.menu.MenuHost.active.id)
+            assertEquals("engineerclient", adm.kit.Settings.ui.get("menu")?.asString)
+            assertEquals("engineerclient", adm.features.admmeta.MenuSettings.layout)
+        } finally {
+            adm.kit.menu.MenuHost.use(prevActive, save = false)
+            @Suppress("UNCHECKED_CAST")
+            (adm.features.admmeta.MenuSettings.settings["layout"] as? adm.kit.Setting<String>)?.value = prevLayout
+            if (prevUi != null) adm.kit.Settings.ui.add("menu", prevUi) else adm.kit.Settings.ui.remove("menu")
+        }
+    }
+
+    @Test
+    fun unifiedTabsPlaceHighlightGyroAndPetCorrectly() {
+        adm.ec.features.ModuleManager.register(
+            adm.ec.features.dungeon.Highlight,
+            adm.ec.features.player.GyroWand,
+            adm.ec.features.player.PetDisplay,
+        )
+        val tabs = adm.ec.features.ModuleManager.buildUnifiedTabs(emptyList())
+        val dungeon = tabs.first { it.name == "Dungeon" }.entries.map { it.name }
+        val player = tabs.first { it.name == "Player" }.entries.map { it.name }
+        assertTrue("Highlight" in dungeon, "Expected Highlight in Dungeon tab, got $dungeon")
+        assertTrue("GyroWand" in player, "Expected GyroWand in Player tab, got $player")
+        assertTrue("PetDisplay" in player, "Expected PetDisplay in Player tab, got $player")
+    }
+
+    @Test
+    fun classicPanelsBuildFromUnifiedTabsAndBridgeFreshSettings() {
+        adm.ec.features.ModuleManager.register(
+            adm.ec.features.dungeon.Highlight,
+            adm.ec.features.player.GyroWand,
+            adm.ec.features.player.PetDisplay,
+        )
+        val baseTabs = adm.kit.menu.Layout.read(
+            adm.Adm::class.java.getResource("/features.txt")!!.readText(),
+            adm.Adm.features,
+        )
+        val unified = adm.ec.features.ModuleManager.buildUnifiedTabs(baseTabs)
+        val panels = com.engineerclient.gui.Panel.buildFromTabs(unified, vw = 960)
+        val panelNames = panels.map { it.name }
+        assertTrue("Dungeon" in panelNames)
+        assertTrue("Boss" in panelNames)
+        assertTrue("Player" in panelNames)
+        assertTrue("Engine" in panelNames)
+        assertTrue("Client" in panelNames)
+
+        val allNames = panels.flatMap { p -> p.modules.map { it.name } }.toSet()
+        for (stale in listOf("Secrets", "Puzzles", "Waypoints", "Click GUI")) {
+            assertFalse(stale in allNames, "Stale module name $stale should not appear in classic GUI")
+        }
+        assertTrue("Highlight" in allNames)
+        assertTrue("GyroWand" in allNames)
+        assertTrue("PetDisplay" in allNames)
+        assertTrue("Menu" in allNames)
+
+        // Verify non-overlapping default positions at 1080p (vw = 960)
+        val p6 = com.engineerclient.gui.Panel.home(6, 7, vw = 960)
+        val p4 = com.engineerclient.gui.Panel.home(4, 7, vw = 960)
+        assertEquals(p4.first, p6.first)
+        assertTrue(p6.second > p4.second + 100)
+
+        // Verify live two-way binding for Freshgineer feature settings
+        val testFeature = object : adm.kit.Feature("classic_bridge_test", true) {
+            val t = toggleVal("t", "Test Toggle", false, visible = true)
+            val c = choiceVal("c", "Test Choice", listOf("alpha", "beta"), "alpha", visible = true)
+            val n = numVal("n", "Test Num", 1.0, 0.0, 10.0, 0.5, visible = true)
+            val col = colourVal("col", "Test Colour", 0xFF112233.toInt(), visible = true)
+            val txt = textVal("txt", "Test Text", "hi", visible = true)
+        }
+        val mv = com.engineerclient.gui.ModuleView.forFeature("Bridge Test", testFeature)
+        assertTrue(mv.enabled)
+        assertEquals(5, mv.views.size)
+
+        val bv = mv.views.first { it.setting.name == "Test Toggle" }.setting as adm.ec.settings.impl.BooleanSetting
+        bv.value = true
+        assertTrue(testFeature.t.value)
+        testFeature.t.value = false
+        assertFalse(bv.value)
+
+        val cv = mv.views.first { it.setting.name == "Test Choice" }.setting as adm.ec.settings.impl.StringSelectorSetting
+        cv.value = "beta"
+        assertEquals("beta", testFeature.c.value)
+        testFeature.c.value = "alpha"
+        assertEquals("alpha", cv.value)
+
+        val nv = mv.views.first { it.setting.name == "Test Num" }.setting as adm.ec.settings.impl.NumberSetting<*>
+        nv.setFromDouble(4.5)
+        assertEquals(4.5, testFeature.n.value, 1e-6)
+        testFeature.n.value = 7.0
+        assertEquals(7.0, nv.valueDouble, 1e-6)
+
+        val colV = mv.views.first { it.setting.name == "Test Colour" }.setting as adm.ec.settings.impl.ColorSetting
+        colV.value = adm.ec.utils.Color(0x88AABBCC.toInt())
+        assertEquals(0x88AABBCC.toInt(), testFeature.col.value)
+        testFeature.col.value = 0xFF445566.toInt()
+        assertEquals(0xFF445566.toInt(), colV.value.rgba)
+
+        val tv = mv.views.first { it.setting.name == "Test Text" }.setting as adm.ec.settings.impl.StringSetting
+        tv.value = "world"
+        assertEquals("world", testFeature.txt.value)
+        testFeature.txt.value = "again"
+        assertEquals("again", tv.value)
+    }
+
+    @Test
+    fun numberSettingSetFromDoubleCoercesIntWithoutClassCast() {
+        val intSetting = adm.ec.settings.impl.NumberSetting("Test Int", 5, 0..100, 1)
+        intSetting.setFromDouble(42.7)
+        assertEquals(43, intSetting.value)
+        intSetting.setFromDouble(999.0)
+        assertEquals(100, intSetting.value)
+        intSetting.setFromDouble(-5.0)
+        assertEquals(0, intSetting.value)
+    }
 }

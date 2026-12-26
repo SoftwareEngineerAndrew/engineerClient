@@ -345,7 +345,7 @@ object Adm : ClientModInitializer {
             if (down && !rshiftDown) open = true
             rshiftDown = down
             if (openHud) { openHud = false; mc.gui.setScreen(MenuScreen(HudEditor)) }
-            else if (open) { open = false; mc.gui.setScreen(MenuScreen()) }
+            else if (open) { open = false; mc.gui.setScreen(MenuHost.createScreen()) }
             Bus.tick()
             adm.ec.events.EventDispatcher.onEndClientTick()
             FastReload.tick()

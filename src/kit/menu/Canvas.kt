@@ -52,10 +52,16 @@ interface Menu {
     fun close() {}
 }
 
+object ClassicMenu : Menu {
+    override val id = "engineerclient"
+    override val label = "EngineerClient"
+    override fun draw(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {}
+}
+
 object MenuHost {
     var tabs = listOf<Layout.Tab>()
     var theme = MenuTheme()
-    val menus: MutableList<Menu> = mutableListOf(ColumnsMenu, Panel)
+    val menus: MutableList<Menu> = mutableListOf(ColumnsMenu, Panel, ClassicMenu)
     val editors = HashMap<String, Menu>()
     private val stack = ArrayList<Menu>()
     var active: Menu = ColumnsMenu
@@ -64,21 +70,28 @@ object MenuHost {
 
     val current: Menu get() = stack.lastOrNull() ?: active
 
+    fun createScreen(): net.minecraft.client.gui.screens.Screen =
+        if (active === ClassicMenu) com.engineerclient.gui.AdmClickGui else MenuScreen()
+
     fun init() {
         val saved = Settings.ui.get("menu")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
         if (saved != null) use(saved, save = false)
     }
 
     fun use(id: String, save: Boolean = true) {
-        val m = menus.firstOrNull { it.id == id } ?: return
+        val resolved = when (id.lowercase()) {
+            "classic", "legacy" -> ClassicMenu.id
+            else -> id
+        }
+        val m = menus.firstOrNull { it.id == resolved } ?: return
         if (active === m) return
         clearStack()
         active.close()
         active = m
         active.open()
+        Settings.ui.addProperty("menu", m.id)
         onSwitch?.invoke(m.id)
         if (save) {
-            Settings.ui.addProperty("menu", m.id)
             Settings.save()
         }
     }

@@ -229,7 +229,7 @@ class NumberView(override val setting: NumberSetting<*>) : SettingView(setting) 
 
     init {
         field.onDone = {
-            field.text.toDoubleOrNull()?.let { (setting as Setting<Any?>).value = it }
+            field.text.toDoubleOrNull()?.let { setting.setFromDouble(it) }
         }
     }
 
@@ -441,10 +441,11 @@ class StringSelectorView(override val setting: StringSelectorSetting) : SettingV
 }
 
 class ColorView(override val setting: ColorSetting) : SettingView(setting) {
-    private val allowAlpha = privateField(setting, "allowAlpha") as? Boolean ?: false
-    private var open = privateField(setting, "startExpanded") as? Boolean ?: false
+    private val allowAlpha = setting.allowAlpha
+    private var open = false
     private val openAnim = Anim(250f, open)
     private var progress = 0f
+    private var cachedHue = setting.value.hue
     private val hex = TextField(if (allowAlpha) 8 else 6, { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
         if (it.length == 6 || it.length == 8) setting.value = Color(it)
     }
@@ -454,6 +455,7 @@ class ColorView(override val setting: ColorSetting) : SettingView(setting) {
     override fun draw(ui: Ui, x: Int, y: Int) {
         progress = openAnim.update(open)
         val color = setting.value
+        if (color.saturation > 0f && color.brightness > 0f) cachedHue = color.hue
         val h = rowHeight(SWATCH)
         label(ui, x, y, h, SWATCH)
         val sx1 = x + RIGHT
@@ -473,18 +475,28 @@ class ColorView(override val setting: ColorSetting) : SettingView(setting) {
             val py0 = top + GAP
             val py1 = py0 + PICKER_H
 
-            ui.g.roundedGradient(px0, py0, svx1, py1, Theme.WHITE, color.hsbMax().rgba, GradientDirection.LEFT_TO_RIGHT, ROUND2)
+            val maxHueColor = Color.fromHSB(cachedHue, 1f, 1f, 1f)
+            ui.g.roundedGradient(px0, py0, svx1, py1, Theme.WHITE, maxHueColor.rgba, GradientDirection.LEFT_TO_RIGHT, ROUND2)
             ui.g.roundedGradient(px0, py0, svx1, py1, Colors.TRANSPARENT.rgba, Colors.BLACK.rgba, GradientDirection.TOP_TO_BOTTOM, ROUND2)
             ui.g.circle(px0 + (color.saturation * (svx1 - px0)).roundToInt(), py0 + ((1f - color.brightness) * PICKER_H).roundToInt(), 4f, Theme.WHITE)
-            dragArea(ui, px0, py0, svx1, py1) { fx, fy -> setting.value = Color.fromHSB(setting.value.hue, fx, 1f - fy, setting.value.alphaFloat) }
+            dragArea(ui, px0, py0, svx1, py1) { fx, fy -> setting.value = Color.fromHSB(cachedHue, fx, 1f - fy, setting.value.alphaFloat) }
 
             val hx0 = svx1 + GAP
             ui.g.roundedTexture(hx0, py0, hx0 + BAR, py1, HUE, corners = ROUND2)
-            marker(ui, hx0, py0, color.hue)
-            dragArea(ui, hx0, py0, hx0 + BAR, py1) { _, fy -> setting.value = Color.fromHSB(fy, setting.value.saturation, setting.value.brightness, setting.value.alphaFloat) }
+            marker(ui, hx0, py0, cachedHue)
+            dragArea(ui, hx0, py0, hx0 + BAR, py1) { _, fy ->
+                cachedHue = fy
+                setting.value = Color.fromHSB(fy, setting.value.saturation, setting.value.brightness, setting.value.alphaFloat)
+            }
 
             if (allowAlpha) {
                 val ax0 = hx0 + BAR + GAP
+                for (cx in ax0 until (ax0 + BAR) step 4) {
+                    for (cy in py0 until py1 step 4) {
+                        val col = if (((cx - ax0) / 4 + (cy - py0) / 4) % 2 == 0) 0xFF8A8A8A.toInt() else 0xFF5A5A5A.toInt()
+                        ui.g.fill(cx, cy, minOf(cx + 4, ax0 + BAR), minOf(cy + 4, py1), col)
+                    }
+                }
                 ui.g.roundedGradient(ax0, py0, ax0 + BAR, py1, Colors.TRANSPARENT.rgba, color.withAlpha(1f).rgba, GradientDirection.TOP_TO_BOTTOM, ROUND2)
                 marker(ui, ax0, py0, color.alphaFloat)
                 dragArea(ui, ax0, py0, ax0 + BAR, py1) { _, fy -> setting.value = setting.value.withAlpha(fy) }
@@ -571,7 +583,7 @@ class KeybindView(override val setting: KeybindSetting) : SettingView(setting) {
 }
 
 class StringView(override val setting: StringSetting) : SettingView(setting) {
-    private val placeholder = privateField(setting, "placeholder") as? String ?: ""
+    private val placeholder = setting.placeholder
     private val field = TextField(setting.length) { setting.value = it }
 
     override fun height() = rowHeight(0, HEAD) + 20 + 3
@@ -616,7 +628,7 @@ class DropdownView(override val setting: DropdownSetting) : SettingView(setting)
 }
 
 class HudView(override val setting: HUDSetting) : SettingView(setting) {
-    private val toggleable = privateField(setting, "toggleable") as? Boolean ?: false
+    private val toggleable = setting.toggleable
     private val anim = Anim(200f, setting.hud.enabled)
     private val switchHover = Anim(150f)
     private val iconHover = Anim(150f)
@@ -632,7 +644,7 @@ class HudView(override val setting: HUDSetting) : SettingView(setting) {
         val iy = y + (h - ICON) / 2
         ui.icon(MOVE, ix, iy, ICON, iconHover.update(ui.hovered(ix, iy, ix + ICON, iy + ICON)))
         ui.tooltip(ix, iy, ix + ICON, iy + ICON, "Move this HUD.")
-        ui.click(ix, iy, ix + ICON, iy + ICON) { mc.gui.setScreen(adm.kit.menu.MenuScreen(adm.kit.menu.HudEditor)) }
+        ui.click(ix, iy, ix + ICON, iy + ICON) { AdmClickGui.openKitEditor(adm.kit.menu.HudEditor) }
         if (toggleable) ui.switch(ix - 6 - SWITCH_W, y + (h - SWITCH_H) / 2, setting.hud.enabled, anim, switchHover) { setting.hud.enabled = !setting.hud.enabled }
     }
 

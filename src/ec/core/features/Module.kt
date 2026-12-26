@@ -192,6 +192,7 @@ object ModuleManager {
     private val configFile: Path by lazy { AdmMod.configDir.resolve("ec-modules.json") }
     private val modulesList = CopyOnWriteArrayList<Module>()
     private val byName = HashMap<String, Module>()
+    private val byBridgeFeature = java.util.IdentityHashMap<Feature, Module>()
     private val hudBridges = ArrayList<Pair<Module, HUDSetting>>()
     private val hudKitMap = java.util.IdentityHashMap<HUDSetting, KitHudElement>()
     private var loaded = false
@@ -208,6 +209,7 @@ object ModuleManager {
             if (key in byName) continue
             modulesList.add(mod)
             byName[key] = mod
+            byBridgeFeature[mod.bridgeFeature] = mod
             if (mod.enabled || mod.alwaysActive) {
                 EventBus.subscribeOwner(mod)
             } else {
@@ -218,6 +220,8 @@ object ModuleManager {
     }
 
     fun getModuleByName(name: String): Module? = byName[name.lowercase()]
+
+    fun moduleForFeature(feature: Feature): Module? = byBridgeFeature[feature]
 
     @JvmStatic
     fun onKeyPress(code: Int, action: Int) {
@@ -338,7 +342,7 @@ object ModuleManager {
             "Dungeon" to listOf(
                 "fresh:splits", "fresh:damageinfo",
                 "Dungeon Map", "Clear Info", "Sub Splits", "BR Roles",
-                "Secret Clicked", "Secret Ping", "Dungeon Waypoints", "Door Highlight",
+                "Secret Clicked", "Secret Ping", "Dungeon Waypoints", "Door Highlight", "Highlight",
                 "Puzzle Solvers", "Blood Camp", "Better Party Finder", "Dungeon Queue",
                 "Leap Menu", "Croesus", "Salvage Overlay", "Refill",
                 "Positional Messages", "Crit Highlights", "Dungeonbreaker", "Mimic",
@@ -362,8 +366,8 @@ object ModuleManager {
                 "fresh:commands", "fresh:keybinds",
                 "Etherwarp", "Legit Zpew", "Camera", "Item Animations",
                 "Item Tweaks", "Item Protection", "Enchant Colors", "Arrows",
-                "Ragnarock", "Gyro Wand", "Mage Beam", "PlayerDisplay",
-                "PlayerSize", "Pet Display", "SlotBinds", "SpringBoots",
+                "Ragnarock", "GyroWand", "Mage Beam", "PlayerDisplay",
+                "PlayerSize", "PetDisplay", "SlotBinds", "SpringBoots",
                 "MenuKeybinds", "AbilityKeybind", "ChatCommands", "Command Aliases",
                 "50 Ping Menus", "Search Bar", "Random Stuff",
             ),
