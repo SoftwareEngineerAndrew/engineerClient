@@ -29,7 +29,7 @@ object HudSettings : Feature("hud") {
 }
 
 object MenuSettings : Feature("menu") {
-    val layout by choice("Layout", listOf("columns", "panel", "engineerclient"), "columns")
+    val layout by choice("Layout", listOf("columns", "panel"), "columns")
     private var syncing = false
 
     init {
@@ -55,13 +55,43 @@ object MenuSettings : Feature("menu") {
 }
 
 object Themes : Feature("themes") {
-    const val DEFAULT_CLASSIC_ACCENT: Int = 0xFF3623E4.toInt()
-    val preset by choice("Theme", listOf("midnight", "slate", "emerald", "crimson", "amber"), "midnight")
-    val classicAccent = colourVal("classicAccent", "EngineerClient Color", DEFAULT_CLASSIC_ACCENT, visible = true)
+    val preset by choice("Theme", listOf("midnight", "purple", "slate", "emerald", "crimson", "amber"), "midnight")
+    val customColors = toggleVal("customColors", "Custom Colors", false, visible = true)
+    val accentColor = colourVal("accentColor", "Accent Color", MenuTheme().accent, visible = true)
+    val bgColor = colourVal("bgColor", "Background", MenuTheme().bg, visible = true)
+    val headerColor = colourVal("headerColor", "Header", MenuTheme().header, visible = true)
+    val surfaceColor = colourVal("surfaceColor", "Surface", MenuTheme().surface, visible = true)
+    val surfaceOnColor = colourVal("surfaceOnColor", "Enabled Fill", MenuTheme().surfaceOn, visible = true)
+    val borderColor = colourVal("borderColor", "Border", MenuTheme().border, visible = true)
+    val textColor = colourVal("textColor", "Text Color", MenuTheme().text, visible = true)
 
-    private var applied = ""
+    private var syncing = false
+    private var autoSurfaceOn: Int = MenuTheme().surfaceOn
+
+    fun blendSurfaceOn(surface: Int, accent: Int): Int {
+        val sa = (surface ushr 24) and 0xFF
+        val sr = (surface ushr 16) and 0xFF
+        val sg = (surface ushr 8) and 0xFF
+        val sb = surface and 0xFF
+        val ar = (accent ushr 16) and 0xFF
+        val ag = (accent ushr 8) and 0xFF
+        val ab = accent and 0xFF
+        val t = 0.24
+        val r = (sr + (ar - sr) * t).toInt().coerceIn(0, 255)
+        val g = (sg + (ag - sg) * t).toInt().coerceIn(0, 255)
+        val b = (sb + (ab - sb) * t).toInt().coerceIn(0, 255)
+        return (sa shl 24) or (r shl 16) or (g shl 8) or b
+    }
 
     fun palette(name: String): MenuTheme = when (name.lowercase()) {
+        "purple" -> MenuTheme(
+            bg = 0xEE181524.toInt(),
+            header = 0xF512101C.toInt(),
+            surface = 0xFF231E33.toInt(),
+            surfaceOn = 0xFF332659.toInt(),
+            accent = 0xFF8B5CF6.toInt(),
+            border = 0xFF382E54.toInt(),
+        )
         "slate" -> MenuTheme(
             bg = 0xEE1E242E.toInt(),
             header = 0xF5151A22.toInt(),
@@ -97,12 +127,83 @@ object Themes : Feature("themes") {
         else -> MenuTheme()
     }
 
+    fun resolvedTheme(): MenuTheme {
+        val base = palette(preset)
+        if (!customColors.value) return base
+        return base.copy(
+            bg = bgColor.value,
+            header = headerColor.value,
+            surface = surfaceColor.value,
+            surfaceOn = surfaceOnColor.value,
+            accent = accentColor.value or (0xFF shl 24),
+            border = borderColor.value,
+            text = textColor.value or (0xFF shl 24),
+        )
+    }
+
+    fun applyTheme() {
+        MenuHost.theme = resolvedTheme()
+    }
+
     init {
-        tick {
-            if (applied != preset) {
-                applied = preset
-                MenuHost.theme = palette(preset)
+        settings["preset"]?.onChange {
+            if (syncing) return@onChange
+            if (Settings.isLoaded) {
+                syncing = true
+                try {
+                    val pal = palette(preset)
+                    accentColor.value = pal.accent
+                    bgColor.value = pal.bg
+                    headerColor.value = pal.header
+                    surfaceColor.value = pal.surface
+                    surfaceOnColor.value = pal.surfaceOn
+                    borderColor.value = pal.border
+                    textColor.value = pal.text
+                    autoSurfaceOn = pal.surfaceOn
+                    customColors.value = false
+                } finally {
+                    syncing = false
+                }
             }
+            applyTheme()
+        }
+        customColors.onChange {
+            if (!syncing) applyTheme()
+        }
+        accentColor.onChange {
+            if (syncing) return@onChange
+            if (Settings.isLoaded) {
+                syncing = true
+                try {
+                    customColors.value = true
+                    if (surfaceOnColor.value == autoSurfaceOn || surfaceOnColor.value == surfaceOnColor.default) {
+                        val tinted = blendSurfaceOn(surfaceColor.value, accentColor.value)
+                        surfaceOnColor.value = tinted
+                        autoSurfaceOn = tinted
+                    }
+                } finally {
+                    syncing = false
+                }
+            }
+            applyTheme()
+        }
+        for (c in listOf(bgColor, headerColor, surfaceColor, surfaceOnColor, borderColor, textColor)) {
+            c.onChange {
+                if (syncing) return@onChange
+                if (Settings.isLoaded) {
+                    syncing = true
+                    try {
+                        customColors.value = true
+                    } finally {
+                        syncing = false
+                    }
+                }
+                applyTheme()
+            }
+        }
+        tick {
+            val next = resolvedTheme()
+            if (MenuHost.theme != next) MenuHost.theme = next
         }
     }
 }
@@ -362,9 +463,6 @@ object ImportFeature : Feature("import") {
             apply(v); n++
         }
         when (moduleName) {
-            "Click GUI" -> {
-                str("Color") { parseRgbaHex(it)?.let { c -> Themes.classicAccent.value = c or (0xFF shl 24) } }
-            }
             "Splits" -> {
                 bool("Show Pace") { Splits.paceToggle.value = it }
                 bool("Show Lag") { Splits.lagToggle.value = it }

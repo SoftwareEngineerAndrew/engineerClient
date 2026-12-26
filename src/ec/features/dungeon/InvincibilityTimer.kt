@@ -77,7 +77,7 @@ object InvincibilityTimer : Module(
             defaultY = 230,
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
-            enabledWhen = { enabled && shouldDisplayHud() },
+            enabledWhen = { enabled },
             stateHash = { hudHash() },
             bake = { canvas, example ->
                 val entries = visibleEntries(example)
@@ -193,6 +193,7 @@ object InvincibilityTimer : Module(
     }
 
     private fun hudHash(): Long {
+        if (!enabled || !shouldDisplayHud()) return 0L
         val items = visibleEntries(false)
         if (items.isEmpty()) return 0L
         var h = 17L

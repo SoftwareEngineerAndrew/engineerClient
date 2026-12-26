@@ -48,7 +48,7 @@ object BlessingDisplay : Module(
             defaultY = 120,
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
-            enabledWhen = { enabled && DungeonUtils.inDungeons },
+            enabledWhen = { enabled },
             stateHash = { stateKey() },
             bake = { canvas, example ->
                 val rows = activeRows(example)
@@ -71,6 +71,7 @@ object BlessingDisplay : Module(
     }
 
     private fun stateKey(): Long {
+        if (!enabled || !DungeonUtils.inDungeons) return 0L
         var h = 17L
         h = h * 31L + Blessings.version
         h = h * 31L + (if (romanNumerals.value) 1L else 0L)

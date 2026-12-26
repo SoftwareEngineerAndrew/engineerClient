@@ -48,6 +48,8 @@ class ColorPickerMenu(
         0xFFFFFF55.toInt(),
         0xFF55FFFF.toInt(),
         0xFFFF55FF.toInt(),
+        0xFF8B5CF6.toInt(),
+        0xFF3623E4.toInt(),
         0xFF5555FF.toInt(),
         0xFF3296DC.toInt(),
         0xFF000000.toInt(),

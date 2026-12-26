@@ -69,7 +69,7 @@ object RandomStuff : Module(
     private const val MAX_ATTEMPTS = 5
 
     // smooth text sampling (ClickGuiTextMixin): only in ADM menu, only where font px isn't whole screen px
-    fun inClickGui(): Boolean = mc.gui.screen() === com.engineerclient.gui.AdmClickGui
+    fun inClickGui(): Boolean = mc.gui.screen() is adm.kit.menu.MenuScreen
 
     fun smoothsGuiText(scale: Float): Boolean {
         val px = scale * mc.window.guiScale

@@ -107,7 +107,7 @@ object ColumnsMenu : Menu {
         if (f == null) return emptyList()
         val out = ArrayList<Setting<*>>()
         for (s in f.settings.values) {
-            if (s.visible && (s.default is Boolean || s.options.isNotEmpty())) out += s
+            if (s.visible && (s.default is Boolean || s.options.isNotEmpty() || s is Colour)) out += s
         }
         return out
     }
@@ -194,6 +194,13 @@ object ColumnsMenu : Menu {
                                 if (v) c.fill(bx + 2, by + 2, bx + 5, by + 5, th.accent)
                                 val slabel = fit(c, s.label, COL_W - PAD - 16)
                                 c.text(slabel, bx + 11, cy + (SUB_H - c.line) / 2 + 1, if (v) th.text else th.muted)
+                            } else if (s is Colour) {
+                                val sx = x + COL_W - PAD - 10
+                                val sy = cy + (SUB_H - 10) / 2
+                                val slabel = fit(c, s.label, COL_W - PAD * 2 - 16)
+                                c.text(slabel, x + PAD + 2, cy + (SUB_H - c.line) / 2 + 1, th.muted)
+                                c.fill(sx, sy, sx + 10, sy + 10, s.value)
+                                c.border(sx, sy, sx + 10, sy + 10, th.border)
                             } else {
                                 val v = s.value.toString()
                                 val vw = c.width(v)
@@ -455,6 +462,17 @@ object ColumnsMenu : Menu {
         if (s.default is Boolean) {
             val b = s as Setting<Boolean>
             b.value = !b.value
+        } else if (s is Colour) {
+            MenuHost.push(
+                ColorPickerMenu(
+                    title = s.label,
+                    allowAlpha = true,
+                    defaultArgb = s.default,
+                    getColor = { s.value },
+                    setColor = { s.value = it },
+                    onSave = { Settings.save() },
+                )
+            )
         } else if (s is Choice) {
             s.step(if (right) -1 else 1)
         } else if (s.options.isNotEmpty()) {

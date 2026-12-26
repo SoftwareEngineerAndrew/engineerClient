@@ -108,7 +108,7 @@ object Splits : Feature("splits", on = true) {
         phase = HudPhase.BOTH,
         x = 6,
         y = 20,
-        enabledWhen = { Run.here && adm.line.Core.inDungeon },
+        enabledWhen = { true },
         stateHash = { if (!Run.here || !adm.line.Core.inDungeon) 0L else tableHash(mainTable) },
     ) { c, example ->
         val t = if (example) exampleMain() else mainTable ?: return@hudElement 0 to 0
@@ -121,7 +121,7 @@ object Splits : Feature("splits", on = true) {
         phase = HudPhase.BOTH,
         x = 6,
         y = 160,
-        enabledWhen = { currentHud.value && Run.here && adm.line.Core.inDungeon },
+        enabledWhen = { currentHud.value },
         stateHash = { if (!Run.here || !adm.line.Core.inDungeon) 0L else tableHash(currentTable) },
     ) { c, example ->
         val t = if (example) {
@@ -139,7 +139,7 @@ object Splits : Feature("splits", on = true) {
         phase = HudPhase.BOTH,
         x = 180,
         y = 20,
-        enabledWhen = { Run.here && adm.line.Core.inDungeon && subShow.values.any { it.value == "own HUD" } },
+        enabledWhen = { subShow.values.any { it.value == "own HUD" } },
         stateHash = {
             if (!Run.here || !adm.line.Core.inDungeon || subTables.isEmpty()) 0L
             else subTables.values.fold(1L) { acc, t -> HudEngine.mix(acc, tableHash(t)) }
@@ -171,7 +171,7 @@ object Splits : Feature("splits", on = true) {
         phase = HudPhase.BOTH,
         x = 280,
         y = 180,
-        enabledWhen = { cardShow.value != "off" && Run.here && adm.line.Core.inDungeon },
+        enabledWhen = { cardShow.value != "off" },
         stateHash = { if (!Run.here || !adm.line.Core.inDungeon) 0L else tableHash(cardTable) },
     ) { c, example ->
         val t = if (example) exampleCard() else cardTable ?: return@hudElement 0 to 0

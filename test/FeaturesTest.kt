@@ -1552,14 +1552,14 @@ class FeaturesTest {
     }
 
     @Test
-    fun classicMenuOptionAndCyclePersistLayout() {
+    fun menuHostOnlyHasColumnsAndPanelAndFallsBackLegacyIds() {
         val prevActive = adm.kit.menu.MenuHost.active.id
         val prevUi = adm.kit.Settings.ui.get("menu")?.deepCopy()
         val prevLayout = adm.features.admmeta.MenuSettings.layout
         try {
-            assertTrue(adm.kit.menu.MenuHost.menus.any { it.id == "engineerclient" && it === adm.kit.menu.ClassicMenu })
+            assertEquals(listOf("columns", "panel"), adm.kit.menu.MenuHost.menus.map { it.id })
             val layoutSetting = adm.features.admmeta.MenuSettings.settings["layout"]!!
-            assertTrue("engineerclient" in layoutSetting.options)
+            assertEquals(listOf("columns", "panel"), layoutSetting.options)
 
             if (adm.kit.menu.MenuHost.active.id == "columns") {
                 adm.kit.menu.MenuHost.use("panel", save = false)
@@ -1575,18 +1575,16 @@ class FeaturesTest {
             assertEquals("panel", adm.features.admmeta.MenuSettings.layout)
 
             adm.kit.menu.MenuHost.cycle()
-            assertEquals("engineerclient", adm.kit.menu.MenuHost.active.id)
-            assertEquals("engineerclient", adm.kit.Settings.ui.get("menu")?.asString)
-            assertEquals("engineerclient", adm.features.admmeta.MenuSettings.layout)
-
-            adm.kit.menu.MenuHost.cycle()
             assertEquals("columns", adm.kit.menu.MenuHost.active.id)
 
-            // Aliases resolve cleanly to ClassicMenu
-            adm.kit.menu.MenuHost.use("classic", save = false)
-            assertEquals("engineerclient", adm.kit.menu.MenuHost.active.id)
-            assertEquals("engineerclient", adm.kit.Settings.ui.get("menu")?.asString)
-            assertEquals("engineerclient", adm.features.admmeta.MenuSettings.layout)
+            // Removed classic UI IDs fall back cleanly to columns
+            for (legacy in listOf("engineerclient", "classic", "legacy")) {
+                adm.kit.menu.MenuHost.use("panel", save = false)
+                adm.kit.menu.MenuHost.use(legacy, save = false)
+                assertEquals("columns", adm.kit.menu.MenuHost.active.id)
+                assertEquals("columns", adm.kit.Settings.ui.get("menu")?.asString)
+                assertEquals("columns", adm.features.admmeta.MenuSettings.layout)
+            }
         } finally {
             adm.kit.menu.MenuHost.use(prevActive, save = false)
             @Suppress("UNCHECKED_CAST")
@@ -1608,84 +1606,6 @@ class FeaturesTest {
         assertTrue("Highlight" in dungeon, "Expected Highlight in Dungeon tab, got $dungeon")
         assertTrue("GyroWand" in player, "Expected GyroWand in Player tab, got $player")
         assertTrue("PetDisplay" in player, "Expected PetDisplay in Player tab, got $player")
-    }
-
-    @Test
-    fun classicPanelsBuildFromUnifiedTabsAndBridgeFreshSettings() {
-        adm.ec.features.ModuleManager.register(
-            adm.ec.features.dungeon.Highlight,
-            adm.ec.features.player.GyroWand,
-            adm.ec.features.player.PetDisplay,
-        )
-        val baseTabs = adm.kit.menu.Layout.read(
-            adm.Adm::class.java.getResource("/features.txt")!!.readText(),
-            adm.Adm.features,
-        )
-        val unified = adm.ec.features.ModuleManager.buildUnifiedTabs(baseTabs)
-        val panels = com.engineerclient.gui.Panel.buildFromTabs(unified, vw = 960)
-        val panelNames = panels.map { it.name }
-        assertTrue("Dungeon" in panelNames)
-        assertTrue("Boss" in panelNames)
-        assertTrue("Player" in panelNames)
-        assertTrue("Engine" in panelNames)
-        assertTrue("Client" in panelNames)
-
-        val allNames = panels.flatMap { p -> p.modules.map { it.name } }.toSet()
-        for (stale in listOf("Secrets", "Puzzles", "Waypoints", "Click GUI")) {
-            assertFalse(stale in allNames, "Stale module name $stale should not appear in classic GUI")
-        }
-        assertTrue("Highlight" in allNames)
-        assertTrue("GyroWand" in allNames)
-        assertTrue("PetDisplay" in allNames)
-        assertTrue("Menu" in allNames)
-
-        // Verify non-overlapping default positions at 1080p (vw = 960)
-        val p6 = com.engineerclient.gui.Panel.home(6, 7, vw = 960)
-        val p4 = com.engineerclient.gui.Panel.home(4, 7, vw = 960)
-        assertEquals(p4.first, p6.first)
-        assertTrue(p6.second > p4.second + 100)
-
-        // Verify live two-way binding for Freshgineer feature settings
-        val testFeature = object : adm.kit.Feature("classic_bridge_test", true) {
-            val t = toggleVal("t", "Test Toggle", false, visible = true)
-            val c = choiceVal("c", "Test Choice", listOf("alpha", "beta"), "alpha", visible = true)
-            val n = numVal("n", "Test Num", 1.0, 0.0, 10.0, 0.5, visible = true)
-            val col = colourVal("col", "Test Colour", 0xFF112233.toInt(), visible = true)
-            val txt = textVal("txt", "Test Text", "hi", visible = true)
-        }
-        val mv = com.engineerclient.gui.ModuleView.forFeature("Bridge Test", testFeature)
-        assertTrue(mv.enabled)
-        assertEquals(5, mv.views.size)
-
-        val bv = mv.views.first { it.setting.name == "Test Toggle" }.setting as adm.ec.settings.impl.BooleanSetting
-        bv.value = true
-        assertTrue(testFeature.t.value)
-        testFeature.t.value = false
-        assertFalse(bv.value)
-
-        val cv = mv.views.first { it.setting.name == "Test Choice" }.setting as adm.ec.settings.impl.StringSelectorSetting
-        cv.value = "beta"
-        assertEquals("beta", testFeature.c.value)
-        testFeature.c.value = "alpha"
-        assertEquals("alpha", cv.value)
-
-        val nv = mv.views.first { it.setting.name == "Test Num" }.setting as adm.ec.settings.impl.NumberSetting<*>
-        nv.setFromDouble(4.5)
-        assertEquals(4.5, testFeature.n.value, 1e-6)
-        testFeature.n.value = 7.0
-        assertEquals(7.0, nv.valueDouble, 1e-6)
-
-        val colV = mv.views.first { it.setting.name == "Test Colour" }.setting as adm.ec.settings.impl.ColorSetting
-        colV.value = adm.ec.utils.Color(0x88AABBCC.toInt())
-        assertEquals(0x88AABBCC.toInt(), testFeature.col.value)
-        testFeature.col.value = 0xFF445566.toInt()
-        assertEquals(0xFF445566.toInt(), colV.value.rgba)
-
-        val tv = mv.views.first { it.setting.name == "Test Text" }.setting as adm.ec.settings.impl.StringSetting
-        tv.value = "world"
-        assertEquals("world", testFeature.txt.value)
-        testFeature.txt.value = "again"
-        assertEquals("again", tv.value)
     }
 
     @Test
@@ -2078,43 +1998,137 @@ class FeaturesTest {
     }
 
     @Test
-    fun classicGuiAccentDefaultsToPurpleUpdatesLiveAndImportsLegacy() {
-        val prevAccent = adm.features.admmeta.Themes.classicAccent.value
-        val dir = java.nio.file.Files.createTempDirectory("ec-classic-accent-test")
+    fun themesPresetsAndCustomColorsUpdateMenuHostAndGuiThemeLive() {
+        val th = adm.features.admmeta.Themes
+        val prevPreset = th.preset
+        val prevCustom = th.customColors.value
+        val prevAccent = th.accentColor.value
+        val prevBg = th.bgColor.value
+        val prevHeader = th.headerColor.value
+        val prevSurface = th.surfaceColor.value
+        val prevSurfaceOn = th.surfaceOnColor.value
+        val prevBorder = th.borderColor.value
+        val prevText = th.textColor.value
+        val prevMenuTheme = adm.kit.menu.MenuHost.theme
         try {
-            assertEquals(0xFF3623E4.toInt(), adm.features.admmeta.Themes.DEFAULT_CLASSIC_ACCENT)
-            assertEquals(0xFF3623E4.toInt(), adm.ec.clickgui.GuiTheme.DEFAULT_ACCENT.rgba)
+            val presetOpts = th.settings["preset"]!!.options
+            assertEquals(listOf("midnight", "purple", "slate", "emerald", "crimson", "amber"), presetOpts)
+
+            // Every preset resolves cleanly and updates MenuHost.theme & GuiTheme.accent
+            th.customColors.value = false
+            for (name in presetOpts) {
+                @Suppress("UNCHECKED_CAST")
+                (th.settings["preset"] as adm.kit.Setting<String>).value = name
+                val expected = th.palette(name)
+                assertEquals(expected, adm.kit.menu.MenuHost.theme)
+                assertEquals(expected.accent or (0xFF shl 24), adm.ec.clickgui.GuiTheme.accent.rgba)
+            }
+            assertEquals(0xFF8B5CF6.toInt(), th.palette("purple").accent)
+
+            // Custom colors override every corresponding MenuTheme field and keep accent/text opaque
+            th.customColors.value = true
+            th.accentColor.value = 0x553623E4
+            th.bgColor.value = 0xDD101018.toInt()
+            th.headerColor.value = 0xEE080810.toInt()
+            th.surfaceColor.value = 0xFF1A1A28.toInt()
+            th.surfaceOnColor.value = 0xFF2E224A.toInt()
+            th.borderColor.value = 0xFF4B3D70.toInt()
+            th.textColor.value = 0x66EEEEEE
+            th.applyTheme()
+
+            val active = adm.kit.menu.MenuHost.theme
+            assertEquals(0xFF3623E4.toInt(), active.accent)
             assertEquals(0xFF3623E4.toInt(), adm.ec.clickgui.GuiTheme.accent.rgba)
-            assertEquals(0xFF3623E4.toInt(), com.engineerclient.gui.Theme.accent.rgba)
+            assertEquals(0xDD101018.toInt(), active.bg)
+            assertEquals(0xEE080810.toInt(), active.header)
+            assertEquals(0xFF1A1A28.toInt(), active.surface)
+            assertEquals(0xFF2E224A.toInt(), active.surfaceOn)
+            assertEquals(0xFF4B3D70.toInt(), active.border)
+            assertEquals(0xFFEEEEEE.toInt(), active.text)
 
-            // Updating Themes.classicAccent propagates live and enforces opaque alpha
-            adm.features.admmeta.Themes.classicAccent.value = 0x55AA44CC
-            assertEquals(0xFFAA44CC.toInt(), adm.ec.clickgui.GuiTheme.accent.rgba)
-            assertEquals(0xFFAA44CC.toInt(), com.engineerclient.gui.Theme.accent.rgba)
-
-            // Legacy Click GUI -> Color imports cleanly
-            val admDir = dir.resolve("adm")
-            java.nio.file.Files.createDirectories(admDir)
-            java.nio.file.Files.writeString(
-                admDir.resolve("adm-config.json"),
-                """
-                [
-                  {
-                    "name": "Click GUI",
-                    "enabled": false,
-                    "settings": { "Color": "#8844EEFF" }
-                  }
-                ]
-                """.trimIndent(),
-            )
-            val count = adm.features.admmeta.ImportFeature.importLegacyConfig(dir)
-            assertTrue(count >= 1, "Expected Click GUI Color import, got $count")
-            assertEquals(0xFF8844EE.toInt(), adm.features.admmeta.Themes.classicAccent.value)
-            assertEquals(0xFF8844EE.toInt(), adm.ec.clickgui.GuiTheme.accent.rgba)
-            assertEquals(0xFF8844EE.toInt(), com.engineerclient.gui.Theme.accent.rgba)
+            // blendSurfaceOn preserves surface alpha and tints RGB toward accent
+            val blended = th.blendSurfaceOn(0xCC101010.toInt(), 0xFFFF0000.toInt())
+            assertEquals(0xCC, (blended ushr 24) and 0xFF)
+            assertTrue(((blended ushr 16) and 0xFF) > 0x10)
         } finally {
-            adm.features.admmeta.Themes.classicAccent.value = prevAccent
-            dir.toFile().deleteRecursively()
+            @Suppress("UNCHECKED_CAST")
+            (th.settings["preset"] as adm.kit.Setting<String>).value = prevPreset
+            th.customColors.value = prevCustom
+            th.accentColor.value = prevAccent
+            th.bgColor.value = prevBg
+            th.headerColor.value = prevHeader
+            th.surfaceColor.value = prevSurface
+            th.surfaceOnColor.value = prevSurfaceOn
+            th.borderColor.value = prevBorder
+            th.textColor.value = prevText
+            adm.kit.menu.MenuHost.theme = prevMenuTheme
+        }
+    }
+
+    @Test
+    fun allEnabledHudsEditableOutsideDungeonAndHudEditorDefaultsToAll() {
+        assertEquals(
+            listOf(adm.kit.HudPhase.BOTH, adm.kit.HudPhase.CLEAR, adm.kit.HudPhase.BOSS),
+            adm.kit.HudPhase.entries,
+        )
+        assertEquals(listOf("All", "Clear", "Boss"), adm.kit.HudPhase.entries.map { it.label })
+        assertEquals(adm.kit.HudPhase.BOTH, adm.kit.menu.HudEditor.tab)
+
+        val prevTab = adm.kit.menu.HudEditor.tab
+        val prevEditing = adm.kit.HudEngine.editing
+        val mapMod = adm.ec.features.map.DungeonMap
+        val blessMod = adm.ec.features.dungeon.BlessingDisplay
+        val invMod = adm.ec.features.dungeon.InvincibilityTimer
+        val bpfMod = adm.ec.features.dungeon.BetterPartyFinder
+        val bcMod = adm.ec.features.dungeon.BloodCamp
+        val prevMapEn = mapMod.enabled
+        val prevBlessEn = blessMod.enabled
+        val prevInvEn = invMod.enabled
+        val prevBpfEn = bpfMod.enabled
+        val prevBcEn = bcMod.enabled
+        val prevSplitsEn = adm.features.splits.Splits.enabled
+        try {
+            adm.kit.menu.HudEditor.tab = adm.kit.HudPhase.BOSS
+            adm.kit.menu.HudEditor.open()
+            assertEquals(adm.kit.HudPhase.BOTH, adm.kit.menu.HudEditor.tab)
+            assertTrue(adm.kit.HudEngine.editing)
+            assertTrue(com.engineerclient.hud.HudEditor.isOpen())
+
+            adm.kit.menu.HudEditor.close()
+            assertFalse(adm.kit.HudEngine.editing)
+            assertFalse(com.engineerclient.hud.HudEditor.isOpen())
+
+            mapMod.setEnabled(true)
+            blessMod.setEnabled(true)
+            invMod.setEnabled(true)
+            bpfMod.setEnabled(true)
+            bcMod.setEnabled(true)
+            adm.features.splits.Splits.enabled = true
+
+            val keys = listOf(
+                "ec_dungeon_map_hud.ec_dungeon_map",
+                "splits.main",
+                "ec_blessing_display_hud.blessings",
+                "ec_invincibility_timer_hud.invincibility_timer",
+                "ec_bpf_hud.bpf_stats",
+                "ec_blood_camp_hud.blood_camp",
+            )
+            for (k in keys) {
+                val h = adm.kit.HudEngine.byKey(k)
+                assertNotNull(h, "Expected HUD element $k to be registered")
+                assertTrue(h.activeInGame(), "Expected $k to be visible/editable in HudEditor outside dungeon")
+                assertTrue(h.matchesEditorTab(adm.kit.HudPhase.BOTH, adm.kit.BossPhase.ALL), "Expected $k to match All tab")
+                assertEquals(0L, h.stateHash(), "Expected $k stateHash to be 0 outside dungeon/run")
+            }
+        } finally {
+            mapMod.setEnabled(prevMapEn)
+            blessMod.setEnabled(prevBlessEn)
+            invMod.setEnabled(prevInvEn)
+            bpfMod.setEnabled(prevBpfEn)
+            bcMod.setEnabled(prevBcEn)
+            adm.features.splits.Splits.enabled = prevSplitsEn
+            adm.kit.menu.HudEditor.tab = prevTab
+            adm.kit.HudEngine.editing = prevEditing
         }
     }
 }

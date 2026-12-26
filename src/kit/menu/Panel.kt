@@ -161,6 +161,14 @@ object Panel : Menu {
                         c.border(bx, by, bx + 7, by + 7, if (v) th.accent else th.dim)
                         if (v) c.fill(bx + 2, by + 2, bx + 5, by + 5, th.accent)
                         c.text(s.label, bx + 12, y + (SUB_H - c.line) / 2 + 1, if (v) th.text else th.muted)
+                    } else if (s is Colour) {
+                        val hex = "#${s.write()}"
+                        val sx = rx + rw - 20
+                        val sy = y + (SUB_H - 12) / 2
+                        c.text(s.label, rx + 8, y + (SUB_H - c.line) / 2 + 1, th.muted)
+                        c.fill(sx, sy, sx + 12, sy + 12, s.value)
+                        c.border(sx, sy, sx + 12, sy + 12, th.border)
+                        c.text(hex, sx - c.width(hex) - 6, y + (SUB_H - c.line) / 2 + 1, th.accent)
                     } else {
                         val v = s.value.toString()
                         c.text(s.label, rx + 8, y + (SUB_H - c.line) / 2 + 1, th.muted)
@@ -186,7 +194,7 @@ object Panel : Menu {
     private fun visibleSettings(f: Feature): List<Setting<*>> {
         val out = ArrayList<Setting<*>>()
         for (s in f.settings.values) {
-            if (s.visible && (s.default is Boolean || s.options.isNotEmpty())) out += s
+            if (s.visible && (s.default is Boolean || s.options.isNotEmpty() || s is Colour)) out += s
         }
         return out
     }
@@ -304,6 +312,17 @@ object Panel : Menu {
         if (s.default is Boolean) {
             val b = s as Setting<Boolean>
             b.value = !b.value
+        } else if (s is Colour) {
+            MenuHost.push(
+                ColorPickerMenu(
+                    title = s.label,
+                    allowAlpha = true,
+                    defaultArgb = s.default,
+                    getColor = { s.value },
+                    setColor = { s.value = it },
+                    onSave = { Settings.save() },
+                )
+            )
         } else if (s is Choice) {
             s.step(if (right) -1 else 1)
         } else if (s.options.isNotEmpty()) {

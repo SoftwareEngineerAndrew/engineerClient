@@ -25,8 +25,6 @@ object ColdStart {
             if (!classesQueued && mc.isGameLoadFinished && mc.gui.overlay() == null) {
                 classesQueued = true
                 background("ec preload classes") { preloadClasses() }
-                // render thread (font), once, at the title screen: the first Click GUI open no longer builds every view
-                EngineerClient.safely("ec prebuild click gui") { com.engineerclient.gui.AdmClickGui.prebuild() }
             }
         }
     }

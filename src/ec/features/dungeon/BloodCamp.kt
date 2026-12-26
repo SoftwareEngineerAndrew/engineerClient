@@ -101,7 +101,7 @@ object BloodCamp : Module(
             defaultY = 180,
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
-            enabledWhen = { enabled && shouldShowHud() },
+            enabledWhen = { enabled },
             stateHash = { hudHash() },
             bake = { canvas, example ->
                 val text = if (example) "${moveTimerPrefix.value}2.4s | Watcher 65%" else buildHudLine()
@@ -271,6 +271,7 @@ object BloodCamp : Module(
     }
 
     private fun hudHash(): Long {
+        if (!enabled || !shouldShowHud()) return 0L
         val line = buildHudLine()
         if (line.isEmpty()) return 0L
         var h = 17L

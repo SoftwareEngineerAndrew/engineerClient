@@ -26,6 +26,7 @@ object Settings {
     private val lock = Any()
     private var features = emptyList<Feature>()
     private var loaded = false
+    internal val isLoaded: Boolean get() = loaded
 
     @Volatile var version = 0
         private set

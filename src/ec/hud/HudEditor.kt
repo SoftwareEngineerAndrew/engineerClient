@@ -7,7 +7,7 @@ import net.minecraft.client.gui.screens.Screen
  * Freshgineer provides its own HUD editor at `/adm hud` (`adm.kit.menu.HudEditor`).
  */
 object HudEditor {
-    @JvmStatic fun isOpen(): Boolean = false
+    @JvmStatic fun isOpen(): Boolean = adm.kit.HudEngine.editing
     @JvmStatic fun open() {}
     @JvmStatic fun close() {}
     @JvmStatic fun replace(screen: Screen?): Screen? = screen

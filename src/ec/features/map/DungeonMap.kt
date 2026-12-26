@@ -147,7 +147,7 @@ object DungeonMap : Module(
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
             defaultSlot = null,
-            enabledWhen = { enabled && Core.inDungeon && (!hideInBoss.value || !DungeonUtils.inBoss) },
+            enabledWhen = { enabled },
             stateHash = {
                 if (!enabled || !Core.inDungeon || (hideInBoss.value && DungeonUtils.inBoss) || Dungeon.rooms.isEmpty()) 0L
                 else {

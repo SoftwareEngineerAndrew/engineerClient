@@ -181,7 +181,7 @@ public final class AbHarness {
                case "PrivateIsland" -> CTX_PI;
                default -> CTX_OTHER;
             };
-         case "AdmClickGui":
+         case "AdmClickGui", "MenuScreen":
             return CTX_CLICK;
          case "LevelLoadingScreen", "ReceivingLevelScreen", "ConnectScreen", "ProgressScreen", "GenericMessageScreen", "DisconnectedScreen":
             return CTX_LOAD;

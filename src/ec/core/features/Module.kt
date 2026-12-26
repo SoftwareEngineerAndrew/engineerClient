@@ -279,7 +279,7 @@ object ModuleManager {
                     val w = maxOf(elem.width, c.width(txt) + 8)
                     val h = maxOf(elem.height, c.line + 6)
                     c.fill(0, 0, w, h, 0x90181820.toInt())
-                    c.border(0, 0, w, h, 0xFF55FFFF.toInt())
+                    c.border(0, 0, w, h, MenuHost.theme.accent)
                     c.text(txt, 4, (h - c.line) / 2 + 1, 0xFFFFFFFF.toInt())
                     w to h
                 } else {

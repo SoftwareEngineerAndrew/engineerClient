@@ -15,9 +15,9 @@ import net.minecraft.client.renderer.state.gui.GlyphRenderState
 import org.joml.Matrix3x2f
 
 enum class HudPhase(val label: String) {
+    BOTH("All"),
     CLEAR("Clear"),
     BOSS("Boss"),
-    BOTH("Both"),
 }
 
 enum class BossPhase(val label: String) {

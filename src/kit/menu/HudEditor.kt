@@ -44,7 +44,7 @@ object HudEditor : Menu {
     private const val OVERLAP_COL = 0xFFFFAA44.toInt()
     private const val GRID_COL = 0x26FFFFFF
 
-    var tab = HudPhase.CLEAR
+    var tab = HudPhase.BOTH
     var bossFilter = BossPhase.ALL
     var snapOn = true
     var gridOn = false
@@ -73,6 +73,7 @@ object HudEditor : Menu {
 
     override fun open() {
         HudEngine.editing = true
+        tab = HudPhase.BOTH
         popover = null
         fannedSlot = null
         fanPos.clear()
@@ -91,6 +92,7 @@ object HudEditor : Menu {
         Settings.ui.addProperty("hud_snap", snapOn)
         Settings.ui.addProperty("hud_grid", gridOn)
         HudEngine.invalidateAll()
+        adm.ec.features.ModuleManager.saveConfig()
         Settings.save()
     }
 
@@ -123,17 +125,8 @@ object HudEditor : Menu {
         return out
     }
 
-    private fun sameStack(a: HudElement, b: HudElement): Boolean {
-        if (a.slot != null && a.slot == b.slot) return true
-        val ax1 = a.x; val ay1 = a.y; val ax2 = a.x + maxOf(16, a.width); val ay2 = a.y + maxOf(10, a.height)
-        val bx1 = b.x; val by1 = b.y; val bx2 = b.x + maxOf(16, b.width); val by2 = b.y + maxOf(10, b.height)
-        val ox = minOf(ax2, bx2) - maxOf(ax1, bx1)
-        val oy = minOf(ay2, by2) - maxOf(ay1, by1)
-        if (ox <= 0 || oy <= 0) return false
-        val area = ox * oy
-        val smaller = minOf((ax2 - ax1) * (ay2 - ay1), (bx2 - bx1) * (by2 - by1)).coerceAtLeast(1)
-        return area * 100 >= smaller * 35
-    }
+    private fun sameStack(a: HudElement, b: HudElement): Boolean =
+        a.slot != null && a.slot == b.slot
 
     private fun clusterKey(group: List<HudElement>): String =
         group.firstNotNullOfOrNull { it.slot } ?: group.map { it.key }.sorted().joinToString("|")
@@ -186,7 +179,13 @@ object HudEditor : Menu {
         }
         if (selected != null && selected !in list) selected = null
 
-        val groups = clusters(list)
+        val groups = clusters(list).sortedWith(
+            compareBy<List<HudElement>> { g -> if (selected != null && selected in g) 1 else 0 }
+                .thenByDescending { g ->
+                    val f = frontOf(g)
+                    boxW(f) * boxH(f)
+                }
+        )
         if (fannedSlot != null && groups.none { clusterKey(it) == fannedSlot && it.size > 1 }) {
             fannedSlot = null
             fanPos.clear()
@@ -257,9 +256,10 @@ object HudEditor : Menu {
         val isOver = mx in x until (x + bw) && my in y until (y + bh)
         if (isOver && !activeDrag) hovered = hud
 
-        if (isSel || isOver) c.fill(x, y, x + bw, y + bh, if (isSel) 0x265AAEFF else 0x16FFFFFF)
+        val accent = MenuHost.theme.accent
+        if (isSel || isOver) c.fill(x, y, x + bw, y + bh, if (isSel) ((accent and 0x00FFFFFF) or 0x26000000) else 0x16FFFFFF)
         val borderCol = when {
-            isSel -> PICKED
+            isSel -> accent
             isOver -> 0xB0FFFFFF.toInt()
             else -> 0x40FFFFFF
         }
@@ -275,7 +275,7 @@ object HudEditor : Menu {
 
         // Bottom-right scale handle when selected or hovered
         if (isSel || isOver) {
-            c.fill(x + bw - 3, y + bh - 3, x + bw + 2, y + bh + 2, if (isSel) PICKED else TEXT)
+            c.fill(x + bw - 3, y + bh - 3, x + bw + 2, y + bh + 2, if (isSel) accent else TEXT)
             hit(x + bw - 5, y + bh - 5, x + bw + 3, y + bh + 3, drag = { px, _ -> onResizeHud(px, hud, group) }) {}
         }
 
@@ -286,7 +286,7 @@ object HudEditor : Menu {
             val lx = x.coerceIn(2, maxOf(2, sw - tw - 6))
             val ly = if (y >= 16) y - 13 else y + bh + 3
             c.fill(lx - 2, ly - 1, lx + tw + 3, ly + 10, 0xCC121212.toInt())
-            c.text(tag, lx, ly + 1, if (isSel) PICKED else TEXT)
+            c.text(tag, lx, ly + 1, if (isSel) accent else TEXT)
         }
 
         // Stack badge (+N) on top-right when multiple HUDs occupy this slot/region
@@ -531,7 +531,7 @@ object HudEditor : Menu {
         if (hud.w <= 0) return
         val step = if (EditorUi.shift) 0.01f else 0.05f
         val s = (((px - drawX(hud)).toFloat() / hud.w) / step).roundToInt() * step
-        val clamped = s.coerceIn(0.4f, 4f)
+        val clamped = s.coerceIn(0.25f, 6f)
         val targets = if (clusterKey(group) == fannedSlot) listOf(hud) else linkedSiblings(hud)
         for (m in targets) {
             m.scale = clamped
@@ -602,7 +602,7 @@ object HudEditor : Menu {
         val delta = if (amount > 0) step else -step
         val targets = if (fannedSlot != null) listOf(hud) else linkedSiblings(hud)
         for (m in targets) {
-            m.scale = (m.scale + delta).coerceIn(0.4f, 4f)
+            m.scale = (m.scale + delta).coerceIn(0.25f, 6f)
             m.keep(sw, sh)
         }
         Settings.save()
@@ -636,8 +636,8 @@ object HudEditor : Menu {
             code == InputConstants.KEY_RIGHT -> for (m in targets) { m.x = (m.x + step).coerceAtMost(maxOf(0, sw - boxW(m))); m.keep(sw, sh) }
             code == InputConstants.KEY_UP -> for (m in targets) { m.y = (m.y - step).coerceAtLeast(0); m.keep(sw, sh) }
             code == InputConstants.KEY_DOWN -> for (m in targets) { m.y = (m.y + step).coerceAtMost(maxOf(0, sh - boxH(m))); m.keep(sw, sh) }
-            code == InputConstants.KEY_EQUALS -> for (m in targets) { m.scale = (m.scale + 0.05f).coerceIn(0.4f, 4f); m.keep(sw, sh) }
-            code == InputConstants.KEY_MINUS -> for (m in targets) { m.scale = (m.scale - 0.05f).coerceIn(0.4f, 4f); m.keep(sw, sh) }
+            code == InputConstants.KEY_EQUALS -> for (m in targets) { m.scale = (m.scale + 0.05f).coerceIn(0.25f, 6f); m.keep(sw, sh) }
+            code == InputConstants.KEY_MINUS -> for (m in targets) { m.scale = (m.scale - 0.05f).coerceIn(0.25f, 6f); m.keep(sw, sh) }
             code == InputConstants.KEY_R -> for (m in targets) { m.reset(); m.place(sw, sh) }
             else -> return false
         }

@@ -83,6 +83,7 @@ object Adm : ClientModInitializer {
         FastLaunch.markInit()
         val firstRun = !java.nio.file.Files.isRegularFile(Settings.configDir.resolve("adm.json"))
         Settings.load(features)
+        Themes.applyTheme()
         runCatching { adm.ec.core.EngineerClientModules.registerAll() }
             .onFailure { adm.ec.AdmMod.logger.warn("EngineerClientModules register failed", it) }
         runCatching {

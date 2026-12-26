@@ -105,8 +105,8 @@ object BetterPartyFinder : Module(
             defaultY = 280,
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
-            enabledWhen = { enabled && statsDisplay.value && lastJoinedName.isNotEmpty() },
-            stateHash = { if (lastJoinedName.isEmpty()) 0L else (lastJoinedName.hashCode() * 31L + statsCache.size) },
+            enabledWhen = { enabled && statsDisplay.value },
+            stateHash = { if (!enabled || !statsDisplay.value || lastJoinedName.isEmpty()) 0L else (lastJoinedName.hashCode() * 31L + statsCache.size) },
             bake = { canvas, example ->
                 val text = if (example) "PF: 4/5 | Last: Player (4200 sec)" else {
                     val s = statsCache[lastJoinedName.lowercase()]
