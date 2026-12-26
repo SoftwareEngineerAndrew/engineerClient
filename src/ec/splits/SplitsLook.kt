@@ -259,16 +259,13 @@ object SplitsLook {
 
     private fun secs(s: Double) = SplitPace.Clocks(Math.round(s * 1000), Math.round(s * 20))
 
-    private val placeholderField = runCatching { StringSetting::class.java.getDeclaredField("placeholder").apply { isAccessible = true } }.getOrNull()
-
     // greyed placeholder in blank boxes = PB or (F7 w/o PB) dark green; run on Click GUI open
     @JvmStatic
     fun refreshPlaceholders() {
-        val field = placeholderField ?: return
         for ((master, boxes) in listOf(false to f7, true to m7)) boxes.forEachIndexed { i, box ->
             val text = pb(i, master)?.let { "PB " + EngineerLook.formatSeconds(it.ms / 1000.0) }
                 ?: darkGreen(i, master)?.let { EngineerLook.formatSeconds(it.ms / 1000.0) + " (no PB)" } ?: ""
-            runCatching { field.set(box, text) }
+            box.placeholder = text
         }
     }
 

@@ -284,9 +284,11 @@ object EventDispatcher {
         Bus.rebuild()
 
         ClientTickEvents.START_CLIENT_TICK.register {
-            beforeTick?.invoke(System.nanoTime())
-            if (adm.ec.AdmMod.mc.level != null && EventBus.hasListeners(TickEvent.Start::class.java)) {
-                EventBus.post(TickEvent.Start)
+            com.engineerclient.EngineerClient.safely("event dispatcher start tick") {
+                beforeTick?.invoke(System.nanoTime())
+                if (adm.ec.AdmMod.mc.level != null && EventBus.hasListeners(TickEvent.Start::class.java)) {
+                    EventBus.post(TickEvent.Start)
+                }
             }
         }
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, level ->

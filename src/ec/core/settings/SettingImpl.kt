@@ -65,7 +65,15 @@ open class BooleanSetting(
 
     override fun write(): JsonElement = JsonPrimitive(value)
     override fun read(element: JsonElement) {
-        if (element.isJsonPrimitive) value = element.asBoolean
+        if (!element.isJsonPrimitive) return
+        val p = element.asJsonPrimitive
+        when {
+            p.isBoolean -> value = p.asBoolean
+            p.isString -> when (p.asString.trim().lowercase()) {
+                "true" -> value = true
+                "false" -> value = false
+            }
+        }
     }
 }
 
@@ -205,7 +213,7 @@ open class NumberSetting<T>(
 
     override fun write(): JsonElement = JsonPrimitive(value)
     override fun read(element: JsonElement) {
-        if (element.isJsonPrimitive) {
+        if (element.isJsonPrimitive && element.asJsonPrimitive.isNumber) {
             value = coerce(element.asDouble)
         }
     }
@@ -253,9 +261,17 @@ class SelectorSetting<T : Enum<T>>(
 
     override fun write(): JsonElement = JsonPrimitive(value.name)
     override fun read(element: JsonElement) {
-        if (!element.isJsonPrimitive) return
+        if (!element.isJsonPrimitive || !element.asJsonPrimitive.isString) return
         val s = element.asString
-        options.firstOrNull { it.name.equals(s, ignoreCase = true) }?.let { value = it }
+        val norm = s.lowercase().filter(Char::isLetterOrDigit)
+        val singular = norm.removeSuffix("s")
+        val match = options.firstOrNull { it.name.equals(s, ignoreCase = true) }
+            ?: options.firstOrNull { it.name.lowercase().filter(Char::isLetterOrDigit) == norm }
+            ?: options.firstOrNull {
+                val optNorm = it.name.lowercase().filter(Char::isLetterOrDigit)
+                optNorm == singular || optNorm.removeSuffix("s") == norm
+            }
+        match?.let { value = it }
     }
 }
 
@@ -286,10 +302,13 @@ open class StringSelectorSetting(
 
     override fun write(): JsonElement = JsonPrimitive(value)
     override fun read(element: JsonElement) {
-        if (element.isJsonPrimitive) {
-            val s = element.asString
-            if (s in options) value = s
-        }
+        if (!element.isJsonPrimitive || !element.asJsonPrimitive.isString) return
+        val s = element.asString
+        val norm = s.lowercase().filter(Char::isLetterOrDigit)
+        val match = options.firstOrNull { it == s }
+            ?: options.firstOrNull { it.equals(s, ignoreCase = true) }
+            ?: options.firstOrNull { it.lowercase().filter(Char::isLetterOrDigit) == norm }
+        match?.let { value = it }
     }
 }
 
@@ -320,7 +339,7 @@ open class StringSetting(
     name: String,
     override val default: String = "",
     val length: Int = 64,
-    val placeholder: String = "",
+    var placeholder: String = "",
     hidden: Boolean = false,
     desc: String = "",
 ) : RenderableSetting<String>(name, hidden, desc), Saving {
@@ -335,7 +354,7 @@ open class StringSetting(
 
     override fun write(): JsonElement = JsonPrimitive(value)
     override fun read(element: JsonElement) {
-        if (element.isJsonPrimitive) value = element.asString
+        if (element.isJsonPrimitive && element.asJsonPrimitive.isString) value = element.asString
     }
 }
 
@@ -520,7 +539,15 @@ class DropdownSetting(
 
     override fun write(): JsonElement = JsonPrimitive(value)
     override fun read(element: JsonElement) {
-        if (element.isJsonPrimitive) value = element.asBoolean
+        if (!element.isJsonPrimitive) return
+        val p = element.asJsonPrimitive
+        when {
+            p.isBoolean -> value = p.asBoolean
+            p.isString -> when (p.asString.trim().lowercase()) {
+                "true" -> value = true
+                "false" -> value = false
+            }
+        }
     }
 }
 

@@ -11,8 +11,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 typealias DungeonScan = adm.ec.skyblock.DungeonScan
 
 object DungeonMap {
-    enum class RoomTextOption { NONE, NAME, SECRETS, BOTH }
-
     val enabled: Boolean get() = adm.ec.features.map.DungeonMap.enabled
     val settings: MutableList<Setting<*>> get() = adm.ec.features.map.DungeonMap.settings
     @JvmField var syncSocket: Boolean = false

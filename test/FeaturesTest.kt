@@ -742,6 +742,8 @@ class FeaturesTest {
         // Use fresh names if prior test already registered Puzzle Solvers
         val targetPuzzles = adm.ec.features.ModuleManager.getModuleByName("Puzzle Solvers") ?: puzzleMod
         adm.ec.features.ModuleManager.register(puzzleMod, keybindsMod, chatMod, ewMod, ccMod)
+        val targetChat = adm.ec.features.ModuleManager.getModuleByName("ChatCommands") ?: chatMod
+        val coordsSetting = targetChat.settings.first { it.name == "Coords" } as adm.ec.settings.impl.BooleanSetting
         val targetMenuKeybinds = adm.ec.features.ModuleManager.getModuleByName("MenuKeybinds") ?: keybindsMod
         val wdSetting = targetMenuKeybinds.settings.first { it.name == "Wardrobe Keybinds" } as adm.ec.settings.impl.BooleanSetting
         val sc = (adm.ec.features.ModuleManager.getModuleByName("Etherwarp") ?: ewMod)
@@ -800,7 +802,7 @@ class FeaturesTest {
             val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
             assertTrue(count >= 5, "Expected >=5 migrated EC settings, got $count")
             assertTrue(wdSetting.value)
-            assertFalse(chatMod.coords.value)
+            assertFalse(coordsSetting.value)
             assertEquals(0xFF00FF00.toInt(), sc.value.rgba)
             assertEquals(if (fc.allowAlpha) 0xD8FF5555.toInt() else 0xFFFF5555.toInt(), fc.value.rgba)
             assertEquals(123, ccMod.hud.value.x)
@@ -1707,6 +1709,412 @@ class FeaturesTest {
             assertTrue(com.engineerclient.misc.LeapOrder.custom)
         } finally {
             adm.ec.features.dungeon.LeapMenu.sorting.value = prev
+        }
+    }
+
+    @Test
+    fun implBridgesHaveNoDummyModulesOrDuplicateEnums() {
+        val implDir = java.nio.file.Path.of("src/ec/core/features/impl")
+        assertTrue(java.nio.file.Files.isDirectory(implDir), "Missing $implDir")
+        val dummyModuleRe = Regex("""object\s+\w+\s*:\s*Module\(""")
+        val enumRe = Regex("""\benum\s+class\s+""")
+        val files = java.nio.file.Files.walk(implDir).use { stream ->
+            stream.filter { it.toString().endsWith(".kt") }.toList()
+        }
+        assertTrue(files.isNotEmpty())
+        for (file in files) {
+            val text = java.nio.file.Files.readString(file)
+            assertFalse(dummyModuleRe.containsMatchIn(text), "Dummy : Module(...) bridge found in $file")
+            assertFalse(enumRe.containsMatchIn(text), "Duplicate enum class found in $file")
+        }
+
+        // Verify live delegation on key impl bridges (restoring enabled state afterwards).
+        val prevBpf = adm.ec.features.dungeon.BetterPartyFinder.enabled
+        val prevDw = adm.ec.features.dungeon.DungeonWaypoints.enabled
+        val prevDh = adm.ec.features.dungeon.DoorHighlight.enabled
+        val prevMimic = adm.ec.features.dungeon.Mimic.enabled
+        val prevInv = adm.ec.features.dungeon.InvincibilityTimer.enabled
+        val prevPet = adm.ec.features.player.PetDisplay.enabled
+        val prevPlayer = adm.ec.features.player.PlayerDisplay.enabled
+        val prevEther = adm.ec.features.player.Etherwarp.enabled
+        val prevSplits = adm.features.splits.Splits.enabled
+        try {
+            adm.ec.features.dungeon.BetterPartyFinder.setEnabled(true)
+            assertTrue(adm.ec.features.impl.dungeon.BetterPartyFinder.enabled)
+            assertTrue(adm.ec.features.impl.dungeon.BetterPartyFinder.settings === adm.ec.features.dungeon.BetterPartyFinder.settings)
+
+            adm.ec.features.dungeon.DungeonWaypoints.setEnabled(true)
+            assertTrue(adm.ec.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.enabled)
+            assertTrue(adm.ec.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.settings === adm.ec.features.dungeon.DungeonWaypoints.settings)
+
+            adm.ec.features.dungeon.DoorHighlight.setEnabled(true)
+            assertTrue(adm.ec.features.impl.dungeon.DoorHighlight.enabled)
+            assertTrue(adm.ec.features.impl.dungeon.DoorHighlight.settings === adm.ec.features.dungeon.DoorHighlight.settings)
+
+            adm.ec.features.dungeon.Mimic.setEnabled(true)
+            assertTrue(adm.ec.features.impl.dungeon.Mimic.enabled)
+            assertTrue(adm.ec.features.impl.dungeon.Mimic.settings === adm.ec.features.dungeon.Mimic.settings)
+
+            adm.ec.features.dungeon.InvincibilityTimer.setEnabled(true)
+            assertTrue(adm.ec.features.impl.dungeon.InvincibilityTimer.enabled)
+            assertTrue(adm.ec.features.impl.dungeon.InvincibilityTimer.settings === adm.ec.features.dungeon.InvincibilityTimer.settings)
+
+            adm.ec.features.player.PetDisplay.setEnabled(true)
+            assertTrue(adm.ec.features.impl.skyblock.PetDisplay.enabled)
+            assertTrue(adm.ec.features.impl.skyblock.PetDisplay.settings === adm.ec.features.player.PetDisplay.settings)
+
+            adm.ec.features.player.PlayerDisplay.setEnabled(true)
+            assertTrue(adm.ec.features.impl.skyblock.PlayerDisplay.enabled)
+            assertTrue(adm.ec.features.impl.skyblock.PlayerDisplay.settings === adm.ec.features.player.PlayerDisplay.settings)
+
+            adm.ec.features.player.Etherwarp.setEnabled(true)
+            assertTrue(adm.ec.features.impl.render.Etherwarp.enabled)
+            assertTrue(adm.ec.features.impl.render.Etherwarp.settings === adm.ec.features.player.Etherwarp.settings)
+
+            adm.features.splits.Splits.enabled = true
+            assertTrue(adm.ec.features.impl.skyblock.Splits.enabled)
+            adm.features.splits.Splits.enabled = false
+            assertFalse(adm.ec.features.impl.skyblock.Splits.enabled)
+        } finally {
+            adm.ec.features.dungeon.BetterPartyFinder.setEnabled(prevBpf)
+            adm.ec.features.dungeon.DungeonWaypoints.setEnabled(prevDw)
+            adm.ec.features.dungeon.DoorHighlight.setEnabled(prevDh)
+            adm.ec.features.dungeon.Mimic.setEnabled(prevMimic)
+            adm.ec.features.dungeon.InvincibilityTimer.setEnabled(prevInv)
+            adm.ec.features.player.PetDisplay.setEnabled(prevPet)
+            adm.ec.features.player.PlayerDisplay.setEnabled(prevPlayer)
+            adm.ec.features.player.Etherwarp.setEnabled(prevEther)
+            adm.features.splits.Splits.enabled = prevSplits
+        }
+    }
+
+    @Test
+    fun leapScalePlaceholderAndInvincibilityResetWorkWithoutReflection() {
+        val prevScale = adm.ec.features.dungeon.LeapMenu.renderScale.value
+        try {
+            adm.ec.features.dungeon.LeapMenu.renderScale.value = 1.35f
+            assertEquals(1.35f, com.engineerclient.misc.LeapScale.get(), 1e-4f)
+            adm.ec.features.dungeon.LeapMenu.renderScale.value = 0.85f
+            assertEquals(0.85f, com.engineerclient.misc.LeapScale.get(), 1e-4f)
+        } finally {
+            adm.ec.features.dungeon.LeapMenu.renderScale.value = prevScale
+        }
+
+        val str = adm.ec.settings.impl.StringSetting("Test Placeholder", "", placeholder = "old")
+        str.placeholder = "PB 42.50"
+        assertEquals("PB 42.50", str.placeholder)
+
+        // Verify MasksUsed.resetTimers() delegates cleanly to InvincibilityTimer.resetTimers()
+        com.engineerclient.misc.MasksUsed.markUsed(0)
+        com.engineerclient.misc.MasksUsed.resetTimers()
+
+        // Verify EngineerClient.safely swallows repeated exceptions without crashing
+        repeat(10) {
+            com.engineerclient.EngineerClient.safely("test_safely_suppress") {
+                throw IllegalStateException("expected test failure")
+            }
+        }
+    }
+
+    @Test
+    fun fullLegacyImportAliasesSelectorsTypeGuardsKeybindsAndSplits() {
+        val highlight = adm.ec.features.dungeon.Highlight
+        val prevHlEnabled = highlight.enabled
+        val prevHideNonStarred = highlight.settings.firstOrNull { it.name == "Hide Non-Starred Mobs" }
+            ?.let { (it as adm.ec.settings.impl.BooleanSetting).value } ?: false
+
+        val itemAnimMod = object : adm.ec.features.Module("Item Animations", adm.ec.features.Category.RENDER) {
+            val blocking = +adm.ec.settings.impl.BooleanSetting("Sword Blocking (1.8)", false)
+        }
+        val mapMod = object : adm.ec.features.Module("Dungeon Map", adm.ec.features.Category.DUNGEON) {
+            val hideInBoss = +adm.ec.settings.impl.BooleanSetting("Hide In Boss", false)
+        }
+        val bpfMod = object : adm.ec.features.Module("Better Party Finder", adm.ec.features.Category.DUNGEON) {
+            val minPb = +adm.ec.settings.impl.StringSetting("Minimum PB", "06:00", length = 12)
+        }
+        val croesusMod = object : adm.ec.features.Module("Croesus", adm.ec.features.Category.DUNGEON) {
+            val rerollGuard = +adm.ec.settings.impl.BooleanSetting("Reroll Guard", false)
+        }
+        val invMod = object : adm.ec.features.Module("Invincibility Timer", adm.ec.features.Category.DUNGEON) {
+            val show = +adm.ec.settings.impl.StringSelectorSetting("Show", "On Cooldown", listOf("Always", "On Cooldown", "In Boss"))
+            val equippedMask = +adm.ec.settings.impl.BooleanSetting("Equipped Mask", true)
+        }
+        val lividMod = object : adm.ec.features.Module("Livid Solver", adm.ec.features.Category.DUNGEON) {
+            val prefix = +adm.ec.settings.impl.StringSetting("Timer Prefix", "Livid: ", length = 32)
+        }
+        val wdMod = object : adm.ec.features.Module("Dungeon Waypoints", adm.ec.features.Category.DUNGEON) {
+            val packs = +adm.ec.settings.impl.StringSetting("Selected Waypoint Packs", "", length = 128)
+        }
+        val m4TitlesMod = object : adm.ec.features.Module("M4 Titles", adm.ec.features.Category.DUNGEON) {
+            val killTitle = +adm.ec.settings.impl.BooleanSetting("Kill Title", true)
+        }
+        val soundsMod = object : adm.ec.features.Module("Sounds", adm.ec.features.Category.RENDER) {
+            val volumes = +adm.ec.settings.impl.MapSetting(
+                "Volumes",
+                mutableMapOf<String, Float>(),
+                mapType = object : com.google.gson.reflect.TypeToken<MutableMap<String, Float>>() {}.type,
+            )
+            val balanced = +adm.ec.settings.impl.MapSetting(
+                "Balanced",
+                mutableMapOf<String, Float>(),
+                mapType = object : com.google.gson.reflect.TypeToken<MutableMap<String, Float>>() {}.type,
+            )
+        }
+        val filterMod = object : adm.ec.features.Module("ChatCommands", adm.ec.features.Category.COMMANDS) {
+            val coords = +adm.ec.settings.impl.BooleanSetting("Coords", true)
+            val filter = +adm.ec.settings.impl.BooleanSetting("Party Action Filter", true)
+        }
+        val targetFilter = adm.ec.features.ModuleManager.getModuleByName("ChatCommands") ?: filterMod
+        val filterSetting = (targetFilter.settings.firstOrNull { it.name == "Party Action Filter" }
+            ?: filterMod.filter.also { targetFilter.registerSetting(it) }) as adm.ec.settings.impl.BooleanSetting
+        val prevFilterVal = filterSetting.value
+
+        adm.ec.features.ModuleManager.register(
+            highlight, itemAnimMod, mapMod, bpfMod, croesusMod, invMod, lividMod, wdMod, m4TitlesMod, soundsMod, filterMod,
+        )
+
+        // Direct SettingImpl hardening assertions
+        val styleSel = adm.ec.settings.impl.StringSelectorSetting("Style", "Box", listOf("Filled Outline", "Outline", "Box"))
+        styleSel.read(com.google.gson.JsonPrimitive("FILLED_OUTLINE"))
+        assertEquals("Filled Outline", styleSel.value)
+        styleSel.read(com.google.gson.JsonPrimitive("outline"))
+        assertEquals("Outline", styleSel.value)
+        styleSel.read(com.google.gson.JsonPrimitive(true))
+        assertEquals("Outline", styleSel.value)
+
+        val unitSel = adm.ec.settings.impl.StringSelectorSetting("Unit", "Seconds", listOf("Seconds", "Milliseconds", "Ticks"))
+        unitSel.read(com.google.gson.JsonPrimitive("MILLISECONDS"))
+        assertEquals("Milliseconds", unitSel.value)
+
+        val enumSel = adm.ec.settings.impl.SelectorSetting("Mode", adm.ec.features.dungeon.LeapMenu.KeybindMode.CLASS)
+        enumSel.read(com.google.gson.JsonPrimitive("CORNERS"))
+        assertEquals(adm.ec.features.dungeon.LeapMenu.KeybindMode.CORNER, enumSel.value)
+
+        val boolSetting = adm.ec.settings.impl.BooleanSetting("Flag", true)
+        boolSetting.read(com.google.gson.JsonPrimitive("not_a_bool"))
+        assertTrue(boolSetting.value)
+        boolSetting.read(com.google.gson.JsonPrimitive(0))
+        assertTrue(boolSetting.value)
+        boolSetting.read(com.google.gson.JsonPrimitive("FALSE"))
+        assertFalse(boolSetting.value)
+
+        val strSetting = adm.ec.settings.impl.StringSetting("Prefix", "keep", length = 32)
+        strSetting.read(com.google.gson.JsonPrimitive(true))
+        assertEquals("keep", strSetting.value)
+        strSetting.read(com.google.gson.JsonPrimitive(42))
+        assertEquals("keep", strSetting.value)
+
+        val prevKeybindsOn = adm.features.keybinds.Keybinds.enabled
+        val prevBinds = adm.features.keybinds.Keybinds.commandBinds.toList()
+        val prevSplitsPace = adm.features.splits.Splits.paceToggle.value
+        val prevSplitsLag = adm.features.splits.Splits.lagToggle.value
+        val prevSplitsClock = adm.features.splits.Splits.clock.value
+        val prevSplitsColour = adm.features.splits.Splits.colourTime.value
+        val prevSplitsDiff = adm.features.splits.Splits.diff.value
+
+        val dir = java.nio.file.Files.createTempDirectory("ec-full-legacy-import-test")
+        try {
+            val admDir = dir.resolve("adm")
+            val addonsDir = admDir.resolve("addons")
+            java.nio.file.Files.createDirectories(addonsDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "Highlights",
+                    "enabled": true,
+                    "settings": { "Hide non-starred names": true }
+                  },
+                  {
+                    "name": "Better Party Finder",
+                    "enabled": true,
+                    "settings": { "Minimum PB": 220 }
+                  },
+                  {
+                    "name": "Croesus",
+                    "enabled": true,
+                    "settings": { "Reroll Guard": 5 }
+                  },
+                  {
+                    "name": "Invincibility Timer",
+                    "enabled": true,
+                    "settings": { "Show": "ALWAYS", "Equipped Mask": "#AA00AAFF" }
+                  },
+                  {
+                    "name": "Livid Solver",
+                    "enabled": true,
+                    "settings": { "Timer Prefix": true }
+                  },
+                  {
+                    "name": "Dungeon Waypoints",
+                    "enabled": true,
+                    "settings": { "Selected Waypoint Packs": ["default", "custom"] }
+                  },
+                  {
+                    "name": "M4 Titles",
+                    "enabled": true,
+                    "settings": { "Kill Title": "§aResume Killing" }
+                  },
+                  {
+                    "name": "ChatCommands",
+                    "enabled": true,
+                    "settings": { "Party Action Filter": "OFF" }
+                  },
+                  {
+                    "name": "Command Keybinds",
+                    "enabled": true,
+                    "settings": {
+                      "Custom Key 1": "key.keyboard.y",
+                      "Custom Command 1": "/joindungeon MASTER_CATACOMBS_FLOOR_SEVEN",
+                      "Custom Key 6": "key.mouse.4",
+                      "Custom Command 6": "/loadouts",
+                      "Custom Key 7": "key.mouse.5",
+                      "Custom Command 7": "/pets",
+                      "Custom Key 8": "key.keyboard.unknown",
+                      "Custom Command 8": "/ignored"
+                    }
+                  },
+                  {
+                    "name": "Splits",
+                    "enabled": true,
+                    "settings": {
+                      "Show Pace": true,
+                      "Show Lag": false,
+                      "Color Based Off Time": true,
+                      "Show Tick Time": false,
+                      "Show PB": true
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            java.nio.file.Files.writeString(
+                addonsDir.resolve("engineerclient.json"),
+                """
+                [
+                  {
+                    "name": "Item Animations",
+                    "enabled": true,
+                    "settings": { "Old Blocking": true }
+                  },
+                  {
+                    "name": "Dungeon Map",
+                    "enabled": true,
+                    "settings": { "Disable in Boss": true }
+                  },
+                  {
+                    "name": "Sounds",
+                    "enabled": true,
+                    "settings": {
+                      "Volumes": { "minecraft:entity.blaze.hurt": 0.4 },
+                      "Balanced": { "minecraft:entity.blaze.hurt": 0.75 }
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+
+            highlight.setEnabled(false)
+            val count = adm.features.admmeta.ImportFeature.importLegacyConfig(dir)
+            assertTrue(count >= 15, "Expected >=15 imported entries, got $count")
+
+            // Module & setting aliases + enabled state
+            assertTrue(highlight.enabled)
+            assertTrue((highlight.settings.first { it.name == "Hide Non-Starred Mobs" } as adm.ec.settings.impl.BooleanSetting).value)
+            assertTrue(itemAnimMod.enabled && itemAnimMod.blocking.value)
+            assertTrue(mapMod.enabled && mapMod.hideInBoss.value)
+
+            // Type conversions & guards
+            assertEquals("03:40", bpfMod.minPb.value)
+            assertTrue(croesusMod.rerollGuard.value)
+            assertEquals("Always", invMod.show.value)
+            assertTrue(invMod.equippedMask.value)
+            assertEquals("Livid: ", lividMod.prefix.value)
+            assertEquals("default,custom", wdMod.packs.value)
+            assertTrue(m4TitlesMod.killTitle.value)
+            assertFalse(filterSetting.value)
+
+            // Map settings
+            assertTrue(soundsMod.enabled)
+            assertEquals(1, soundsMod.volumes.value.size)
+            assertEquals(0.4f, soundsMod.volumes.value["minecraft:entity.blaze.hurt"] ?: 0f, 1e-4f)
+            assertEquals(0.75f, soundsMod.balanced.value["minecraft:entity.blaze.hurt"] ?: 0f, 1e-4f)
+
+            // Command Keybinds (keyboard + mouse 4/5 with 0-based GLFW buttons)
+            assertTrue(adm.features.keybinds.Keybinds.enabled)
+            val binds = adm.features.keybinds.Keybinds.commandBinds
+            assertEquals(3, binds.size)
+            assertEquals(com.mojang.blaze3d.platform.InputConstants.KEY_Y, binds[0].code)
+            assertFalse(binds[0].mouse)
+            assertEquals("/joindungeon MASTER_CATACOMBS_FLOOR_SEVEN", binds[0].command)
+            assertEquals(3, binds[1].code)
+            assertTrue(binds[1].mouse)
+            assertEquals("/loadouts", binds[1].command)
+            assertEquals(4, binds[2].code)
+            assertTrue(binds[2].mouse)
+            assertEquals("/pets", binds[2].command)
+
+            // Splits settings
+            assertTrue(adm.features.splits.Splits.paceToggle.value)
+            assertFalse(adm.features.splits.Splits.lagToggle.value)
+            assertTrue(adm.features.splits.Splits.colourTime.value)
+            assertEquals("real", adm.features.splits.Splits.clock.value)
+            assertEquals("best", adm.features.splits.Splits.diff.value)
+        } finally {
+            highlight.setEnabled(prevHlEnabled)
+            highlight.settings.firstOrNull { it.name == "Hide Non-Starred Mobs" }?.let { (it as adm.ec.settings.impl.BooleanSetting).value = prevHideNonStarred }
+            filterSetting.value = prevFilterVal
+            adm.features.keybinds.Keybinds.enabled = prevKeybindsOn
+            adm.features.keybinds.Keybinds.commandBinds.clear()
+            adm.features.keybinds.Keybinds.commandBinds.addAll(prevBinds)
+            adm.features.splits.Splits.paceToggle.value = prevSplitsPace
+            adm.features.splits.Splits.lagToggle.value = prevSplitsLag
+            adm.features.splits.Splits.clock.value = prevSplitsClock
+            adm.features.splits.Splits.colourTime.value = prevSplitsColour
+            adm.features.splits.Splits.diff.value = prevSplitsDiff
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun classicGuiAccentDefaultsToPurpleUpdatesLiveAndImportsLegacy() {
+        val prevAccent = adm.features.admmeta.Themes.classicAccent.value
+        val dir = java.nio.file.Files.createTempDirectory("ec-classic-accent-test")
+        try {
+            assertEquals(0xFF3623E4.toInt(), adm.features.admmeta.Themes.DEFAULT_CLASSIC_ACCENT)
+            assertEquals(0xFF3623E4.toInt(), adm.ec.clickgui.GuiTheme.DEFAULT_ACCENT.rgba)
+            assertEquals(0xFF3623E4.toInt(), adm.ec.clickgui.GuiTheme.accent.rgba)
+            assertEquals(0xFF3623E4.toInt(), com.engineerclient.gui.Theme.accent.rgba)
+
+            // Updating Themes.classicAccent propagates live and enforces opaque alpha
+            adm.features.admmeta.Themes.classicAccent.value = 0x55AA44CC
+            assertEquals(0xFFAA44CC.toInt(), adm.ec.clickgui.GuiTheme.accent.rgba)
+            assertEquals(0xFFAA44CC.toInt(), com.engineerclient.gui.Theme.accent.rgba)
+
+            // Legacy Click GUI -> Color imports cleanly
+            val admDir = dir.resolve("adm")
+            java.nio.file.Files.createDirectories(admDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "Click GUI",
+                    "enabled": false,
+                    "settings": { "Color": "#8844EEFF" }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            val count = adm.features.admmeta.ImportFeature.importLegacyConfig(dir)
+            assertTrue(count >= 1, "Expected Click GUI Color import, got $count")
+            assertEquals(0xFF8844EE.toInt(), adm.features.admmeta.Themes.classicAccent.value)
+            assertEquals(0xFF8844EE.toInt(), adm.ec.clickgui.GuiTheme.accent.rgba)
+            assertEquals(0xFF8844EE.toInt(), com.engineerclient.gui.Theme.accent.rgba)
+        } finally {
+            adm.features.admmeta.Themes.classicAccent.value = prevAccent
+            dir.toFile().deleteRecursively()
         }
     }
 }

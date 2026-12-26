@@ -81,9 +81,8 @@ object Adm : ClientModInitializer {
 
     override fun onInitializeClient() {
         FastLaunch.markInit()
+        val firstRun = !java.nio.file.Files.isRegularFile(Settings.configDir.resolve("adm.json"))
         Settings.load(features)
-        runCatching { ImportFeature.importIfFirstRun() }
-            .onFailure { adm.ec.AdmMod.logger.warn("Legacy config import failed on startup", it) }
         runCatching { adm.ec.core.EngineerClientModules.registerAll() }
             .onFailure { adm.ec.AdmMod.logger.warn("EngineerClientModules register failed", it) }
         runCatching {
@@ -175,6 +174,10 @@ object Adm : ClientModInitializer {
         runCatching { adm.ec.features.dungeon.DungeonWaypoints.loadWaypoints() }
             .onFailure { adm.ec.AdmMod.logger.warn("DungeonWaypoints load failed", it) }
         adm.ec.features.ModuleManager.loadConfig()
+        if (firstRun) {
+            runCatching { ImportFeature.importIfFirstRun() }
+                .onFailure { adm.ec.AdmMod.logger.warn("Legacy config import failed on startup", it) }
+        }
         runCatching { io.github.aeterna.Aeterna.initFromEngineerClient() }
             .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }
         runCatching { com.engineerclient.performance.AeternaModule.installEngineSync() }
@@ -347,8 +350,8 @@ object Adm : ClientModInitializer {
             if (openHud) { openHud = false; mc.gui.setScreen(MenuScreen(HudEditor)) }
             else if (open) { open = false; mc.gui.setScreen(MenuHost.createScreen()) }
             Bus.tick()
-            adm.ec.events.EventDispatcher.onEndClientTick()
-            FastReload.tick()
+            com.engineerclient.EngineerClient.safely("event dispatcher end tick") { adm.ec.events.EventDispatcher.onEndClientTick() }
+            com.engineerclient.EngineerClient.safely("fast reload tick") { FastReload.tick() }
             if (++logFlushTicks >= 20) {
                 logFlushTicks = 0
                 Log.flush()

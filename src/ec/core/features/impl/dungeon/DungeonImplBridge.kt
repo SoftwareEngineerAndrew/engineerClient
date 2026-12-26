@@ -6,6 +6,11 @@ import adm.ec.settings.Setting
 import net.minecraft.world.entity.Entity
 
 object Mimic {
+    val enabled: Boolean get() = adm.ec.features.dungeon.Mimic.enabled
+    val settings: MutableList<Setting<*>> get() = adm.ec.features.dungeon.Mimic.settings
+    fun <S : Setting<*>> registerSetting(setting: S): S =
+        adm.ec.features.dungeon.Mimic.registerSetting(setting)
+
     object Tw {
         @JvmField var events: Boolean = true
         @JvmField var shadow: Boolean = false
@@ -26,5 +31,9 @@ object Highlight {
 }
 
 object DoorHighlight {
+    val enabled: Boolean get() = adm.ec.features.dungeon.DoorHighlight.enabled
+    val settings: MutableList<Setting<*>> get() = adm.ec.features.dungeon.DoorHighlight.settings
+    fun <S : Setting<*>> registerSetting(setting: S): S =
+        adm.ec.features.dungeon.DoorHighlight.registerSetting(setting)
     @JvmField var sourceChanges: Long = 0L
 }

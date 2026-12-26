@@ -21,7 +21,7 @@ object MasksUsed {
     // P3 Sim Masks.reset (every start): ADM timers back to ready, nothing used. client thread
     fun resetTimers() {
         used.fill(false)
-        // Note: InvincibilityTimer.resetTimers() is not exposed in DungeonMoreImplBridge.kt.
+        InvincibilityTimer.resetTimers()
     }
 
     fun markUsed(index: Int) { used[index] = true }

@@ -79,7 +79,7 @@ object StreamerText {
 
     init {
         refresh()
-        ClientTickEvents.START_CLIENT_TICK.register { refresh() }
+        ClientTickEvents.START_CLIENT_TICK.register { com.engineerclient.EngineerClient.safely("streamer text") { refresh() } }
     }
 
     private fun realName(): String? = net.minecraft.client.Minecraft.getInstance().player?.gameProfile?.name

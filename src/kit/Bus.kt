@@ -35,7 +35,9 @@ object Bus {
     private inline fun run(f: Feature, fn: () -> Unit) {
         try {
             fn()
-        } catch (t: Exception) {
+        } catch (t: VirtualMachineError) {
+            throw t
+        } catch (t: Throwable) {
             if (failed.add(f)) log.error("{} failed", f.id, t)
         }
     }

@@ -208,6 +208,11 @@ object InvincibilityTimer : Module(
         return helmetId in ProcType.BONZO_MASK.defaultItemIds || helmetId in ProcType.SPIRIT_MASK.defaultItemIds
     }
 
+    fun resetTimers() {
+        cooldownEndsAt.clear()
+        alertedReady.clear()
+    }
+
     fun usesItemOverlay(): Boolean = showOnItem.value
     fun usesDurabilityStyle(): Boolean = displayAsDurability.value
     fun itemCooldownColor(): Color = cooldownColor.value

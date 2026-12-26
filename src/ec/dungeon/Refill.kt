@@ -51,7 +51,7 @@ object Refill : Module(
     init {
         for (i in items) { registerSetting(i.enabled); registerSetting(i.amount) }
 
-        ClientTickEvents.END_CLIENT_TICK.register { if (enabled) tick() }
+        ClientTickEvents.END_CLIENT_TICK.register { if (enabled) EngineerClient.safely("refill tick") { tick() } }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> clearQueue() }
         ClientPlayConnectionEvents.JOIN.register { _, _, _ -> clearQueue() }
         ClientReceiveMessageEvents.GAME.register { message, overlay ->

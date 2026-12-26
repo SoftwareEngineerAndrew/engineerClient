@@ -282,19 +282,21 @@ object DungeonSplits : Module(
     fun install() {
         adm.ec.events.core.SubscribeWhile.add(this) { Tw.gate && wantsBus() || !Tw.gate && this in EventBus.activeSubscribers }
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register {
-            if (!Tw.gate || Tw.shadow) {
-                val want = wantsBus()
-                val on = this in EventBus.activeSubscribers
-                if (!Tw.gate) {
-                    if (want && !on) { EventBus.subscribe(this); Tw.tickToggles++ } else if (!want && on) { EventBus.unsubscribe(this); Tw.tickToggles++ }
-                } else if (want != on) {
-                    Tw.mismatches++
-                    if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsGateShadow] want={} subscribed={} module={} recore={}", want, on, enabled, com.engineerclient.practice.Recore.enabled)
+            EngineerClient.safely("sub splits tick gate") {
+                if (!Tw.gate || Tw.shadow) {
+                    val want = wantsBus()
+                    val on = this in EventBus.activeSubscribers
+                    if (!Tw.gate) {
+                        if (want && !on) { EventBus.subscribe(this); Tw.tickToggles++ } else if (!want && on) { EventBus.unsubscribe(this); Tw.tickToggles++ }
+                    } else if (want != on) {
+                        Tw.mismatches++
+                        if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsGateShadow] want={} subscribed={} module={} recore={}", want, on, enabled, com.engineerclient.practice.Recore.enabled)
+                    }
                 }
+                syncWatches()
+                // ADM splits graded regardless of this module/HUD.
+                if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBestsIfChanged() } else SplitsLook.forgetBests()
             }
-            syncWatches()
-            // ADM splits graded regardless of this module/HUD.
-            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBestsIfChanged() } else SplitsLook.forgetBests()
         }
     }
 

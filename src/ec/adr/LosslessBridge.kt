@@ -33,8 +33,10 @@ object LosslessBridge {
         adm.line.Hypixel.handlers()
 
         ClientTickEvents.END_CLIENT_TICK.register {
-            syncEnabled()
-            if (adm.line.Encoder.inDungeon) adm.line.You.pollSensitivity()
+            EngineerClient.safely("lossless tick") {
+                syncEnabled()
+                if (adm.line.Encoder.inDungeon) adm.line.You.pollSensitivity()
+            }
         }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
             if (adm.line.Encoder.enabled) {

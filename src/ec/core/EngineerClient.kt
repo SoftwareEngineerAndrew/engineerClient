@@ -29,12 +29,47 @@ object EngineerClient {
     val mc: Minecraft
         get() = Minecraft.getInstance()
 
+    private class ErrorBudget {
+        var count = 0
+        var suppressed = 0
+        var lastLogMs = 0L
+    }
+
+    private val errorBudgets = java.util.concurrent.ConcurrentHashMap<String, ErrorBudget>()
+    private const val MAX_INITIAL_ERRORS = 3
+    private const val SUPPRESS_INTERVAL_MS = 30_000L
+
     @JvmStatic
     fun safely(label: String, block: () -> Unit) {
         try {
             block()
+        } catch (t: VirtualMachineError) {
+            throw t
         } catch (t: Throwable) {
-            logger.warn("[ec] {} failed", label, t)
+            val now = System.currentTimeMillis()
+            val budget = errorBudgets.computeIfAbsent(label) { ErrorBudget() }
+            val shouldLog: Boolean
+            val suppressedCount: Int
+            synchronized(budget) {
+                budget.count++
+                if (budget.count <= MAX_INITIAL_ERRORS || now - budget.lastLogMs >= SUPPRESS_INTERVAL_MS) {
+                    shouldLog = true
+                    suppressedCount = budget.suppressed
+                    budget.suppressed = 0
+                    budget.lastLogMs = now
+                } else {
+                    shouldLog = false
+                    suppressedCount = 0
+                    budget.suppressed++
+                }
+            }
+            if (shouldLog) {
+                if (suppressedCount > 0) {
+                    logger.warn("[ec] {} failed ({} suppressed)", label, suppressedCount, t)
+                } else {
+                    logger.warn("[ec] {} failed", label, t)
+                }
+            }
         }
     }
 

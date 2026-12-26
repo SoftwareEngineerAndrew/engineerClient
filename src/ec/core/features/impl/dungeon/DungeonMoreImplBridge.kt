@@ -2,13 +2,16 @@
 
 package adm.ec.features.impl.dungeon
 
-import adm.ec.features.Module
 import adm.ec.settings.Setting
 import adm.ec.skyblock.DungeonPlayer
 import adm.ec.skyblock.DungeonUtils
 import net.minecraft.client.gui.screens.Screen
 
-object BetterPartyFinder : Module("Better Party Finder") {
+object BetterPartyFinder {
+    val enabled: Boolean get() = adm.ec.features.dungeon.BetterPartyFinder.enabled
+    val settings: MutableList<Setting<*>> get() = adm.ec.features.dungeon.BetterPartyFinder.settings
+    fun <S : Setting<*>> registerSetting(setting: S): S =
+        adm.ec.features.dungeon.BetterPartyFinder.registerSetting(setting)
     fun decorateTooltip(
         screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>,
         stack: net.minecraft.world.item.ItemStack,
@@ -30,6 +33,7 @@ object InvincibilityTimer {
     fun <S : Setting<*>> registerSetting(setting: S): S =
         adm.ec.features.dungeon.InvincibilityTimer.registerSetting(setting)
     fun wearingMask(): Boolean = adm.ec.features.dungeon.InvincibilityTimer.wearingMask()
+    fun resetTimers() = adm.ec.features.dungeon.InvincibilityTimer.resetTimers()
 }
 
 object MageBeam {
@@ -39,7 +43,9 @@ object MageBeam {
         adm.ec.features.dungeon.MageBeam.registerSetting(setting)
 }
 
-object MapInfo : Module("Map Info")
+object MapInfo {
+    val enabled: Boolean get() = adm.ec.features.map.DungeonMap.enabled && adm.ec.features.map.DungeonMap.showMapInfo.value
+}
 
 object SecretClicked {
     val enabled: Boolean get() = adm.ec.features.dungeon.SecretClicked.enabled

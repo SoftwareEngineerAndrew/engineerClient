@@ -78,13 +78,15 @@ object LeapOrder {
 
         // Saved on any change, incl. via ADM's own command.
         ClientTickEvents.END_CLIENT_TICK.register {
-            val now = DungeonUtils.customLeapOrder
-            if (now != saved) EngineerClient.safely("leap order save") { save(now); spots.fill(""); if (now.isNotEmpty()) useCustom() }
-            EngineerClient.safely("leap order party") { checkParty() }
-            // Sorting has no toggle event -> polled each tick to gate screen listeners.
-            val want = custom && DungeonUtils.inDungeons
-            if (want != (this in EventBus.activeSubscribers)) if (want) EventBus.subscribe(this) else EventBus.unsubscribe(this)
-            EngineerClient.safely("leap order spots") { keepSpots() }
+            EngineerClient.safely("leap order tick") {
+                val now = DungeonUtils.customLeapOrder
+                if (now != saved) EngineerClient.safely("leap order save") { save(now); spots.fill(""); if (now.isNotEmpty()) useCustom() }
+                EngineerClient.safely("leap order party") { checkParty() }
+                // Sorting has no toggle event -> polled each tick to gate screen listeners.
+                val want = custom && DungeonUtils.inDungeons
+                if (want != (this in EventBus.activeSubscribers)) if (want) EventBus.subscribe(this) else EventBus.unsubscribe(this)
+                EngineerClient.safely("leap order spots") { keepSpots() }
+            }
         }
         // Again right before ADM leap menu draws/clicks/keys (it rebuilds list on every tab update).
         on<ScreenEvent.Render>(EventPriority.HIGHEST + 50) { EngineerClient.safely("leap order spots") { keepSpots() } }

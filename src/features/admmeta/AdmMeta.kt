@@ -1,5 +1,7 @@
 package adm.features.admmeta
 
+import adm.features.keybinds.CommandBind
+import adm.features.keybinds.Keybinds
 import adm.features.performance.Performance
 import adm.features.screens.Screens
 import adm.features.splits.Splits
@@ -13,6 +15,7 @@ import adm.kit.menu.MenuHost
 import adm.kit.menu.MenuTheme
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.mojang.blaze3d.platform.InputConstants
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -52,7 +55,9 @@ object MenuSettings : Feature("menu") {
 }
 
 object Themes : Feature("themes") {
+    const val DEFAULT_CLASSIC_ACCENT: Int = 0xFF3623E4.toInt()
     val preset by choice("Theme", listOf("midnight", "slate", "emerald", "crimson", "amber"), "midnight")
+    val classicAccent = colourVal("classicAccent", "EngineerClient Color", DEFAULT_CLASSIC_ACCENT, visible = true)
 
     private var applied = ""
 
@@ -187,10 +192,15 @@ object ImportFeature : Feature("import") {
                     Files.copy(existing, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
                 }
             }
+            val existingEc = configDir.resolve("adm/ec-modules.json")
+            if (Files.isRegularFile(existingEc)) {
+                runCatching {
+                    val backupEc = configDir.resolve("adm/ec-modules.json.bak")
+                    Files.copy(existingEc, backupEc, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
         }
 
-        // Legacy migration targets Freshgineer's adm.json + HUD placements only,
-        // intentionally leaving newer EC module settings in ec-modules.json untouched.
         var applied = 0
         for ((name, obj) in modules) {
             val en = obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
@@ -204,14 +214,71 @@ object ImportFeature : Feature("import") {
             applied += applyLegacySettings(name, s)
         }
 
-        applied += applyLegacyHuds(modules)
+        applied += importLegacyKeybinds(modules)
         applied += runCatching { adm.ec.features.ModuleManager.importLegacyConfig(configDir) }.getOrDefault(0)
+        applied += applyLegacyHuds(modules)
 
         if (applied > 0) {
             HudEngine.invalidateAll()
             Settings.save()
         }
         return applied
+    }
+
+    internal fun parseLegacyKey(raw: String): Pair<Int, Boolean>? {
+        val name = raw.trim()
+        if (name.isEmpty() || name.equals("key.keyboard.unknown", ignoreCase = true)) return null
+        if (name.startsWith("key.mouse.", ignoreCase = true)) {
+            val suffix = name.substringAfter("key.mouse.").lowercase()
+            val btn = when (suffix) {
+                "left" -> InputConstants.MOUSE_BUTTON_LEFT
+                "right" -> InputConstants.MOUSE_BUTTON_RIGHT
+                "middle" -> InputConstants.MOUSE_BUTTON_MIDDLE
+                else -> suffix.toIntOrNull()?.let { it - 1 }?.takeIf { it >= 0 }
+            }
+            if (btn != null) return btn to true
+        }
+        val key = runCatching { InputConstants.getKey(name) }.getOrNull() ?: return null
+        if (key == InputConstants.UNKNOWN || key.value == InputConstants.UNKNOWN.value) return null
+        return key.value to (key.type == InputConstants.Type.MOUSE)
+    }
+
+    internal fun importLegacyKeybinds(modules: Map<String, JsonObject>): Int {
+        val obj = modules["Command Keybinds"] ?: return 0
+        val settings = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: return 0
+        val enabled = obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+        val imported = ArrayList<CommandBind>()
+
+        for (i in 1..50) {
+            val rawKey = settings.get("Custom Key $i")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: continue
+            val rawCmd = settings.get("Custom Command $i")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim() ?: continue
+            if (rawCmd.isEmpty()) continue
+            val (code, mouse) = parseLegacyKey(rawKey) ?: continue
+            imported.add(CommandBind(rawCmd, code, mouse))
+        }
+
+        val builtins = listOf(
+            "Pets" to "/pets",
+            "Loadouts" to "/loadouts",
+            "Stats" to "/stats",
+            "Storage" to "/storage",
+            "Armor Wardrobe" to "/wd",
+            "Dungeon Hub" to "/warp dhub",
+            "Potion Bag" to "/potionbag",
+        )
+        for ((settingKey, cmd) in builtins) {
+            val rawKey = settings.get(settingKey)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: continue
+            val (code, mouse) = parseLegacyKey(rawKey) ?: continue
+            imported.add(CommandBind(cmd, code, mouse))
+        }
+
+        if (imported.isEmpty()) return 0
+        Keybinds.enabled = enabled ?: true
+        Keybinds.settings["commands"]?.load("true")
+        Keybinds.commandBinds.clear()
+        Keybinds.commandBinds.addAll(imported)
+        Keybinds.persist()
+        return imported.size
     }
 
     private fun readBoolSetting(modules: Map<String, JsonObject>, module: String, key: String): Boolean? =
@@ -265,6 +332,18 @@ object ImportFeature : Feature("import") {
         }
         place("storminfo.storm", pickHud(modules, "Tick Timers" to "Storm Death Time", "Tick Timers" to "Storm HUD", "Tick Timers" to "Combined Timer"))
 
+        place("ec_dungeon_map_hud.ec_dungeon_map", pickHud(modules, "Dungeon Map" to "Dungeon Map"))
+        place("ec_blood_camp_hud.blood_camp", pickHud(modules, "Blood Camp" to "Move HUD"))
+        place("ec_invincibility_timer_hud.invincibility_timer", pickHud(modules, "Invincibility Timer" to "Invincibility Timer"))
+        place("ec_blessing_display_hud.blessings", pickHud(modules, "Blessing Display" to "Blessing Display"))
+        place("ec_secret_clicked.secret_counter", pickHud(modules, "Secrets" to "Secret Counter"))
+        place("ec_puzzle_solvers.puzzle_overlay", pickHud(modules, "Puzzles" to "Puzzle Overlay"))
+        place("puzzles.puzzles", pickHud(modules, "Puzzles" to "Puzzle Overlay"))
+        place("ec_wither_dragons.arrow_stack_label", pickHud(modules, "Wither Dragons" to "Arrow Stack Countdown"))
+        place("ec_chunk_culling.culling_hud", pickHud(modules, "Chunk Culling" to "Chunk Culling"))
+        place("ec_rabbits.rabbits", pickHud(modules, "Rabbits" to "Rabbit Countdown"))
+        place("ec_mob_counter.mob_counter", pickHud(modules, "Mob Counter" to "Overkill Counter"))
+
         return count
     }
 
@@ -283,6 +362,16 @@ object ImportFeature : Feature("import") {
             apply(v); n++
         }
         when (moduleName) {
+            "Click GUI" -> {
+                str("Color") { parseRgbaHex(it)?.let { c -> Themes.classicAccent.value = c or (0xFF shl 24) } }
+            }
+            "Splits" -> {
+                bool("Show Pace") { Splits.paceToggle.value = it }
+                bool("Show Lag") { Splits.lagToggle.value = it }
+                bool("Color Based Off Time") { Splits.colourTime.value = it }
+                bool("Show Tick Time") { Splits.clock.value = if (it) "srv (real)" else "real" }
+                bool("Show PB") { if (it) Splits.diff.value = "best" }
+            }
             "Visibility" -> {
                 bool("Scoreboard Text Shadow") { HudSettings.globalShadow.value = it }
                 bool("Clean Menus") { Screens.settings["cleanMenus"]?.load(it.toString()) }

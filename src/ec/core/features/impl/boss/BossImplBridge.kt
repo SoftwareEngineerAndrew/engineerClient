@@ -2,7 +2,6 @@
 
 package adm.ec.features.impl.boss
 
-import adm.ec.features.Module
 import adm.ec.settings.Setting
 
 object DragonDamage {
@@ -18,4 +17,6 @@ object MelodyMessage {
     @JvmStatic fun socketMelody(): Boolean = false
 }
 
-object ExtraStats : Module("Extra Stats")
+object ExtraStats {
+    val enabled: Boolean get() = false
+}

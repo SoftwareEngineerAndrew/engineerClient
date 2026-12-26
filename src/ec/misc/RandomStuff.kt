@@ -131,12 +131,14 @@ object RandomStuff : Module(
 
         // lobby may ignore early cmd -> /skyblock after skyblockDelay, then every 3s until ADM sees SB scoreboard. Raw client ticks: ADM TickEvent.End needs a world; also run w/ module off -> turning off ends countdown
         ClientTickEvents.END_CLIENT_TICK.register { client ->
-            if (!pendingSkyblockJoin || ticksUntilSkyblock < 0) return@register
-            if (!enabled || !autoJoinSkyblock || LocationUtils.isInSkyblock || attempts >= MAX_ATTEMPTS) { pendingSkyblockJoin = false; ticksUntilSkyblock = -1; return@register }
-            if (client.player == null || ticksUntilSkyblock-- > 0) return@register
-            attempts++
-            sendCommand("skyblock")
-            ticksUntilSkyblock = RETRY_TICKS
+            com.engineerclient.EngineerClient.safely("auto join skyblock") {
+                if (!pendingSkyblockJoin || ticksUntilSkyblock < 0) return@safely
+                if (!enabled || !autoJoinSkyblock || LocationUtils.isInSkyblock || attempts >= MAX_ATTEMPTS) { pendingSkyblockJoin = false; ticksUntilSkyblock = -1; return@safely }
+                if (client.player == null || ticksUntilSkyblock-- > 0) return@safely
+                attempts++
+                sendCommand("skyblock")
+                ticksUntilSkyblock = RETRY_TICKS
+            }
         }
     }
 }

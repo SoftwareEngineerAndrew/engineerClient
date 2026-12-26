@@ -196,6 +196,7 @@ object ModuleManager {
     private val hudBridges = ArrayList<Pair<Module, HUDSetting>>()
     private val hudKitMap = java.util.IdentityHashMap<HUDSetting, KitHudElement>()
     private var loaded = false
+    @Volatile private var bulkImporting = false
 
     val modules: List<Module> get() = modulesList
     val hudSettingsCache: MutableList<HUDSetting> = ArrayList()
@@ -454,7 +455,66 @@ object ModuleManager {
         "waypoints" to "Dungeon Waypoints",
         "ld wd pet keybinds" to "MenuKeybinds",
         "secrets" to "Secret Clicked",
+        "highlights" to "Highlight",
     )
+
+    private val LEGACY_SETTING_ALIASES: Map<String, Map<String, String>> = mapOf(
+        "item animations" to mapOf(
+            "old blocking" to "Sword Blocking (1.8)",
+        ),
+        "dungeon map" to mapOf(
+            "disable in boss" to "Hide In Boss",
+        ),
+        "highlight" to mapOf(
+            "hide non-starred names" to "Hide Non-Starred Mobs",
+        ),
+        "chunk culling" to mapOf(
+            "chunk culling" to "Culling HUD",
+        ),
+        "wither dragons" to mapOf(
+            "arrow stack countdown" to "Arrow Stack Label",
+        ),
+        "rabbits" to mapOf(
+            "rabbit countdown" to "Rabbits",
+        ),
+        "mob counter" to mapOf(
+            "overkill counter" to "Mob Counter",
+        ),
+        "puzzle solvers" to mapOf(
+            "blaze solver next line" to "Next Line",
+            "blaze solver line" to "Line",
+            "blaze solver lines width" to "Lines Width",
+            "blaze standing spot" to "Standing Spot",
+            "blaze block wrong shots" to "Block Wrong Shots",
+            "beams color alpha" to "Color Alpha",
+            "beams spread sds" to "Spread SDs",
+            "beams spread lines" to "Spread Lines",
+            "beams punch slack" to "Punch Slack",
+            "beams arrow window" to "Arrow Window",
+            "beams teammate reach" to "Teammate Reach",
+            "beams max pair risk" to "Max Pair Risk",
+            "ice path route" to "Route",
+            "ice path route color" to "Route Color",
+            "ice path next color" to "Next Color",
+            "weirdos solver" to "Three Weirdos Solver",
+            "weirdos correct color" to "Correct Color",
+            "weirdos wrong color" to "Wrong Color",
+            "quiz depth" to "Depth",
+        ),
+    )
+
+    private fun resolveLegacySetting(
+        mod: Module,
+        key: String,
+        sExact: Map<String, Setting<*>>,
+        sNorm: Map<String, Setting<*>>,
+    ): Setting<*>? {
+        val lower = key.lowercase()
+        return sExact[lower]
+            ?: LEGACY_SETTING_ALIASES[mod.name.lowercase()]?.get(lower)?.let { sExact[it.lowercase()] }
+            ?: sNorm[normKey(key)]
+            ?: sNorm[normKey(key.substringBefore('(').trim())]
+    }
 
     private fun readLegacyModules(configDir: Path): LinkedHashMap<String, JsonObject> {
         val files = listOf(
@@ -483,20 +543,97 @@ object ModuleManager {
         return legacyModules
     }
 
-    private fun applyLegacySetting(s: Setting<*>, v: com.google.gson.JsonElement): Boolean {
+    private fun applyLegacySetting(mod: Module, s: Setting<*>, v: com.google.gson.JsonElement): Boolean {
         if (s !is Saving) return false
         val ok = runCatching {
-            if (s is ColorSetting && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
-                val argb = parseLegacyRgbaHex(v.asString)
-                if (argb != null) {
-                    s.value = adm.ec.utils.Color(argb)
+            when (s) {
+                is HUDSetting -> {
+                    if (!v.isJsonObject) return@runCatching false
+                    s.read(v)
                     true
-                } else {
-                    false
                 }
-            } else {
-                s.read(v)
-                true
+                is ColorSetting -> {
+                    if (v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                        val argb = parseLegacyRgbaHex(v.asString)
+                        if (argb != null) {
+                            s.value = adm.ec.utils.Color(argb)
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                }
+                is StringSetting -> {
+                    if (mod.name == "Better Party Finder" && s.name == "Minimum PB" && v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
+                        val sec = v.asInt.coerceAtLeast(0)
+                        s.value = "%02d:%02d".format(sec / 60, sec % 60)
+                        true
+                    } else if (v.isJsonArray) {
+                        val joined = v.asJsonArray
+                            .mapNotNull { el -> el.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim()?.takeIf(String::isNotEmpty) }
+                            .joinToString(",")
+                        if (joined.isNotEmpty()) {
+                            s.value = joined
+                            true
+                        } else {
+                            false
+                        }
+                    } else if (v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                        val before = s.value
+                        s.read(v)
+                        s.value == v.asString.take(s.length) || s.value != before
+                    } else {
+                        false
+                    }
+                }
+                is BooleanSetting -> {
+                    if (mod.name == "ChatCommands" && s.name == "Party Action Filter" && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                        s.value = !v.asString.equals("OFF", ignoreCase = true)
+                        true
+                    } else if (mod.name == "Croesus" && s.name == "Reroll Guard" && v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
+                        s.value = v.asDouble > 0.0
+                        true
+                    } else if (v.isJsonPrimitive && v.asJsonPrimitive.isBoolean) {
+                        s.read(v)
+                        true
+                    } else if (v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                        when (v.asString.trim().lowercase()) {
+                            "true", "false" -> {
+                                s.read(v)
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
+                is NumberSetting<*> -> {
+                    if (!v.isJsonPrimitive || !v.asJsonPrimitive.isNumber) return@runCatching false
+                    s.read(v)
+                    true
+                }
+                is SelectorSetting<*>, is StringSelectorSetting -> {
+                    if (!v.isJsonPrimitive || !v.asJsonPrimitive.isString) return@runCatching false
+                    s.read(v)
+                    true
+                }
+                is MapSetting<*, *> -> {
+                    if (!v.isJsonObject) return@runCatching false
+                    s.read(v)
+                    true
+                }
+                is ListSetting<*> -> {
+                    if (!v.isJsonArray) return@runCatching false
+                    s.read(v)
+                    true
+                }
+                else -> {
+                    s.read(v)
+                    true
+                }
             }
         }.getOrDefault(false)
         if (ok && s is HUDSetting && v.isJsonObject) {
@@ -520,39 +657,41 @@ object ModuleManager {
         }
 
         var applied = 0
-        for ((legacyName, obj) in legacyModules) {
-            val lower = legacyName.lowercase()
-            val mod = exactMap[lower]
-                ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
-                ?: normMap[normKey(legacyName)]
-                ?: continue
+        bulkImporting = true
+        try {
+            for ((legacyName, obj) in legacyModules) {
+                val lower = legacyName.lowercase()
+                val mod = exactMap[lower]
+                    ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
+                    ?: normMap[normKey(legacyName)]
+                    ?: continue
 
-            val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
-            if (settingsObj != null) {
-                val sExact = HashMap<String, Setting<*>>(mod.settings.size)
-                val sNorm = HashMap<String, Setting<*>>(mod.settings.size)
-                for (s in mod.settings) {
-                    sExact[s.name.lowercase()] = s
-                    sNorm.putIfAbsent(normKey(s.name), s)
+                val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+                if (settingsObj != null) {
+                    val sExact = HashMap<String, Setting<*>>(mod.settings.size)
+                    val sNorm = HashMap<String, Setting<*>>(mod.settings.size)
+                    for (s in mod.settings) {
+                        sExact[s.name.lowercase()] = s
+                        sNorm.putIfAbsent(normKey(s.name), s)
+                    }
+                    for ((k, v) in settingsObj.entrySet()) {
+                        val s = resolveLegacySetting(mod, k, sExact, sNorm) ?: continue
+                        if (applyLegacySetting(mod, s, v)) applied++
+                    }
                 }
-                for ((k, v) in settingsObj.entrySet()) {
-                    val s = sExact[k.lowercase()]
-                        ?: sNorm[normKey(k)]
-                        ?: sNorm[normKey(k.substringBefore('(').trim())]
-                        ?: continue
-                    if (applyLegacySetting(s, v)) applied++
-                }
-            }
 
-            if (!mod.alwaysActive) {
-                obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let {
-                    val on = it.asBoolean
-                    if (on != mod.enabled) {
-                        mod.setEnabled(on)
-                        applied++
+                if (!mod.alwaysActive) {
+                    obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let {
+                        val on = it.asBoolean
+                        if (on != mod.enabled) {
+                            mod.setEnabled(on)
+                            applied++
+                        }
                     }
                 }
             }
+        } finally {
+            bulkImporting = false
         }
 
         if (applied > 0) {
@@ -600,12 +739,9 @@ object ModuleManager {
                 sNorm.putIfAbsent(normKey(s.name), s)
             }
             for ((k, v) in settingsObj.entrySet()) {
-                val s = sExact[k.lowercase()]
-                    ?: sNorm[normKey(k)]
-                    ?: sNorm[normKey(k.substringBefore('(').trim())]
-                    ?: continue
+                val s = resolveLegacySetting(mod, k, sExact, sNorm) ?: continue
                 if (savedSettings != null && savedSettings.has(s.name)) continue
-                if (applyLegacySetting(s, v)) backfilled++
+                if (applyLegacySetting(mod, s, v)) backfilled++
             }
         }
         return backfilled
@@ -696,7 +832,7 @@ object ModuleManager {
     fun saveConfigurations() = saveConfig()
 
     fun saveConfig() {
-        if (!loaded) return
+        if (!loaded || bulkImporting) return
         val root = JsonObject()
         for (mod in modulesList) {
             val obj = JsonObject()

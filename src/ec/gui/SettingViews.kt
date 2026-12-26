@@ -149,10 +149,6 @@ abstract class SettingView(base: RenderableSetting<*>) {
             is HUDSetting -> HudView(s)
             else -> PlainView(s)
         }
-
-        fun privateField(owner: Any, name: String): Any? = runCatching {
-            owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
-        }.getOrNull()
     }
 }
 

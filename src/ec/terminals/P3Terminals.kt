@@ -230,8 +230,10 @@ object P3Terminals {
     fun install() {
         // area/sim flips don't all call SubscribeWhile.changed() (boss enter/leave does)
         ClientTickEvents.START_CLIENT_TICK.register {
-            val now = inF7Boss()
-            if (now != wasInF7Boss) { wasInF7Boss = now; SubscribeWhile.changed() }
+            com.engineerclient.EngineerClient.safely("p3 terminals tick") {
+                val now = inF7Boss()
+                if (now != wasInF7Boss) { wasInF7Boss = now; SubscribeWhile.changed() }
+            }
         }
         UseEntityCallback.EVENT.register { _, level, _, entity, _ -> clicked(level, entity) }
         AttackEntityCallback.EVENT.register { _, level, _, entity, _ -> clicked(level, entity) }

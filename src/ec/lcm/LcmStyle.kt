@@ -8,6 +8,8 @@ import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.features.impl.dungeon.map.DungeonMap
+import adm.ec.features.map.DungeonMap as RealDungeonMap
+import adm.ec.features.map.RoomTextOption
 import adm.ec.skyblock.DungeonScan
 import adm.ec.features.impl.dungeon.map.selfArrow
 import adm.ec.features.impl.dungeon.map.SpecialColumn
@@ -223,7 +225,7 @@ object LcmStyle {
     }
 
     private class Label {
-        var option: DungeonMap.RoomTextOption? = null
+        var option: RoomTextOption? = null
         var known: String? = null
         var found = Int.MIN_VALUE
         var max = -1
@@ -273,7 +275,7 @@ object LcmStyle {
     }
 
     private fun words(label: Label, room: DungeonRoom): Array<String>? {
-        val option = DungeonMap.RoomTextOption.NAME
+        val option = RealDungeonMap.roomText.value
         val known = knownName(room)
         val found = room.foundSecrets
         val max = room.data.maxSecrets
@@ -281,10 +283,10 @@ object LcmStyle {
         label.option = option; label.known = known; label.found = found; label.max = max
         val count = found.toString()
         val text = when (option) {
-            DungeonMap.RoomTextOption.NONE -> null
-            DungeonMap.RoomTextOption.NAME -> known
-            DungeonMap.RoomTextOption.SECRETS -> if (known != null && max > 0) "$count/$max" else null
-            DungeonMap.RoomTextOption.BOTH -> known?.let { if (max > 0) "$it $count/$max" else it }
+            RoomTextOption.NONE -> null
+            RoomTextOption.NAME -> known
+            RoomTextOption.SECRETS -> if (known != null && max > 0) "$count/$max" else null
+            RoomTextOption.BOTH -> known?.let { if (max > 0) "$it $count/$max" else it }
         }
         label.words = text?.split(" ")?.toTypedArray()
         return label.words

@@ -22,6 +22,3 @@ object PuzzleArrows {
     @JvmStatic fun blocksAttack(): Boolean = false
     @JvmStatic fun blocksRelease(): Boolean = false
 }
-
-fun PuzzleSolvers.registerSetting(setting: adm.ec.settings.Setting<*>): adm.ec.settings.Setting<*> = setting
-fun PuzzleSolvers.onPuzzleComplete(name: String = "") = adm.ec.features.puzzles.PuzzleSolvers.onPuzzleComplete(name)
