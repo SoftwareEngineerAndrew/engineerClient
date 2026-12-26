@@ -63,6 +63,7 @@ object BetterPartyFinder : Module(
     private val masterMode = +BooleanSetting("Master Mode", false, desc = "Checks Master Mode stats instead of normal floor stats.")
     private val informKicked = +BooleanSetting("Inform Kicked", true, desc = "Sends a brief party chat message explaining why a player was kicked.").withDependency { autoKick.value }
     private val minimumPB = +StringSetting("Minimum PB", "06:00", length = 12, placeholder = "mm:ss", desc = "Maximum allowed personal best time (mm:ss) before kicking.").withDependency { autoKick.value }
+    private val bufferPB = +StringSetting("PB Buffer", "0", length = 12, placeholder = "mm:ss", desc = "How many seconds allowed onto given PB without kicking").withDependency { autoKick.value }
     private val kickFromListing = +BooleanSetting("Kick From Listing", false, desc = "Allows kicking players directly if listed stats fail checks.").withDependency { autoKick.value }
     private val minimumSecrets = +NumberSetting("Minimum Secrets", 0, 0..100000, 500, desc = "Minimum required total secrets before kicking.").withDependency { autoKick.value }
     private val magicalPower = +NumberSetting("Magical Power", 0, 0..2000, 50, desc = "Minimum required Magical Power before kicking.").withDependency { autoKick.value }
@@ -264,7 +265,7 @@ object BetterPartyFinder : Module(
             magicalPower.value > 0 && stats.magicalPower > 0 && stats.magicalPower < magicalPower.value ->
                 "MP ${stats.magicalPower} < ${magicalPower.value}"
             else -> {
-                val maxPb = parsePbSeconds(minimumPB.value)
+                val maxPb = parsePbSeconds(minimumPB.value)+parsePbSeconds(bufferPB.value)
                 if (maxPb > 0 && stats.pbSeconds > 0 && stats.pbSeconds > maxPb) {
                     "${activeFloorCode()} PB ${formatPb(stats.pbSeconds)} > ${formatPb(maxPb)}"
                 } else null
