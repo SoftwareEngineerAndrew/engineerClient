@@ -18,7 +18,6 @@ object ModConflicts {
         "entityculling" to "Entity Culling",
         "immediatelyfast" to "ImmediatelyFast",
         "catharsis" to "Catharsis",
-        "noammaddons" to "NoammAddons",
         "ixeris" to "Ixeris",
         "betterblockentities" to "Better Block Entities",
         "odin" to "Odin",
