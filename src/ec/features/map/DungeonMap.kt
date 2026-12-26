@@ -56,8 +56,9 @@ object DungeonMap : Module(
     val roomText = +SelectorSetting("Room Text", RoomTextOption.NAME, desc = "Text rendered over discovered rooms.")
     val textScaling = +NumberSetting("Text Scaling", 0.65f, 0.3f..1.5f, 0.05f, desc = "Scale factor for room text labels.")
 
-    // --- Players group (1 + 9 = 10) ---
+    // --- Players group (1 + 10 = 11) ---
     val playersGroup = +DropdownSetting("Players", false, desc = "Player head, pointer, and name settings.")
+    val showTeammates = +BooleanSetting("Show Teammates", true, desc = "Show dungeon party teammates on the map.").withDependency { playersGroup.value }
     val playerNamesScaling = +NumberSetting("Player Names Scaling", 0.55f, 0.3f..1.5f, 0.05f, desc = "Scale of teammate name tags on the map.").withDependency { playersGroup.value }
     val playerNameColor = +ColorSetting("Player Name Color", Colors.WHITE, true, desc = "Color used for teammate names on the map.").withDependency { playersGroup.value }
     val ownPlayerHead = +BooleanSetting("Own Player Head", false, desc = "Render your own player head instead of only a pointer.").withDependency { playersGroup.value }
@@ -119,12 +120,6 @@ object DungeonMap : Module(
     init {
         on<LevelEvent.Load> { reset() }
         on<LevelEvent.Unload> { reset() }
-        on<TickEvent.End> {
-            val player = mc.player ?: return@on
-            if (Core.inDungeon && !DungeonUtils.inBoss) {
-                DungeonMapItemTracker.updateIfDue(player.tickCount)
-            }
-        }
         onToggle { on ->
             hudFeature.enabled = on
             if (!on) reset()
@@ -495,6 +490,11 @@ object DungeonMap : Module(
         }
     }
 
+    internal fun isValidTeammatePlayer(uuid: java.util.UUID, name: String, party: Map<String, DungeonParty.Member>): Boolean {
+        if (uuid.version() != 4 || party.isEmpty()) return false
+        return party.containsKey(name) || party.values.any { it.name.equals(name, ignoreCase = true) }
+    }
+
     private fun collectPlayerMarkers() {
         playerMarkers.clear()
         val level = mc.level ?: return
@@ -505,13 +505,15 @@ object DungeonMap : Module(
         for (player in level.players()) {
             val isSelf = player === self
             val pName = player.gameProfile.name
-            // Ignore dungeon mob NPCs (version-2 UUIDs or non-party entities).
-            if (!isSelf && (player.uuid.version() == 2 || (party.isNotEmpty() && pName !in party))) continue
-            val px = if (isSelf) player.x else player.x
-            val pz = if (isSelf) player.z else player.z
+            // Strictly ignore mobs/NPCs/decoys (only real v4 UUID party members are teammates).
+            if (!isSelf) {
+                if (!showTeammates.value || !isValidTeammatePlayer(player.uuid, pName, party)) continue
+            }
+            val px = player.x
+            val pz = player.z
             if (!MapGeometry.isInsideGrid(px, pz)) continue
             val yaw = player.yRot
-            val member = party[pName] ?: if (isSelf && selfName.isNotEmpty()) party[selfName] else null
+            val member = DungeonParty.find(pName) ?: if (isSelf && selfName.isNotEmpty()) DungeonParty.find(selfName) else null
             val clazz = member?.clazz.orEmpty()
             val skin = (player as? AbstractClientPlayer)?.skin?.body()?.texturePath()
             val isLcm = clazz.equals("mage", ignoreCase = true) && !isSelf
@@ -531,7 +533,7 @@ object DungeonMap : Module(
         if (playerMarkers.none { it.isSelf }) {
             val pos = livePlayerPos()
             if (pos != null && MapGeometry.isInsideGrid(pos.first, pos.second)) {
-                val member = if (selfName.isNotEmpty()) party[selfName] else null
+                val member = if (selfName.isNotEmpty()) DungeonParty.find(selfName) else null
                 val skin = (self as? AbstractClientPlayer)?.skin?.body()?.texturePath()
                 val yaw = self?.yRot ?: if (Pose.yaw.isNaN()) 0f else Pose.yaw
                 playerMarkers += MapPlayerMarker(

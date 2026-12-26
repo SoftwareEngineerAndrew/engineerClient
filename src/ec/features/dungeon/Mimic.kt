@@ -1,5 +1,6 @@
 package adm.ec.features.dungeon
 
+import adm.ec.events.EntityEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
 import adm.ec.events.RenderExtractEvent
@@ -18,6 +19,8 @@ import adm.ec.utils.render.BoxStyle
 import adm.ec.utils.render.renderBoundingBox
 import adm.ec.utils.sendCommand
 import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.TrappedChestBlockEntity
 import net.minecraft.world.phys.AABB
@@ -57,9 +60,14 @@ object Mimic : Module(
             val clean = text.noControlCodes.trim()
             if (clean.isEmpty()) return@on
 
-            if (sendMimicMessage.value && !mimicAnnounced && clean.contains("Mimic Killed!", ignoreCase = true) && !isPlayerChatLine(clean)) {
-                mimicAnnounced = true
-                sendCommand("pc Mimic Killed!")
+            if (clean.contains("Mimic Killed!", ignoreCase = true)) {
+                adm.line.DungeonScore.setCounts(mimicKilled = true)
+                if (isPlayerChatLine(clean)) {
+                    mimicAnnounced = true
+                } else if (sendMimicMessage.value && !mimicAnnounced) {
+                    mimicAnnounced = true
+                    sendCommand("pc Mimic Killed!")
+                }
             } else if (sendPrinceMessage.value && !princeAnnounced && clean.contains("A Prince falls.", ignoreCase = true) && !isPlayerChatLine(clean)) {
                 princeAnnounced = true
                 sendCommand("pc Prince Killed!")
@@ -72,7 +80,28 @@ object Mimic : Module(
             }
         }
 
+        on<EntityEvent.Remove> {
+            if (!DungeonUtils.inDungeons || mimicAnnounced) return@on
+            val floorNum = DungeonUtils.floor?.floorNumber ?: 0
+            if (floorNum < 6) return@on
+            if (entity is Zombie && isMimicEntity(entity) && entity.isDeadOrDying) {
+                adm.line.DungeonScore.setCounts(mimicKilled = true)
+                announceMimicKill()
+            }
+        }
+
         on<TickEvent.End> {
+            if (DungeonUtils.inDungeons && !mimicAnnounced) {
+                val floorNum = DungeonUtils.floor?.floorNumber ?: 0
+                if (floorNum >= 6) {
+                    mc.level?.entitiesForRendering()?.forEach { e ->
+                        if (e is Zombie && isMimicEntity(e) && e.isDeadOrDying) {
+                            adm.line.DungeonScore.setCounts(mimicKilled = true)
+                            announceMimicKill()
+                        }
+                    }
+                }
+            }
             if (!DungeonUtils.inDungeons || !DungeonUtils.inClear || !mimicChestHighlight.value) {
                 if (mimicChests.isNotEmpty()) mimicChests.clear()
                 return@on
@@ -127,6 +156,12 @@ object Mimic : Module(
             line.startsWith("From ", ignoreCase = true) ||
             line.startsWith("To ", ignoreCase = true) ||
             line.contains(": ")
+
+    private fun isMimicEntity(entity: net.minecraft.world.entity.Entity): Boolean {
+        if (entity !is Zombie || !entity.isBaby) return false
+        return entity.getItemBySlot(EquipmentSlot.HEAD).isEmpty &&
+            entity.getItemBySlot(EquipmentSlot.CHEST).isEmpty
+    }
 
     private fun isBatDeathMessage(line: String): Boolean {
         val lower = line.lowercase()

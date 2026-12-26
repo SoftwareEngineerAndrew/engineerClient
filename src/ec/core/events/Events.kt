@@ -450,11 +450,33 @@ object EventDispatcher {
     }
 
     private var lastDungeonChanges = -1
+    private var tabPollTicks = 0
 
     // Called from Adm.kt's single END_CLIENT_TICK listener to avoid duplicate Fabric tick registrations.
     fun onEndClientTick() {
         TickScheduler.tick()
         adm.ec.events.core.GateState.refresh()
+        if (adm.line.Core.inDungeon && adm.line.Encoder.live) {
+            if (++tabPollTicks >= 10) {
+                tabPollTicks = 0
+                val conn = adm.ec.AdmMod.mc.connection
+                if (conn != null) {
+                    for (info in conn.onlinePlayers) {
+                        val raw = info.tabListDisplayName?.string ?: continue
+                        if (raw.isNotBlank()) {
+                            adm.line.DungeonState.readTabLine(adm.line.TextPlain.strip(raw))
+                        }
+                    }
+                }
+            }
+            if (!DungeonUtils.inBoss) {
+                adm.ec.AdmMod.mc.player?.let { p ->
+                    adm.ec.features.map.DungeonMapItemTracker.updateIfDue(p.tickCount)
+                }
+            }
+        } else {
+            tabPollTicks = 0
+        }
         val ch = adm.line.Dungeon.changes
         if (ch != lastDungeonChanges) {
             lastDungeonChanges = ch

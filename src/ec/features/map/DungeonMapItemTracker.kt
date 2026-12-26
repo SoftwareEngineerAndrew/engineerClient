@@ -207,10 +207,14 @@ object DungeonMapItemTracker {
                 explored = true
             }
             if (room.onMap != onMap || room.isExplored != explored || room.checkmark != bestCm) {
+                val oldCm = room.checkmark
                 room.onMap = onMap
                 room.isExplored = explored
                 room.checkmark = bestCm
                 anyChanged = true
+                if (oldCm != bestCm && adm.ec.events.core.EventBus.hasListeners(adm.ec.events.CheckmarkUpdateEvent::class.java)) {
+                    adm.ec.events.core.EventBus.post(adm.ec.events.CheckmarkUpdateEvent(room, oldCm, bestCm))
+                }
             }
         }
         if (anyChanged) {
@@ -231,32 +235,32 @@ object DungeonMapItemTracker {
         return null
     }
 
-    private fun calibrate(colors: ByteArray): Boolean {
-        // Find the green Entrance room square (map color 30 = emerald/green)
-        var minX = 128
-        var maxX = -1
-        var minZ = 128
-        var maxZ = -1
+    internal fun calibrate(colors: ByteArray): Boolean {
+        // Find a contiguous 14..20px horizontal run and matching 14..20px height of green (color 30 = Entrance room).
+        // Avoids global min/max which gets corrupted when other rooms already have green checkmarks.
         for (z in 0 until 128) {
             val row = z * 128
-            for (x in 0 until 128) {
-                val c = colors[row + x].toInt() and 0xFF
-                if (c == 30) {
-                    if (x < minX) minX = x
-                    if (x > maxX) maxX = x
-                    if (z < minZ) minZ = z
-                    if (z > maxZ) maxZ = z
+            var x = 0
+            while (x < 128) {
+                if ((colors[row + x].toInt() and 0xFF) != 30) {
+                    x++
+                    continue
                 }
+                val runStart = x
+                while (x < 128 && (colors[row + x].toInt() and 0xFF) == 30) x++
+                val w = x - runStart
+                if (w !in 14..20) continue
+                val midX = runStart + w / 2
+                var h = 0
+                while (z + h < 128 && (colors[(z + h) * 128 + midX].toInt() and 0xFF) == 30) h++
+                if (h !in 14..20) continue
+                roomSize = if (w >= 17) 18 else 16
+                val stride = roomSize + 4
+                startX = runStart % stride
+                startZ = z % stride
+                return true
             }
         }
-        if (maxX < minX || maxZ < minZ) return false
-        val w = maxX - minX + 1
-        // Entrance is a 1x1 room: 16px on 5x5/6x6 floors, 18px on 4x4/4x5 floors
-        if (w !in 14..20) return false
-        roomSize = if (w >= 17) 18 else 16
-        val stride = roomSize + 4
-        startX = minX % stride
-        startZ = minZ % stride
-        return true
+        return false
     }
 }

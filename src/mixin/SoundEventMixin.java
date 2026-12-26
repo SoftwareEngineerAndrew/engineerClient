@@ -14,6 +14,9 @@ public class SoundEventMixin {
     @Inject(method = "handleSoundEvent", at = @At("HEAD"), cancellable = true)
     private void adm$onSoundEvent(ClientboundSoundPacket packet, CallbackInfo ci) {
         if (!Minecraft.getInstance().isSameThread()) return;
+        if (adm.ec.features.puzzles.PuzzleSolvers.INSTANCE.getEnabled()) {
+            adm.ec.features.puzzles.CreeperBeamsPuzzle.INSTANCE.onSound(packet);
+        }
         if (CreeperBeams.onClientSound(packet)) {
             ci.cancel();
         }

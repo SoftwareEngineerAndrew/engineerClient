@@ -13,6 +13,7 @@ import adm.ec.settings.impl.DropdownSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.SelectorSetting
 import adm.ec.settings.impl.StringSetting
+import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.features.impl.boss.ExtraStats
@@ -92,8 +93,84 @@ object ClearInfo : Module(
     val extraStatsOn get() = enabled && extraStats
     val clearBreakdownOn get() = enabled && clearBreakdown
 
+    private var alerted300 = false
+    private var portalBox: net.minecraft.world.phys.AABB? = null
+    private var portalScanTicks = 0
+
     fun install() {
-        // MapInfo.install() and ExtraStats.install() missing on adm.ec.core bridge
+        on<adm.ec.events.LevelEvent.Load> {
+            alerted300 = false
+            portalBox = null
+            portalScanTicks = 0
+            adm.ec.skyblock.DungeonListener.dungeonStats.batsKilled = 0
+        }
+        on<adm.ec.events.LevelEvent.Unload> {
+            alerted300 = false
+            portalBox = null
+            portalScanTicks = 0
+            adm.ec.skyblock.DungeonListener.dungeonStats.batsKilled = 0
+        }
+        on<adm.ec.events.SecretPickupEvent.Bat> {
+            adm.ec.skyblock.DungeonListener.dungeonStats.batsKilled++
+        }
+        on<adm.ec.events.ScoreUpdateEvent> {
+            if (mapInfoOn && scoreAlert && !alerted300 && score >= 300 && adm.ec.skyblock.DungeonUtils.inDungeons) {
+                alerted300 = true
+                com.engineerclient.EngineerClient.mc.execute {
+                    showTitle(scoreAlertText, 1.8)
+                    com.engineerclient.EngineerClient.chat("§a300 Score reached at §e${adm.ec.skyblock.DungeonUtils.dungeonTime}")
+                }
+            }
+        }
+        on<adm.ec.events.TickEvent.End> {
+            PaulScore.forced()?.let { forced ->
+                if (adm.line.DungeonScore.paulBonus != forced) {
+                    adm.line.DungeonScore.paulBonus = forced
+                }
+            }
+            if (!mapInfoOn || !highlightPortal || !adm.ec.skyblock.DungeonUtils.inClear || portalBox != null) return@on
+            if (++portalScanTicks < 10) return@on
+            portalScanTicks = 0
+            val level = com.engineerclient.EngineerClient.mc.level ?: return@on
+            val blood = adm.ec.skyblock.DungeonScan.rooms.firstOrNull { it.type == adm.ec.skyblock.RoomType.BLOOD } ?: return@on
+            val tile = blood.gridTiles.firstOrNull() ?: return@on
+            val minX = -200 + tile.x * 32
+            val minZ = -200 + tile.z * 32
+            var bx0 = Int.MAX_VALUE; var by0 = Int.MAX_VALUE; var bz0 = Int.MAX_VALUE
+            var bx1 = Int.MIN_VALUE; var by1 = Int.MIN_VALUE; var bz1 = Int.MIN_VALUE
+            val pos = net.minecraft.core.BlockPos.MutableBlockPos()
+            for (x in minX..(minX + 30)) {
+                for (z in minZ..(minZ + 30)) {
+                    if (!level.isLoaded(pos.set(x, 69, z))) continue
+                    for (y in 65..80) {
+                        if (level.getBlockState(pos.set(x, y, z)).`is`(net.minecraft.world.level.block.Blocks.END_PORTAL)) {
+                            if (x < bx0) bx0 = x; if (x > bx1) bx1 = x
+                            if (y < by0) by0 = y; if (y > by1) by1 = y
+                            if (z < bz0) bz0 = z; if (z > bz1) bz1 = z
+                        }
+                    }
+                }
+            }
+            if (bx1 >= bx0) {
+                portalBox = net.minecraft.world.phys.AABB(
+                    bx0.toDouble(), by0.toDouble(), bz0.toDouble(),
+                    bx1 + 1.0, by1 + 1.0, bz1 + 1.0,
+                )
+            }
+        }
+        on<adm.ec.events.RenderExtractEvent> {
+            if (!mapInfoOn || !highlightPortal || !adm.ec.skyblock.DungeonUtils.inClear) return@on
+            val box = portalBox ?: return@on
+            val sc = adm.line.DungeonScore.total
+            val col = when {
+                sc >= 300 -> portalSPlus
+                sc >= 270 -> portalS
+                else -> portalUnderS
+            }
+            if ((col.rgba ushr 24) != 0) {
+                adm.ec.utils.render.renderBoundingBox(box, col, adm.ec.utils.render.BoxStyle.FILLED_OUTLINE, lineWidth = 2f, depth = false)
+            }
+        }
         ScoreTime.install()
         RoomAlerts.install()
         ClearBreakdown.install()

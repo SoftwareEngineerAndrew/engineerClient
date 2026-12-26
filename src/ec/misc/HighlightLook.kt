@@ -250,7 +250,14 @@ object HighlightLook {
 
     // Adds settings to ADM Highlight. Must run before SplitsLook.install (re-reads ADM config).
     fun install() {
-        // Note: adm.ec.features.impl.dungeon.Highlight is an object, not a Module (no registerSetting).
+        for (s in listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, tags, spawnSpots)) {
+            Highlight.registerSetting(s)
+        }
+        for (c in colours) {
+            Highlight.registerSetting(c.on)
+            Highlight.registerSetting(c.fill)
+            Highlight.registerSetting(c.outline)
+        }
 
         // Event-driven: an entity is (re)considered whenever an input of consider() can change -
         // spawn (Add), name/health/flags (SetData), gear (SetItemSlot) - and every loaded entity is rescanned when one of

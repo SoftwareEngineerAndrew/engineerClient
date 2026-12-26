@@ -45,6 +45,7 @@
     "ItemCooldownOverlayMixin",
     "HotbarWheelMixin",
     "SlotHeadScaleMixin",
+    "PlayerSizeMixin",
     "OwnNametagMixin",
     "NametagRangeMixin",
     "NametagDinnerboneMixin",

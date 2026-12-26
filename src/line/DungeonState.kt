@@ -327,12 +327,15 @@ object Blessings {
 object DungeonParty {
     data class Member(val name: String, var clazz: String = "", var level: Int = 0, var dead: Boolean = false)
 
-    private val TAB_MEMBER_RE = Regex("""^\[\d+]\s*(\S{1,16}).*\((Archer|Berserk|Healer|Mage|Tank|DEAD)\s*([IVXLCDM]+|\d+)?\)""", RegexOption.IGNORE_CASE)
+    private val TAB_MEMBER_RE = Regex("""^(?:\[\d+]\s*)?(?:\[[^\]]+]\s*)?([A-Za-z0-9_]{1,16})\b.*?\((Archer|Berserk|Healer|Mage|Tank|DEAD|EMPTY)(?:\s+([IVXLCDM]+|\d+))?\)""", RegexOption.IGNORE_CASE)
     private val DEATH_RE = Regex("""^☠\s+(\S{1,16})\s+.*became a ghost\.$""")
     private val REVIVE_RE = Regex("""^\s*(\S{1,16})\s+was revived by\s+\S+""", RegexOption.IGNORE_CASE)
 
     val members = LinkedHashMap<String, Member>()
     var version = 0; private set
+
+    fun find(name: String): Member? =
+        members[name] ?: members.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
 
     fun reset() {
         members.clear()
@@ -344,7 +347,8 @@ object DungeonParty {
         val name = m.groupValues[1]
         val clazzOrDead = m.groupValues[2]
         val lvlStr = m.groupValues[3]
-        val entry = members.getOrPut(name) { Member(name) }
+        if (clazzOrDead.equals("EMPTY", ignoreCase = true)) return
+        val entry = find(name) ?: Member(name).also { members[name] = it }
         var changed = false
         if (clazzOrDead.equals("DEAD", ignoreCase = true)) {
             if (!entry.dead) { entry.dead = true; changed = true }

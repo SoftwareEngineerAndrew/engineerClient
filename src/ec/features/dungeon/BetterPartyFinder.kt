@@ -233,6 +233,10 @@ object BetterPartyFinder : Module(
             if (!ignoreClassLevel.value && line.contains("Requires", ignoreCase = true) && line.contains("Class", ignoreCase = true)) canJoin = false
         }
         val coreClasses = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
+        if (!ignoreOwnClass.value) {
+            val own = adm.ec.skyblock.DungeonUtils.currentDungeonPlayer.clazz
+            if (own in coreClasses && own in takenClasses) canJoin = false
+        }
         val missing = coreClasses.filter { it !in takenClasses }
         return ListingInfo(cataReq, classReq, members, missing, canJoin)
     }

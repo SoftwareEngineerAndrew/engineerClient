@@ -75,6 +75,7 @@ object DungeonMap : Feature("map") {
             if (level != null) {
                 for (mate in level.players()) {
                     if (mate === self) continue
+                    if (mate.uuid.version() != 4 || adm.line.DungeonParty.find(mate.gameProfile.name) == null) continue
                     if (mate.x + 200 !in 0.0..192.0 || mate.z + 200 !in 0.0..192.0) continue
                     val mx = at(mate.x)
                     val mz = at(mate.z)

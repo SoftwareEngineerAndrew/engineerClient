@@ -102,6 +102,7 @@ object EngineerClientModules {
             adm.ec.features.dungeon.Croesus,
             adm.ec.features.dungeon.DoorHighlight,
             adm.ec.features.dungeon.DungeonWaypoints,
+            adm.ec.features.dungeon.Highlight,
             adm.ec.features.dungeon.InvincibilityTimer,
             adm.ec.features.dungeon.LeapMenu,
             adm.ec.features.dungeon.MageBeam,

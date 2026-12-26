@@ -87,6 +87,8 @@ object Camera : Module(
         CameraBridge.instantSneak = false
         CameraBridge.legacySneakHeight = false
         CameraBridge.noHurtCamera = false
+        CameraBridge.fixRidingCamera = false
+        CameraBridge.ridingInputDelayFix = false
         CameraBridge.offsetBlocks = 0f
     }
 
@@ -96,6 +98,8 @@ object Camera : Module(
         CameraBridge.instantSneak = enabled && instantSneak
         CameraBridge.legacySneakHeight = enabled && instantSneak && legacySneakHeight
         CameraBridge.noHurtCamera = enabled && noHurtCamera
+        CameraBridge.fixRidingCamera = enabled && fixRidingCamera
+        CameraBridge.ridingInputDelayFix = enabled && ridingInputDelayFix
         CameraBridge.offsetBlocks = if (enabled) offset else 0f
     }
 

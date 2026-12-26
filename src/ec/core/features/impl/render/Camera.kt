@@ -8,6 +8,8 @@ object Camera {
     @JvmField var instantSneak: Boolean = false
     @JvmField var legacySneakHeight: Boolean = false
     @JvmField var noHurtCamera: Boolean = false
+    @JvmField var fixRidingCamera: Boolean = false
+    @JvmField var ridingInputDelayFix: Boolean = false
     @JvmField var offsetBlocks: Float = 0f
 
     @JvmStatic fun fastSneak(): Boolean = fastSneak
@@ -15,9 +17,25 @@ object Camera {
     @JvmStatic fun legacySneakHeight(): Boolean = legacySneakHeight
     @JvmStatic fun noHurtCamera(): Boolean = noHurtCamera
     @JvmStatic fun offsetBlocks(): Float = offsetBlocks
-    @JvmStatic fun usesLiveRideAngles(entity: Any?): Boolean = false
-    @JvmStatic fun onPassengerTurned(entity: Any?) {}
-    @JvmStatic fun onPassengerTurned(entity: Any?, yaw: Float) {}
+
+    @JvmStatic
+    fun usesLiveRideAngles(entity: Any?): Boolean {
+        if (!enabled || !fixRidingCamera || entity == null) return false
+        val player = runCatching { adm.ec.AdmMod.mc.player }.getOrNull() ?: return false
+        return entity === player && player.isPassenger
+    }
+
+    @JvmStatic
+    fun onPassengerTurned(entity: Any?) = onPassengerTurned(entity, 0f)
+
+    @JvmStatic
+    fun onPassengerTurned(entity: Any?, yaw: Float) {
+        if (!enabled || !ridingInputDelayFix || entity == null) return
+        val player = runCatching { adm.ec.AdmMod.mc.player }.getOrNull() ?: return
+        if (entity === player) {
+            player.yRotO = player.yRot
+        }
+    }
     @JvmStatic fun zoomFov(fov: Float): Float = adm.ec.features.player.Camera.computeZoomFov(fov)
     @JvmStatic fun onZoomScroll(yOffset: Double): Boolean = adm.ec.features.player.Camera.handleZoomScroll(yOffset)
 

@@ -2,6 +2,7 @@
 
 package adm.ec.features.impl.dungeon
 
+import adm.ec.settings.Setting
 import net.minecraft.world.entity.Entity
 
 object Mimic {
@@ -15,10 +16,13 @@ object Mimic {
 }
 
 object Highlight {
-    @JvmField var enabled: Boolean = false
-    fun hidesNonStarred(): Boolean = false
-    fun hidesTag(entity: Entity): Boolean = false
-    @JvmStatic fun hidesTeammateName(entity: Entity): Boolean = false
+    val enabled: Boolean get() = adm.ec.features.dungeon.Highlight.enabled
+    val settings: MutableList<Setting<*>> get() = adm.ec.features.dungeon.Highlight.settings
+    fun <S : Setting<*>> registerSetting(setting: S): S =
+        adm.ec.features.dungeon.Highlight.registerSetting(setting)
+    fun hidesNonStarred(): Boolean = adm.ec.features.dungeon.Highlight.hidesNonStarred()
+    fun hidesTag(entity: Entity): Boolean = adm.ec.features.dungeon.Highlight.hidesTag(entity)
+    @JvmStatic fun hidesTeammateName(entity: Entity): Boolean = adm.ec.features.dungeon.Highlight.hidesTeammateName(entity)
 }
 
 object DoorHighlight {

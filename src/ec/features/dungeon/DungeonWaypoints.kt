@@ -148,7 +148,7 @@ object DungeonWaypoints : Module(
                 modMessage("§cRemoved waypoint in §f$roomName")
             } else {
                 val col = when (waypointType.value) {
-                    WaypointType.NONE -> noneColor.value
+                    WaypointType.NONE -> nextColor.value
                     WaypointType.NORMAL -> normalColor.value
                     WaypointType.SECRET -> secretColor.value
                     WaypointType.ETHERWARP -> etherwarpColor.value

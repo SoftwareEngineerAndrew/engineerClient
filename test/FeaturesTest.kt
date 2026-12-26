@@ -1444,4 +1444,108 @@ class FeaturesTest {
             adm.ec.events.core.EventBus.removeOwner(com.engineerclient.dungeon.F7Boss)
         }
     }
+
+    @Test
+    fun dungeonPartyParsesAllHypixelTabFormats() {
+        val dp = adm.line.DungeonParty
+        try {
+            dp.reset()
+            dp.readTabLine("[245] PlayerA (Mage XL)")
+            dp.readTabLine("[120] [MVP+] PlayerB ⚚ (Archer 35)")
+            dp.readTabLine("[90] PlayerC (DEAD)")
+            dp.readTabLine("[10] GhostSlot (EMPTY)")
+            dp.readTabLine("Shadow Assassin 1.2M❤")
+            dp.readTabLine("Deaths: (1)")
+
+            assertEquals(3, dp.members.size)
+            assertEquals("Mage", dp.find("playera")?.clazz)
+            assertEquals(40, dp.find("PlayerA")?.level)
+            assertEquals("Archer", dp.find("PLAYERB")?.clazz)
+            assertEquals(35, dp.find("PlayerB")?.level)
+            assertTrue(dp.find("PlayerC")?.dead == true)
+            assertEquals(null, dp.find("GhostSlot"))
+        } finally {
+            dp.reset()
+        }
+    }
+
+    @Test
+    fun dungeonMapCalibrateIgnoresGreenCheckmarks() {
+        val tracker = adm.ec.features.map.DungeonMapItemTracker
+        try {
+            tracker.reset()
+            val colors = ByteArray(128 * 128)
+            // Small green checkmark cluster near top-left (should NOT break calibration)
+            for (z in 6..9) for (x in 6..9) colors[z * 128 + x] = 30
+            // Real 16x16 Entrance room square at (45, 25)
+            for (z in 25..40) for (x in 45..60) colors[z * 128 + x] = 30
+            assertTrue(tracker.calibrate(colors))
+        } finally {
+            tracker.reset()
+        }
+    }
+
+    @Test
+    fun dungeonMapTeammateFilterExcludesMobsEvenWhenPartyEmpty() {
+        val map = adm.ec.features.map.DungeonMap
+        val v2Npc = java.util.UUID.fromString("00000000-0000-2000-8000-000000000001")
+        val v4Other = java.util.UUID.fromString("11111111-1111-4111-8111-111111111111")
+        val v4Mate = java.util.UUID.fromString("22222222-2222-4222-8222-222222222222")
+
+        // When party is empty, nobody non-self may be rendered as a teammate
+        assertFalse(map.isValidTeammatePlayer(v4Mate, "Teammate", emptyMap()))
+        assertFalse(map.isValidTeammatePlayer(v2Npc, "Shadow Assassin", emptyMap()))
+
+        val party = mapOf("Teammate" to adm.line.DungeonParty.Member("Teammate", "Mage", 40, false))
+        assertTrue(map.isValidTeammatePlayer(v4Mate, "teammate", party))
+        assertFalse(map.isValidTeammatePlayer(v2Npc, "Teammate", party))
+        assertFalse(map.isValidTeammatePlayer(v4Other, "RandomNPC", party))
+    }
+
+    @Test
+    fun highlightModuleDelegatesThroughBridge() {
+        val real = adm.ec.features.dungeon.Highlight
+        val bridge = adm.ec.features.impl.dungeon.Highlight
+        val prevEn = real.enabled
+        val prevHide = real.hideNonStarred.value
+        try {
+            real.setEnabled(true)
+            assertTrue(bridge.enabled)
+            real.hideNonStarred.value = true
+            assertTrue(bridge.hidesNonStarred())
+            real.setEnabled(false)
+            assertFalse(bridge.enabled)
+            assertFalse(bridge.hidesNonStarred())
+        } finally {
+            real.hideNonStarred.value = prevHide
+            real.setEnabled(prevEn)
+        }
+    }
+
+    @Test
+    fun cameraRidingBridgeSyncsFixes() {
+        val cam = adm.ec.features.player.Camera
+        val bridge = adm.ec.features.impl.render.Camera
+        val fixSetting = cam.settings.first { it.name == "Fix Riding Camera" } as adm.ec.settings.impl.BooleanSetting
+        val delaySetting = cam.settings.first { it.name == "Riding Input Delay Fix" } as adm.ec.settings.impl.BooleanSetting
+        val prevEn = cam.enabled
+        val prevFix = fixSetting.value
+        val prevDelay = delaySetting.value
+        try {
+            fixSetting.value = true
+            delaySetting.value = true
+            cam.setEnabled(true)
+            assertTrue(bridge.enabled)
+            assertTrue(bridge.fixRidingCamera)
+            assertTrue(bridge.ridingInputDelayFix)
+            cam.setEnabled(false)
+            assertFalse(bridge.enabled)
+            assertFalse(bridge.fixRidingCamera)
+            assertFalse(bridge.ridingInputDelayFix)
+        } finally {
+            fixSetting.value = prevFix
+            delaySetting.value = prevDelay
+            cam.setEnabled(prevEn)
+        }
+    }
 }
