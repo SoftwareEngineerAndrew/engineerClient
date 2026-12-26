@@ -104,6 +104,10 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }
         runCatching { com.engineerclient.performance.AeternaModule.installEngineSync() }
             .onFailure { adm.ec.AdmMod.logger.warn("AeternaModule sync failed", it) }
+        runCatching { com.engineerclient.performance.ItemNameTagEngine.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("ItemNameTagEngine install failed", it) }
+        runCatching { com.engineerclient.performance.EntityEngine.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("EntityEngine install failed", it) }
         runCatching { com.engineerclient.culling.ChunkCulling.installEngineSync() }
             .onFailure { adm.ec.AdmMod.logger.warn("ChunkCulling sync failed", it) }
         runCatching { com.engineerclient.culling.EntityCulling.installEngineSync() }
