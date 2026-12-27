@@ -84,6 +84,7 @@ object Adm : ClientModInitializer {
     override fun onInitializeClient() {
         FastLaunch.markInit()
         Settings.load(features)
+        MenuSettings.syncApiConfig()
         Themes.applyTheme()
         runCatching { adm.ec.core.EngineerClientModules.registerAll() }
             .onFailure { adm.ec.AdmMod.logger.warn("EngineerClientModules register failed", it) }
@@ -123,6 +124,10 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("Terminals install failed", it) }
         runCatching { com.engineerclient.terminals.TerminalSection.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("TerminalSection install failed", it) }
+        runCatching { com.engineerclient.practice.TermInfo.init() }
+            .onFailure { adm.ec.AdmMod.logger.warn("TermInfo init failed", it) }
+        runCatching { adm.ec.skyblock.PartyUtils.init() }
+            .onFailure { adm.ec.AdmMod.logger.warn("PartyUtils init failed", it) }
         runCatching { com.engineerclient.splits.DungeonSplits.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("DungeonSplits install failed", it) }
         runCatching { com.engineerclient.dungeon.F7Boss.init() }
@@ -234,6 +239,9 @@ object Adm : ClientModInitializer {
                     .then(literal("launch").executes { FastLaunch.report(); 1 })
                     .then(literal("config").executes { ImportFeature.reportConfigPath(); 1 })
                     .then(buildImportCommand())
+                    .then(buildMenuKeyCommand())
+                    .then(buildApiCommand())
+                    .then(buildEwpCommand("ewp"))
                     .then(
                         literal("perf")
                             .executes {
@@ -283,17 +291,24 @@ object Adm : ClientModInitializer {
             }
             d.register(
                 literal("dt")
-                    .executes { DungeonQueue.setDowntime(""); 1 }
+                    .executes {
+                        DungeonQueue.setDowntime("")
+                        com.engineerclient.dungeon.DungeonQueue.setDowntime("")
+                        1
+                    }
                     .then(argument("reason", StringArgumentType.greedyString()).executes { ctx ->
                         val reason = StringArgumentType.getString(ctx, "reason").trim()
                         if (reason.equals("clear", ignoreCase = true) || reason.equals("off", ignoreCase = true)) {
                             DungeonQueue.clearDowntime()
+                            com.engineerclient.dungeon.DungeonQueue.clearDowntime()
                         } else {
                             DungeonQueue.setDowntime(reason)
+                            com.engineerclient.dungeon.DungeonQueue.setDowntime(reason)
                         }
                         1
                     })
             )
+            d.register(buildEwpCommand("ewp"))
             d.register(
                 literal("wp")
                     .executes { Waypoints.list(); 1 }
@@ -346,7 +361,8 @@ object Adm : ClientModInitializer {
             com.engineerclient.skyblock.pv.PvCommand.register(d)
         }
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
-            val down = mc.gui.screen() == null && InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)
+            val mk = MenuSettings.menuKeyCode()
+            val down = mk > 0 && mc.gui.screen() == null && InputConstants.isKeyDown(mk)
             if (down && !rshiftDown) open = true
             rshiftDown = down
             if (openHud) { openHud = false; mc.gui.setScreen(MenuScreen(HudEditor)) }
@@ -402,4 +418,89 @@ object Adm : ClientModInitializer {
             .then(literal("devonian").executes { runFor(ImportFeature.Source.DEVONIAN) })
             .then(literal("blade").executes { runFor(ImportFeature.Source.BLADE) })
     }
+
+    private fun buildMenuKeyCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("menukey")
+            .executes {
+                adm.kit.Alert.chat("Menu key: §e${MenuSettings.menuKeyName()}§f. Use §e/adm menukey <rshift|insert|f8|none|keycode>§f.")
+                1
+            }
+            .then(argument("key", StringArgumentType.word()).executes { ctx ->
+                val raw = StringArgumentType.getString(ctx, "key").trim().lowercase()
+                val code = when (raw) {
+                    "none", "off", "unbind", "clear", "0" -> 0
+                    "rshift", "rightshift" -> InputConstants.KEY_RSHIFT
+                    "lshift", "leftshift" -> InputConstants.KEY_LSHIFT
+                    "rctrl", "rightctrl" -> InputConstants.KEY_RCONTROL
+                    "lctrl", "leftctrl" -> InputConstants.KEY_LCONTROL
+                    "ralt", "rightalt" -> InputConstants.KEY_RALT
+                    "lalt", "leftalt" -> InputConstants.KEY_LALT
+                    "insert", "ins" -> InputConstants.KEY_INSERT
+                    "home" -> InputConstants.KEY_HOME
+                    "end" -> InputConstants.KEY_END
+                    "f6" -> InputConstants.KEY_F6
+                    "f7" -> InputConstants.KEY_F7
+                    "f8" -> InputConstants.KEY_F8
+                    "f9" -> InputConstants.KEY_F9
+                    "f10" -> InputConstants.KEY_F10
+                    "f11" -> InputConstants.KEY_F11
+                    else -> raw.toIntOrNull() ?: run {
+                        adm.kit.Alert.chat("Unknown key §c$raw§f. Try rshift, insert, f8, none, or a GLFW key code.")
+                        return@executes 1
+                    }
+                }
+                MenuSettings.setMenuKey(code)
+                adm.kit.Alert.chat("Menu key set to §e${MenuSettings.menuKeyName()}§f.")
+                1
+            })
+
+    private fun buildApiCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("api")
+            .executes {
+                val url = MenuSettings.apiProxyUrlSetting.value.ifBlank { "(not set)" }
+                val hasKey = MenuSettings.hypixelApiKeySetting.value.isNotBlank()
+                adm.kit.Alert.chat("API Proxy URL: §b$url §7| Direct key: ${if (hasKey) "§aset" else "§7none"}")
+                adm.kit.Alert.chat("Use §e/adm api url <url>§f, §e/adm api key <key>§f, or §e/adm api clear§f.")
+                1
+            }
+            .then(literal("status").executes {
+                val url = MenuSettings.apiProxyUrlSetting.value.ifBlank { "(not set)" }
+                val hasKey = MenuSettings.hypixelApiKeySetting.value.isNotBlank()
+                adm.kit.Alert.chat("API Proxy URL: §b$url §7| Direct key: ${if (hasKey) "§aset" else "§7none"}")
+                1
+            })
+            .then(literal("url").then(argument("url", StringArgumentType.greedyString()).executes { ctx ->
+                val url = StringArgumentType.getString(ctx, "url").trim()
+                MenuSettings.apiProxyUrlSetting.value = url
+                adm.ec.utils.network.hypixelapi.RequestUtils.clearCaches()
+                adm.kit.Alert.chat("API Proxy URL set to §b$url§f.")
+                1
+            }))
+            .then(literal("key").then(argument("key", StringArgumentType.greedyString()).executes { ctx ->
+                val key = StringArgumentType.getString(ctx, "key").trim()
+                MenuSettings.hypixelApiKeySetting.value = key
+                adm.ec.utils.network.hypixelapi.RequestUtils.clearCaches()
+                adm.kit.Alert.chat("Hypixel API key saved locally (never embedded in mod).")
+                1
+            }))
+            .then(literal("clear").executes {
+                MenuSettings.apiProxyUrlSetting.value = ""
+                MenuSettings.hypixelApiKeySetting.value = ""
+                adm.ec.utils.network.hypixelapi.RequestUtils.clearCaches()
+                adm.kit.Alert.chat("Cleared API proxy URL and local key.")
+                1
+            })
+
+    private fun buildEwpCommand(name: String): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal(name)
+            .executes { adm.ec.features.dungeon.DungeonWaypoints.listCurrentEtherwarps(); 1 }
+            .then(literal("add").executes { adm.ec.features.dungeon.DungeonWaypoints.quickToggleEtherwarpAtCrosshair(); 1 })
+            .then(literal("undo").executes { adm.ec.features.dungeon.DungeonWaypoints.undoLastEtherwarp(); 1 })
+            .then(literal("clear").executes { adm.ec.features.dungeon.DungeonWaypoints.clearCurrentEtherwarps(); 1 })
+            .then(literal("list").executes { adm.ec.features.dungeon.DungeonWaypoints.listCurrentEtherwarps(); 1 })
+            .then(literal("export").executes { adm.ec.features.dungeon.DungeonWaypoints.exportCurrentRoomBase64(); 1 })
+            .then(literal("import").then(argument("code", StringArgumentType.greedyString()).executes { ctx ->
+                adm.ec.features.dungeon.DungeonWaypoints.importRoomBase64(StringArgumentType.getString(ctx, "code"))
+                1
+            }))
 }

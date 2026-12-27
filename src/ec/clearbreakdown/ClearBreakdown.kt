@@ -13,7 +13,9 @@ import adm.ec.events.core.on
 import adm.ec.events.core.onReceive
 import adm.ec.features.impl.boss.ExtraStats
 import adm.ec.utils.hexText
+import adm.ec.utils.noControlCodes
 import adm.ec.utils.network.hypixelapi.RequestUtils
+import adm.ec.utils.sendCommand
 import adm.ec.skyblock.DungeonClass
 import adm.ec.skyblock.DungeonUtils
 import kotlinx.coroutines.async
@@ -41,8 +43,8 @@ object ClearBreakdown {
 
     private const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
     private val endLine = Regex("^\\s*(?:Master Mode )?(?:The )?Catacombs - (?:Entrance|Floor .{1,3})$")
-    private val ownLine = Regex("^\\s*Secrets Found: (\\d+)$")
-    private val deathLine = Regex("☠ (\\w{1,16}) (.+) and became a ghost\\.$")
+    private val ownLine = Regex("""Secrets Found:\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val deathLine = Regex("""☠\s*(\w{1,16})\s+(.+)\s+and became a ghost\.$""")
 
     // fresh per run: late API answer lands in own run
     private class Run {
@@ -55,6 +57,7 @@ object ClearBreakdown {
         var inBoss = false
         var endMs = 0L
         var summaries = 0
+        @Volatile var extraStatsRequested = false
         @Volatile var totalsIn = false
         var clears: ClearCredit? = null
         var secrets: SecretCredit? = null
@@ -82,9 +85,15 @@ object ClearBreakdown {
         // read from network like Splits: chat cleaners can't hide run lines
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay || !DungeonUtils.inDungeons) return@onReceive
-            val text = content.string
-            if (text != MORT && !text.endsWith(" and became a ghost.") && !text.contains("Catacombs - ") && !text.contains("Secrets Found: ")) return@onReceive
-            mc.execute { EngineerClient.safely("clear breakdown chat") { onChat(text) } }
+            val text = content.string.noControlCodes
+            val trimmed = text.trim()
+            if (trimmed != MORT &&
+                trimmed != "> EXTRA STATS <" &&
+                !trimmed.endsWith(" and became a ghost.") &&
+                !trimmed.contains("Catacombs - ") &&
+                !trimmed.contains("Secrets Found:", ignoreCase = true)
+            ) return@onReceive
+            mc.execute { EngineerClient.safely("clear breakdown chat") { onChat(trimmed) } }
         }
 
         on<TickEvent.End> { EngineerClient.safely("clear breakdown tick") { tick() } }
@@ -110,7 +119,14 @@ object ClearBreakdown {
             return
         }
         val r = run ?: return
-        if (text.contains("Secrets Found: ")) ownLine.find(text)?.let { r.own = it.groupValues[1].toIntOrNull() }
+        if (text == "> EXTRA STATS <") {
+            if (!r.extraStatsRequested && r.own == null) {
+                r.extraStatsRequested = true
+                sendCommand("showextrastats")
+            }
+            return
+        }
+        if (text.contains("Secrets Found:", ignoreCase = true)) ownLine.find(text)?.let { r.own = it.groupValues[1].toIntOrNull() }
         else if (active && text.endsWith(" and became a ghost.")) deathLine.find(text)?.let { m ->
             val name = if (m.groupValues[1] == "You") me else m.groupValues[1]
             val cause = m.groupValues[2]
@@ -172,12 +188,27 @@ object ClearBreakdown {
         }
     }
 
-    private fun gained(r: Run, name: String): Int? {
-        if (name == me) r.own?.let { return it }
-        val after = r.latest[name] ?: return null
-        val was = r.before[name] ?: return null
-        return (after - was).coerceAtLeast(0L).toInt()
+    internal fun resolveGained(
+        isSelf: Boolean,
+        own: Int?,
+        before: Long?,
+        after: Long?,
+        seenCount: Int?,
+    ): Int? {
+        if (isSelf && own != null) return own
+        val apiDiff = if (after != null && before != null) (after - before).coerceAtLeast(0L).toInt() else null
+        if (apiDiff != null) return apiDiff
+        if (isSelf) return seenCount ?: 0
+        return seenCount?.takeIf { it > 0 }
     }
+
+    private fun gained(r: Run, name: String): Int? = resolveGained(
+        isSelf = name.equals(me, ignoreCase = true),
+        own = r.own,
+        before = r.before[name],
+        after = r.latest[name],
+        seenCount = r.secrets?.seenBy(name),
+    )
 
     private fun post(r: Run) {
         val totals = r.members.keys.associateWith { gained(r, it) }

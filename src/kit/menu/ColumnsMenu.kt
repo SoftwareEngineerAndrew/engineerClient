@@ -1,10 +1,5 @@
 package adm.kit.menu
 
-import adm.kit.Choice
-import adm.kit.Colour
-import adm.kit.Feature
-import adm.kit.Num
-import adm.kit.Setting
 import adm.kit.Settings
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
@@ -13,15 +8,16 @@ object ColumnsMenu : Menu {
     override val id = "columns"
     override val label = "Columns"
 
-    private const val COL_W = 136
-    private const val HDR_H = 20
-    private const val ROW_H = 18
-    private const val SUB_H = 16
-    private const val GAP = 8
-    private const val PAD = 6
-    private const val SEARCH_W = 140
-    private const val SEARCH_H = 18
-    private const val SWITCH_H = 16
+    // Sized so all 7 columns fit cleanly on a single row at 1920x1080 GUI scale 2 (960px wide).
+    private const val COL_W = 124
+    private const val HDR_H = 16
+    private const val ROW_H = 14
+    private const val SUB_H = 13
+    private const val GAP = 5
+    private const val PAD = 5
+    private const val SEARCH_W = 156
+    private const val SEARCH_H = 15
+    private const val SWITCH_H = 14
 
     private class ColState(var x: Int, var y: Int, var open: Boolean = true, var scroll: Int = 0)
 
@@ -45,11 +41,13 @@ object ColumnsMenu : Menu {
         query = ""
         searchFocused = false
         dragTab = null
+        InlineSettings.clearInteraction()
         loadCols()
     }
 
     override fun close() {
         dragTab = null
+        InlineSettings.clearInteraction()
         saveCols()
     }
 
@@ -63,13 +61,13 @@ object ColumnsMenu : Menu {
         }
         val missing = tabs.any { it.name !in cols }
         if (missing) {
-            val perRow = ((w - 20 + GAP) / (COL_W + GAP)).coerceAtLeast(1)
+            val perRow = ((w - 16 + GAP) / (COL_W + GAP)).coerceAtLeast(1)
             val rowCount = (tabs.size + perRow - 1) / perRow
             val usedCols = minOf(tabs.size, perRow)
             val totalW = usedCols * COL_W + (usedCols - 1) * GAP
-            val startX = ((w - totalW) / 2).coerceAtLeast(10)
-            val rowStep = ((h - 64) / rowCount.coerceAtLeast(1)).coerceIn(84, 180)
-            val startY = 26
+            val startX = ((w - totalW) / 2).coerceAtLeast(8)
+            val rowStep = ((h - 60) / rowCount.coerceAtLeast(1)).coerceIn(80, 170)
+            val startY = 24
             for ((i, t) in tabs.withIndex()) {
                 val r = i / perRow
                 val cIdx = i % perRow
@@ -103,33 +101,27 @@ object ColumnsMenu : Menu {
         if (query.isBlank()) tab.entries
         else tab.entries.filter { MenuSearch.matches(it, query) }
 
-    private fun visibleSettings(f: Feature?): List<Setting<*>> {
-        if (f == null) return emptyList()
-        val out = ArrayList<Setting<*>>()
-        for (s in f.settings.values) {
-            if (s.visible && (s.default is Boolean || s.options.isNotEmpty() || s is Colour)) out += s
-        }
-        return out
-    }
-
-    private fun editorFor(f: Feature?): Menu? {
-        if (f == null) return null
-        MenuHost.editors[f.id]?.let { return it }
-        return if (f.settings.values.any { it is Num || it is Colour }) FeatureEditor(f) else null
-    }
-
-    private fun hasEditor(f: Feature?) = editorFor(f) != null
-
     private fun contentHeight(entries: List<Layout.Entry>): Int {
         var sum = 0
         for (e in entries) {
             sum += ROW_H
             if (e.feature != null && e.feature.id in expanded) {
-                sum += visibleSettings(e.feature).size * SUB_H
-                if (hasEditor(e.feature)) sum += SUB_H
+                sum += InlineSettings.rowsFor(e.feature).size * SUB_H
             }
         }
         return sum
+    }
+
+    private fun maxBodyFor(st: ColState, screenH: Int): Int {
+        var limit = screenH - st.y - HDR_H - 34
+        for (other in cols.values) {
+            if (other === st) continue
+            val overlapX = other.x < st.x + COL_W && other.x + COL_W > st.x
+            if (overlapX && other.y > st.y + HDR_H + 20) {
+                limit = minOf(limit, other.y - st.y - HDR_H - 6)
+            }
+        }
+        return limit.coerceAtLeast(ROW_H)
     }
 
     private fun drawColumn(c: Canvas, tab: Layout.Tab, st: ColState, screenH: Int, mx: Int, my: Int) {
@@ -137,7 +129,7 @@ object ColumnsMenu : Menu {
         val x = st.x
         val y = st.y
         val entries = visibleEntries(tab)
-        val maxBody = (screenH - y - HDR_H - 38).coerceAtLeast(ROW_H)
+        val maxBody = maxBodyFor(st, screenH)
         val totalBody = if (st.open) contentHeight(entries) else 0
         val bodyH = minOf(totalBody, maxBody)
         val maxScroll = (totalBody - bodyH).coerceAtLeast(0)
@@ -153,127 +145,113 @@ object ColumnsMenu : Menu {
 
         val bodyTop = y + HDR_H
         val bodyBot = bodyTop + bodyH
-        c.fill(x + 1, bodyTop, x + COL_W - 1, bodyBot - 1, th.bg)
+        val hasScroll = totalBody > bodyH
+        val rowW = if (hasScroll) COL_W - 4 else COL_W - 2
+        val rowX = x + 1
+        c.fill(rowX, bodyTop, x + COL_W - 1, bodyBot - 1, th.bg)
+        val q = query.trim()
 
-        c.clip(x + 1, bodyTop, x + COL_W - 1, bodyBot - 1) {
+        c.clip(rowX, bodyTop, x + COL_W - 1, bodyBot - 1) {
             var cy = bodyTop - st.scroll
             for (e in entries) {
                 val f = e.feature
-                val subs = visibleSettings(f)
-                val ed = editorFor(f)
-                val expandable = subs.isNotEmpty() || ed != null
+                val rows = if (f != null && f.id in expanded) InlineSettings.rowsFor(f) else emptyList()
+                val expandable = InlineSettings.isExpandable(f)
                 val on = f?.enabled == true
                 if (cy + ROW_H > bodyTop && cy < bodyBot) {
                     val fill = if (on) th.surfaceOn else th.bg
-                    c.fill(x + 1, cy, x + COL_W - 1, cy + ROW_H, fill)
-                    if (on) c.fill(x + 1, cy, x + 3, cy + ROW_H, th.accent)
-                    if (f != null && inside(mx, my, x + 1, maxOf(cy, bodyTop), x + COL_W - 1, minOf(cy + ROW_H, bodyBot))) {
-                        c.fill(x + 1, cy, x + COL_W - 1, cy + ROW_H, th.hover)
+                    c.fill(rowX, cy, rowX + rowW, cy + ROW_H, fill)
+                    if (on) c.fill(rowX, cy, rowX + 2, cy + ROW_H, th.accent)
+                    if (f != null && inside(mx, my, rowX, maxOf(cy, bodyTop), rowX + rowW, minOf(cy + ROW_H, bodyBot))) {
+                        c.fill(rowX, cy, rowX + rowW, cy + ROW_H, th.hover)
                     }
-                    val label = fit(c, e.name, COL_W - 18)
+                    val label = fit(c, e.name, rowW - 14)
                     val col = if (f == null) th.dim else if (on) th.text else th.muted
-                    c.text(label, x + PAD + 1, cy + (ROW_H - c.line) / 2 + 1, col)
+                    c.text(label, rowX + PAD, cy + (ROW_H - c.line) / 2 + 1, col)
                     if (expandable) {
                         val mark = if (f!!.id in expanded) "-" else "+"
-                        c.text(mark, x + COL_W - PAD - c.width(mark), cy + (ROW_H - c.line) / 2 + 1, th.muted)
+                        c.text(mark, rowX + rowW - PAD - c.width(mark), cy + (ROW_H - c.line) / 2 + 1, th.muted)
                     }
                 }
                 cy += ROW_H
-                if (f != null && f.id in expanded && expandable) {
-                    for (s in subs) {
+                if (f != null && f.id in expanded && rows.isNotEmpty()) {
+                    for (row in rows) {
                         if (cy + SUB_H > bodyTop && cy < bodyBot) {
-                            c.fill(x + 1, cy, x + COL_W - 1, cy + SUB_H, th.header)
-                            if (inside(mx, my, x + 1, maxOf(cy, bodyTop), x + COL_W - 1, minOf(cy + SUB_H, bodyBot))) {
-                                c.fill(x + 1, cy, x + COL_W - 1, cy + SUB_H, th.hover)
+                            val hov = inside(mx, my, rowX, maxOf(cy, bodyTop), rowX + rowW, minOf(cy + SUB_H, bodyBot))
+                            val hi = q.isNotEmpty() && when (row) {
+                                is InlineSettings.Row.Ec -> row.setting.name.contains(q, ignoreCase = true)
+                                is InlineSettings.Row.Kit -> row.setting.label.contains(q, ignoreCase = true)
+                                else -> false
                             }
-                            if (s.default is Boolean) {
-                                val v = s.value as Boolean
-                                val bx = x + PAD + 2
-                                val by = cy + (SUB_H - 7) / 2
-                                c.border(bx, by, bx + 7, by + 7, if (v) th.accent else th.dim)
-                                if (v) c.fill(bx + 2, by + 2, bx + 5, by + 5, th.accent)
-                                val slabel = fit(c, s.label, COL_W - PAD - 16)
-                                c.text(slabel, bx + 11, cy + (SUB_H - c.line) / 2 + 1, if (v) th.text else th.muted)
-                            } else if (s is Colour) {
-                                val sx = x + COL_W - PAD - 10
-                                val sy = cy + (SUB_H - 10) / 2
-                                val slabel = fit(c, s.label, COL_W - PAD * 2 - 16)
-                                c.text(slabel, x + PAD + 2, cy + (SUB_H - c.line) / 2 + 1, th.muted)
-                                c.fill(sx, sy, sx + 10, sy + 10, s.value)
-                                c.border(sx, sy, sx + 10, sy + 10, th.border)
-                            } else {
-                                val v = s.value.toString()
-                                val vw = c.width(v)
-                                val slabel = fit(c, s.label, COL_W - PAD * 2 - vw - 6)
-                                c.text(slabel, x + PAD + 2, cy + (SUB_H - c.line) / 2 + 1, th.muted)
-                                c.text(v, x + COL_W - PAD - vw, cy + (SUB_H - c.line) / 2 + 1, th.accent)
-                            }
-                        }
-                        cy += SUB_H
-                    }
-                    if (ed != null) {
-                        if (cy + SUB_H > bodyTop && cy < bodyBot) {
-                            c.fill(x + 1, cy, x + COL_W - 1, cy + SUB_H, th.header)
-                            if (inside(mx, my, x + 1, maxOf(cy, bodyTop), x + COL_W - 1, minOf(cy + SUB_H, bodyBot))) {
-                                c.fill(x + 1, cy, x + COL_W - 1, cy + SUB_H, th.hover)
-                            }
-                            c.text("Advanced", x + PAD + 2, cy + (SUB_H - c.line) / 2 + 1, th.accent)
-                            c.text(">", x + COL_W - PAD - c.width(">"), cy + (SUB_H - c.line) / 2 + 1, th.muted)
+                            InlineSettings.drawRow(c, row, rowX, cy, rowW, SUB_H, hov, th, compact = true, highlighted = hi)
                         }
                         cy += SUB_H
                     }
                 }
             }
         }
+        if (hasScroll) {
+            val trackX = x + COL_W - 3
+            c.fill(trackX, bodyTop, trackX + 2, bodyBot - 1, th.header)
+            val thumbH = maxOf(10, (bodyH.toFloat() / totalBody.toFloat() * (bodyH - 1)).toInt())
+            val thumbY = bodyTop + (st.scroll.toFloat() / maxScroll.coerceAtLeast(1).toFloat() * (bodyH - 1 - thumbH)).toInt()
+            c.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, th.accent)
+        }
     }
 
     private fun drawSearch(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
         val sx = (w - SEARCH_W) / 2
-        val sy = h - SEARCH_H - 12
+        val sy = h - SEARCH_H - 10
         c.fill(sx, sy, sx + SEARCH_W, sy + SEARCH_H, th.header)
         c.border(sx, sy, sx + SEARCH_W, sy + SEARCH_H, if (searchFocused) th.accent else th.border)
         if (inside(mx, my, sx, sy, sx + SEARCH_W, sy + SEARCH_H)) c.fill(sx + 1, sy + 1, sx + SEARCH_W - 1, sy + SEARCH_H - 1, th.hover)
-        val shown = if (query.isEmpty()) "Search" else query
+        val shown = if (query.isEmpty()) "Search" else fit(c, query, SEARCH_W - 22)
         val col = if (query.isEmpty()) th.dim else th.text
         val tw = c.width(shown)
         c.text(shown, sx + (SEARCH_W - tw) / 2, sy + (SEARCH_H - c.line) / 2 + 1, col)
+        if (query.isNotEmpty()) {
+            c.text("x", sx + SEARCH_W - 10, sy + (SEARCH_H - c.line) / 2 + 1, th.muted)
+        }
     }
 
     private fun drawSwitcher(c: Canvas, w: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
         val txt = "UI: $label"
-        swW = c.width(txt) + 12
-        swX = w - swW - 8
-        swY = 6
+        swW = c.width(txt) + 10
+        swX = w - swW - 6
+        swY = 5
         c.fill(swX, swY, swX + swW, swY + SWITCH_H, th.header)
         c.border(swX, swY, swX + swW, swY + SWITCH_H, th.border)
         if (inside(mx, my, swX, swY, swX + swW, swY + SWITCH_H)) c.fill(swX + 1, swY + 1, swX + swW - 1, swY + SWITCH_H - 1, th.hover)
-        c.text(txt, swX + 6, swY + (SWITCH_H - c.line) / 2 + 1, th.muted)
+        c.text(txt, swX + 5, swY + (SWITCH_H - c.line) / 2 + 1, th.muted)
 
         val htxt = "Edit HUD"
-        hudW = c.width(htxt) + 12
+        hudW = c.width(htxt) + 10
         hudX = swX - hudW - 4
         c.fill(hudX, swY, hudX + hudW, swY + SWITCH_H, th.header)
         c.border(hudX, swY, hudX + hudW, swY + SWITCH_H, th.border)
         if (inside(mx, my, hudX, swY, hudX + hudW, swY + SWITCH_H)) c.fill(hudX + 1, swY + 1, hudX + hudW - 1, swY + SWITCH_H - 1, th.hover)
-        c.text(htxt, hudX + 6, swY + (SWITCH_H - c.line) / 2 + 1, th.accent)
+        c.text(htxt, hudX + 5, swY + (SWITCH_H - c.line) / 2 + 1, th.accent)
     }
 
     override fun click(x: Int, y: Int, right: Boolean) {
         if (inside(x, y, hudX, swY, hudX + hudW, swY + SWITCH_H)) {
+            InlineSettings.clearInteraction()
             MenuHost.push(HudEditor)
             return
         }
         if (inside(x, y, swX, swY, swX + swW, swY + SWITCH_H)) {
+            InlineSettings.clearInteraction()
             MenuHost.cycle()
             return
         }
         val sx = (lastW - SEARCH_W) / 2
-        val sy = lastH - SEARCH_H - 12
+        val sy = lastH - SEARCH_H - 10
         if (inside(x, y, sx, sy, sx + SEARCH_W, sy + SEARCH_H)) {
+            InlineSettings.clearInteraction()
             searchFocused = true
-            if (right) query = ""
+            if (right || (query.isNotEmpty() && x >= sx + SEARCH_W - 14)) query = ""
             return
         }
         searchFocused = false
@@ -288,6 +266,7 @@ object ColumnsMenu : Menu {
 
             if (inside(x, y, cx, cy0, cx + COL_W, cy0 + HDR_H)) {
                 raise(name)
+                InlineSettings.clearInteraction()
                 if (right) {
                     st.open = !st.open
                     st.scroll = 0
@@ -302,26 +281,26 @@ object ColumnsMenu : Menu {
 
             if (!st.open) continue
             val entries = visibleEntries(tab)
-            val maxBody = (lastH - cy0 - HDR_H - 38).coerceAtLeast(ROW_H)
-            val bodyH = minOf(contentHeight(entries), maxBody)
+            val maxBody = maxBodyFor(st, lastH)
+            val totalBody = contentHeight(entries)
+            val bodyH = minOf(totalBody, maxBody)
             val bodyTop = cy0 + HDR_H
             val bodyBot = bodyTop + bodyH
             if (!inside(x, y, cx, bodyTop, cx + COL_W, bodyBot)) continue
 
             raise(name)
+            val rowW = if (totalBody > bodyH) COL_W - 4 else COL_W - 2
+            val rowX = cx + 1
             var cy = bodyTop - st.scroll
             for (e in entries) {
                 val f = e.feature
-                val subs = visibleSettings(f)
-                val ed = editorFor(f)
-                val expandable = subs.isNotEmpty() || ed != null
+                val rows = if (f != null && f.id in expanded) InlineSettings.rowsFor(f) else emptyList()
+                val expandable = InlineSettings.isExpandable(f)
                 if (y in cy until (cy + ROW_H)) {
+                    InlineSettings.clearInteraction()
                     if (f != null) {
                         if (right) {
-                            if (query.isNotBlank() && ed != null && !MenuSearch.match(e, query)?.matchedSettings.isNullOrEmpty()) {
-                                MenuSearch.applyFilterToEditor(ed, query)
-                                MenuHost.push(ed)
-                            } else if (expandable) {
+                            if (expandable) {
                                 if (!expanded.add(f.id)) expanded.remove(f.id)
                             }
                         } else {
@@ -331,30 +310,28 @@ object ColumnsMenu : Menu {
                     return
                 }
                 cy += ROW_H
-                if (f != null && f.id in expanded && expandable) {
-                    for (s in subs) {
+                if (f != null && f.id in expanded && rows.isNotEmpty()) {
+                    for (row in rows) {
                         if (y in cy until (cy + SUB_H)) {
-                            clickSetting(s, right)
-                            return
-                        }
-                        cy += SUB_H
-                    }
-                    if (ed != null) {
-                        if (y in cy until (cy + SUB_H)) {
-                            MenuSearch.applyFilterToEditor(ed, query)
-                            MenuHost.push(ed)
+                            InlineSettings.clickRow(row, x, rowX, rowW, right, compact = true)
                             return
                         }
                         cy += SUB_H
                     }
                 }
             }
+            InlineSettings.clearInteraction()
             return
         }
+        InlineSettings.clearInteraction()
     }
 
     override fun drag(x: Int, y: Int, right: Boolean) {
         if (right) return
+        if (InlineSettings.draggingEcNum != null || InlineSettings.draggingKitNum != null) {
+            InlineSettings.drag(x)
+            return
+        }
         val name = dragTab ?: return
         val st = cols[name] ?: return
         st.x = (x - dragOffX).coerceIn(4, (lastW - COL_W - 4).coerceAtLeast(4))
@@ -362,6 +339,7 @@ object ColumnsMenu : Menu {
     }
 
     override fun release(x: Int, y: Int, right: Boolean) {
+        InlineSettings.release()
         if (dragTab != null) {
             dragTab = null
             saveCols()
@@ -376,11 +354,11 @@ object ColumnsMenu : Menu {
             val st = cols[name] ?: continue
             if (!st.open) continue
             val entries = visibleEntries(tab)
-            val maxBody = (lastH - st.y - HDR_H - 38).coerceAtLeast(ROW_H)
+            val maxBody = maxBodyFor(st, lastH)
             val totalBody = contentHeight(entries)
             val bodyH = minOf(totalBody, maxBody)
             if (inside(x, y, st.x, st.y, st.x + COL_W, st.y + HDR_H + bodyH)) {
-                st.scroll = (st.scroll - (amount * 18).toInt()).coerceIn(0, (totalBody - bodyH).coerceAtLeast(0))
+                st.scroll = (st.scroll - (amount * 16).toInt()).coerceIn(0, (totalBody - bodyH).coerceAtLeast(0))
                 return
             }
         }
@@ -389,7 +367,10 @@ object ColumnsMenu : Menu {
     internal fun setQueryForTest(s: String) { query = s; searchFocused = true }
     internal fun queryForTest(): String = query
 
+    override fun mouseButton(button: Int): Boolean = InlineSettings.mouseButton(button)
+
     override fun key(code: Int, ctrl: Boolean): Boolean {
+        if (InlineSettings.key(code, ctrl)) return true
         if (ctrl && code == InputConstants.KEY_F) {
             searchFocused = true
             return true
@@ -407,6 +388,7 @@ object ColumnsMenu : Menu {
     }
 
     override fun char(cp: Int): Boolean {
+        if (InlineSettings.char(cp)) return true
         if (cp == 8 || cp == 127) {
             if (query.isNotEmpty()) {
                 query = query.dropLast(1)
@@ -450,38 +432,7 @@ object ColumnsMenu : Menu {
         Settings.save()
     }
 
-    private fun fit(c: Canvas, s: String, w: Int): String {
-        if (c.width(s) <= w) return s
-        var t = s
-        while (t.isNotEmpty() && c.width("$t..") > w) t = t.dropLast(1)
-        return "$t.."
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun clickSetting(s: Setting<*>, right: Boolean) {
-        if (s.default is Boolean) {
-            val b = s as Setting<Boolean>
-            b.value = !b.value
-        } else if (s is Colour) {
-            MenuHost.push(
-                ColorPickerMenu(
-                    title = s.label,
-                    allowAlpha = true,
-                    defaultArgb = s.default,
-                    getColor = { s.value },
-                    setColor = { s.value = it },
-                    onSave = { Settings.save() },
-                )
-            )
-        } else if (s is Choice) {
-            s.step(if (right) -1 else 1)
-        } else if (s.options.isNotEmpty()) {
-            val c = s as Setting<String>
-            val idx = s.options.indexOf(c.value).coerceAtLeast(0)
-            val next = (idx + if (right) s.options.size - 1 else 1) % s.options.size
-            c.value = s.options[next]
-        }
-    }
+    private fun fit(c: Canvas, s: String, w: Int): String = InlineSettings.fit(c, s, w)
 
     private fun inside(x: Int, y: Int, x1: Int, y1: Int, x2: Int, y2: Int) = x in x1 until x2 && y in y1 until y2
 }

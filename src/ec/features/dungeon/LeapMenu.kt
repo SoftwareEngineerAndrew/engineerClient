@@ -24,8 +24,10 @@ import adm.ec.utils.noControlCodes
 import adm.ec.utils.sendCommand
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.resources.Identifier
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.Items
 
@@ -174,18 +176,29 @@ object LeapMenu : Module(
             val fillCol = if (hovered) brightenArgb(baseCol) else baseCol
             graphics.fill(r.x1, r.y1, r.x2, r.y2, fillCol)
             drawRectBorder(graphics, r, if (hovered) 0xFFFFFFFF.toInt() else ClassColors.colorFor(player.clazz).rgba)
-            val cx = (r.x1 + r.x2) / 2
+            val scale = renderScale.value.coerceIn(0.5f, 2.0f)
             val cy = (r.y1 + r.y2) / 2
-            val classLabel = player.clazz.name.lowercase().replaceFirstChar(Char::uppercase)
-            val mainText = if (onlyClasses.value) classLabel else player.name
-            val subText = if (onlyClasses.value) "" else classLabel
-            graphics.centeredText(font, mainText, cx, cy - (if (subText.isEmpty()) 4 else 9), 0xFFFFFFFF.toInt())
-            if (subText.isNotEmpty()) {
-                graphics.centeredText(font, subText, cx, cy + 3, 0xFFDDDDDD.toInt())
-            }
+            val faceSize = (34 * scale).toInt().coerceIn(18, (r.y2 - r.y1) - 14)
+            val faceX = r.x1 + (10 * scale).toInt()
+            val faceY = cy - faceSize / 2
+            val classBorder = ClassColors.colorFor(player.clazz).rgba
+            graphics.fill(faceX - 1, faceY - 1, faceX + faceSize + 1, faceY + faceSize + 1, classBorder)
+            val skinTex = resolveSkinTexture(player)
+            PlayerFaceExtractor.extractRenderState(graphics, skinTex, faceX, faceY, faceSize, true, false, -1)
+
             val keyLabel = cornerKeyHint(i)
-            if (keyLabel.isNotEmpty()) {
-                graphics.text(font, "§7[$keyLabel]", r.x1 + 6, r.y1 + 5, 0xFFCCCCCC.toInt(), true)
+            val keyBadge = if (keyLabel.isNotEmpty()) "§7[$keyLabel]" else ""
+            if (keyBadge.isNotEmpty()) {
+                graphics.text(font, keyBadge, r.x2 - font.width(keyBadge) - 5, r.y1 + 4, 0xFFCCCCCC.toInt(), true)
+            }
+            val textX = faceX + faceSize + (10 * scale).toInt()
+            val maxTextW = (r.x2 - textX - 6).coerceAtLeast(24)
+            val classLabel = player.clazz.name.lowercase().replaceFirstChar(Char::uppercase)
+            val mainText = fitText(font, if (onlyClasses.value) classLabel else player.name, maxTextW)
+            val subText = if (onlyClasses.value) "" else classLabel
+            graphics.text(font, mainText, textX, cy - (if (subText.isEmpty()) 4 else 9), 0xFFFFFFFF.toInt(), true)
+            if (subText.isNotEmpty()) {
+                graphics.text(font, subText, textX, cy + 3, 0xFFDDDDDD.toInt(), true)
             }
         }
         return true
@@ -251,7 +264,26 @@ object LeapMenu : Module(
         return false
     }
 
-    private fun cornerKeyHint(index: Int): String = when (keybindMode.value) {
+    internal fun resolveSkinTexture(player: DungeonPlayer): Identifier {
+        player.playerSkin?.body()?.texturePath()?.let { return it }
+        val conn = mc.connection
+        if (conn != null) {
+            conn.onlinePlayers.firstOrNull { it.profile.name.equals(player.name, ignoreCase = true) }
+                ?.skin?.body()?.texturePath()?.let { return it }
+        }
+        return com.engineerclient.misc.LeapOrder.skin(player.name).body().texturePath()
+    }
+
+    internal fun fitText(font: net.minecraft.client.gui.Font, text: String, maxWidth: Int): String {
+        if (font.width(text) <= maxWidth) return text
+        var trimmed = text
+        while (trimmed.isNotEmpty() && font.width("$trimmed…") > maxWidth) {
+            trimmed = trimmed.dropLast(1)
+        }
+        return if (trimmed.isEmpty()) text.take(1) else "$trimmed…"
+    }
+
+    internal fun cornerKeyHint(index: Int): String = when (keybindMode.value) {
         KeybindMode.CORNER -> when (index) {
             0 -> topLeftKey.value.displayName.string
             1 -> topRightKey.value.displayName.string

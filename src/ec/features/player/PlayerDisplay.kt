@@ -109,7 +109,7 @@ object PlayerDisplay : Module(
     ).withStateHash {
         if (!inSkyblockContext() || !separateOverflowMana || (hideZeroOverflow && ActionBarListener.overflowMana == 0)) 0L
         else EngineerHudCache.mix(ActionBarListener.overflowMana.toLong(), overflowColor.rgba xor (if (showIcons) 1 else 0))
-    }
+    }.withActiveWhen { separateOverflowMana }
     val overflowColor by ColorSetting("Overflow Mana Color", Colors.MINECRAFT_DARK_AQUA, allowAlpha = true, desc = "Color for Overflow Mana display.")
 
     val defenseHud by HUDSetting(

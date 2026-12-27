@@ -83,6 +83,14 @@ object DungeonMap : Module(
     val pendingRoomColor = +ColorSetting("Pending Room", Color(0xFF3E3E48.toInt()), true, desc = "Color for predicted unexplored rooms.").withDependency { roomColorsGroup.value }
     val unknownRoomColor = +ColorSetting("Unknown Room", Color(0xFF28282E.toInt()), true, desc = "Color for unknown/unclassified rooms.").withDependency { roomColorsGroup.value }
 
+    /** Replaces legacy bright cyan (#4ADCF8) imported pending room colors with neutral slate gray. */
+    fun sanitizeLegacyPendingColor() {
+        val c = pendingRoomColor.value.rgba
+        if ((c and 0x00FFFFFF) == 0x004ADCF8) {
+            pendingRoomColor.value = Color(0xFF3E3E48.toInt())
+        }
+    }
+
     // --- Door Colors group (1 + 5 = 6) ---
     val doorColorsGroup = +DropdownSetting("Door Colors", false, desc = "Colors for each dungeon door type.")
     val normalDoorColor = +ColorSetting("Normal Door", Color(0xFF6B3A11.toInt()), true, desc = "Color for normal unlocked doors.").withDependency { doorColorsGroup.value }
@@ -335,7 +343,7 @@ object DungeonMap : Module(
                 isMimic -> palette.roomColor(MapRoomKind.MIMIC)
                 explored -> palette.roomColor(baseKind)
                 onMap -> if (!legit && baseKind == MapRoomKind.BLOOD) dimArgb(palette.roomBlood) else palette.roomUnknown
-                else -> if (baseKind == MapRoomKind.BLOOD) dimArgb(palette.roomBlood) else palette.roomPending
+                else -> dimArgb(palette.roomColor(baseKind), 0.45f)
             }
             for (n in room.cells) {
                 if (n in 0..35) drawnCells[n] = true
@@ -499,11 +507,11 @@ object DungeonMap : Module(
         }
     }
 
-    private fun dimArgb(rgba: Int): Int {
+    private fun dimArgb(rgba: Int, factor: Float = 0.5f): Int {
         val a = rgba and 0xFF000000.toInt()
-        val r = ((rgba ushr 16) and 0xFF) / 2
-        val g = ((rgba ushr 8) and 0xFF) / 2
-        val b = (rgba and 0xFF) / 2
+        val r = (((rgba ushr 16) and 0xFF) * factor).roundToInt().coerceIn(0, 255)
+        val g = (((rgba ushr 8) and 0xFF) * factor).roundToInt().coerceIn(0, 255)
+        val b = ((rgba and 0xFF) * factor).roundToInt().coerceIn(0, 255)
         return a or (r shl 16) or (g shl 8) or b
     }
 
@@ -551,6 +559,11 @@ object DungeonMap : Module(
         val selfName = Core.youName.ifEmpty { self?.gameProfile?.name.orEmpty() }
         val seenNames = HashSet<String>(8)
 
+        val pt = runCatching { mc.deltaTracker.getGameTimeDeltaPartialTick(false) }.getOrDefault(1f)
+        val ptD = pt.toDouble()
+        DungeonMapItemTracker.pruneStaleLive()
+        DungeonMapItemTracker.smoothTrackedTeammates()
+
         for (player in level.players()) {
             val isSelf = player === self
             val pName = player.gameProfile.name
@@ -558,10 +571,10 @@ object DungeonMap : Module(
             if (!isSelf) {
                 if (!showTeammates.value || !isValidTeammatePlayer(player.uuid, pName, party)) continue
             }
-            val px = player.x
-            val pz = player.z
+            val px = net.minecraft.util.Mth.lerp(ptD, player.xo, player.x)
+            val pz = net.minecraft.util.Mth.lerp(ptD, player.zo, player.z)
             if (!MapGeometry.isInsideGrid(px, pz)) continue
-            val yaw = player.yRot
+            val yaw = net.minecraft.util.Mth.rotLerp(pt, player.yRotO, player.yRot)
             val member = DungeonParty.find(pName) ?: if (isSelf && selfName.isNotEmpty()) DungeonParty.find(selfName) else null
             val clazz = member?.clazz.orEmpty()
             val skin = (player as? AbstractClientPlayer)?.skin?.body()?.texturePath()
@@ -616,7 +629,7 @@ object DungeonMap : Module(
             if (pos != null && MapGeometry.isInsideGrid(pos.first, pos.second)) {
                 val member = if (selfName.isNotEmpty()) DungeonParty.find(selfName) else null
                 val skin = (self as? AbstractClientPlayer)?.skin?.body()?.texturePath()
-                val yaw = self?.yRot ?: if (Pose.yaw.isNaN()) 0f else Pose.yaw
+                val yaw = if (self != null) net.minecraft.util.Mth.rotLerp(pt, self.yRotO, self.yRot) else if (Pose.yaw.isNaN()) 0f else Pose.yaw
                 playerMarkers += MapPlayerMarker(
                     name = selfName.ifEmpty { "You" },
                     worldX = pos.first,
@@ -651,12 +664,22 @@ object DungeonMap : Module(
             val showHead = (m.skinId != null) && (!m.isSelf || ownPlayerHead.value)
 
             if (showHead && m.skinId != null) {
-                val hx = (mx - headPx / 2f).roundToInt()
-                val hz = (mz - headPx / 2f).roundToInt()
-                if (borderPx > 0) {
-                    g.fill(hx - borderPx, hz - borderPx, hx + headPx + borderPx, hz + headPx + borderPx, m.classColorRgba)
+                g.pose().pushMatrix()
+                try {
+                    g.pose().translate(mx, mz)
+                    val half = headPx * 0.5f
+                    val hx = (-headPx / 2f).roundToInt()
+                    val hz = (-headPx / 2f).roundToInt()
+                    if (borderPx > 0) {
+                        g.fill(hx - borderPx, hz - borderPx, hx + headPx + borderPx, hz + headPx + borderPx, m.classColorRgba)
+                    }
+                    PlayerFaceExtractor.extractRenderState(g, m.skinId, hx, hz, headPx, true, false, -1)
+                    // Draw a crisp directional facing chevron just outside the head border so yaw is always clear.
+                    val arrowColor = if (m.isSelf) 0xFFFFFFFF.toInt() else m.classColorRgba
+                    drawHeadFacingArrow(g, half + borderPx, m.yaw, arrowColor, outlineCol)
+                } finally {
+                    g.pose().popMatrix()
                 }
-                PlayerFaceExtractor.extractRenderState(g, m.skinId, hx, hz, headPx, true, false, -1)
             } else {
                 val col = if (m.isLcm) lcmCol else if (m.isSelf) 0xFFFFFFFF.toInt() else m.classColorRgba
                 drawPointer(g, mx, mz, m.yaw, col, outlineCol, pScale)
@@ -676,6 +699,33 @@ object DungeonMap : Module(
         }
     }
 
+    private fun drawHeadFacingArrow(
+        g: GuiGraphicsExtractor,
+        radius: Float,
+        yaw: Float,
+        fillRgba: Int,
+        outlineRgba: Int,
+    ) {
+        val hasOutline = (outlineRgba ushr 24) != 0
+        val rad = Math.toRadians(yaw.toDouble()).toFloat()
+        g.pose().pushMatrix()
+        try {
+            g.pose().rotate(rad)
+            val baseY = (radius + 0.5f).roundToInt()
+            val tipY = baseY + 3
+            val halfW = 2
+            for (dy in 0..3) {
+                val y = tipY - dy
+                val w = (halfW * dy) / 3
+                if (hasOutline) g.fill(-w - 1, y, w + 2, y + 1, outlineRgba)
+                if (dy in 1..3) g.fill(-w, y, w + 1, y + 1, fillRgba)
+            }
+            if (hasOutline) g.fill(-halfW - 1, baseY - 1, halfW + 2, baseY, outlineRgba)
+        } finally {
+            g.pose().popMatrix()
+        }
+    }
+
     private fun drawPointer(
         g: GuiGraphicsExtractor,
         cx: Float,
@@ -685,23 +735,33 @@ object DungeonMap : Module(
         outlineRgba: Int,
         scale: Float,
     ) {
-        val px = cx.roundToInt()
-        val pz = cz.roundToInt()
         val r = (2f * scale).roundToInt().coerceAtLeast(1)
         val hasOutline = (outlineRgba ushr 24) != 0
 
         when (pointerStyle.value) {
             PointerStyle.DOT -> {
-                if (hasOutline) g.fill(px - r - 1, pz - r - 1, px + r + 2, pz + r + 2, outlineRgba)
-                g.fill(px - r, pz - r, px + r + 1, pz + r + 1, fillRgba)
+                g.pose().pushMatrix()
+                try {
+                    g.pose().translate(cx, cz)
+                    if (hasOutline) g.fill(-r - 1, -r - 1, r + 2, r + 2, outlineRgba)
+                    g.fill(-r, -r, r + 1, r + 1, fillRgba)
+                } finally {
+                    g.pose().popMatrix()
+                }
             }
             PointerStyle.CROSS -> {
-                if (hasOutline) {
-                    g.fill(px - r - 2, pz - 1, px + r + 3, pz + 2, outlineRgba)
-                    g.fill(px - 1, pz - r - 2, px + 2, pz + r + 3, outlineRgba)
+                g.pose().pushMatrix()
+                try {
+                    g.pose().translate(cx, cz)
+                    if (hasOutline) {
+                        g.fill(-r - 2, -1, r + 3, 2, outlineRgba)
+                        g.fill(-1, -r - 2, 2, r + 3, outlineRgba)
+                    }
+                    g.fill(-r - 1, 0, r + 2, 1, fillRgba)
+                    g.fill(0, -r - 1, 1, r + 2, fillRgba)
+                } finally {
+                    g.pose().popMatrix()
                 }
-                g.fill(px - r - 1, pz, px + r + 2, pz + 1, fillRgba)
-                g.fill(px, pz - r - 1, px + 1, pz + r + 2, fillRgba)
             }
             PointerStyle.ARROW, PointerStyle.TRIANGLE -> {
                 // Minecraft yaw: 0 = +Z (south), 90 = -X (west), 180 = -Z (north), -90 = +X (east)
@@ -714,11 +774,11 @@ object DungeonMap : Module(
                     val tipY = (4f * s).roundToInt()
                     val backY = -(3f * s).roundToInt()
                     val halfW = (3f * s).roundToInt()
-                    // Draw a clean outlined directional triangle pointing along +Y (which rotates to (-sin yaw, cos yaw))
+                    // Pointed tip at tipY (dy = 0 -> w = 0), wide flat base at backY (dy = totalRows -> w = halfW).
                     val totalRows = (tipY - backY).coerceAtLeast(3)
                     for (dy in 0..totalRows) {
                         val t = dy.toFloat() / totalRows.toFloat()
-                        val w = (halfW * (1f - t)).roundToInt()
+                        val w = (halfW * t).roundToInt()
                         val y = tipY - dy
                         if (hasOutline) {
                             g.fill(-w - 1, y, w + 2, y + 1, outlineRgba)

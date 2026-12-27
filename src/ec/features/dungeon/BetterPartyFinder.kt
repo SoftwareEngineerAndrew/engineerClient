@@ -1,7 +1,6 @@
 package adm.ec.features.dungeon
 
 import adm.ec.AdmMod
-import adm.ec.events.GuiEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
 import adm.ec.events.core.on
@@ -14,9 +13,12 @@ import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.StringSelectorSetting
 import adm.ec.settings.impl.StringSetting
 import adm.ec.skyblock.DungeonClass
+import adm.ec.skyblock.DungeonUtils
+import adm.ec.skyblock.PartyUtils
 import adm.ec.utils.handlers.schedule
 import adm.ec.utils.loreString
 import adm.ec.utils.modMessage
+import adm.ec.utils.network.hypixelapi.HypixelData
 import adm.ec.utils.network.hypixelapi.RequestUtils
 import adm.ec.utils.noControlCodes
 import adm.ec.utils.sendCommand
@@ -26,10 +28,14 @@ import adm.kit.Feature
 import adm.kit.HudElement
 import adm.kit.HudEngine
 import adm.kit.HudPhase
+import com.engineerclient.gui.SlotPlan
+import io.github.aeterna.gui.TooltipCache
 import kotlinx.coroutines.launch
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
+import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import java.util.concurrent.ConcurrentHashMap
 
 object BetterPartyFinder : Module(
@@ -83,18 +89,36 @@ object BetterPartyFinder : Module(
     )
 
     private val statsCache = ConcurrentHashMap<String, PlayerStats>()
+    private val inFlightStats = ConcurrentHashMap.newKeySet<String>()
     private val kickedPlayers = ConcurrentHashMap.newKeySet<String>()
     private val hudFeature = object : Feature("ec_bpf_hud", enabled) {}
     @Volatile private var lastJoinedName: String = ""
     @Volatile private var lastPartySize: Int = 0
+    @Volatile private var slotEpochCounter: Long = 1L
 
     private val JOIN_RE = Regex("""Party Finder > (\S+) joined the dungeon group! \((.+?) Level (\d+)\)""", RegexOption.IGNORE_CASE)
-    private val CATA_REQ_RE = Regex("""Catacombs Level Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
-    private val CLASS_REQ_RE = Regex("""Class Level Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val PARTY_WITH_RE = Regex("""^You'll be partying with:\s*(.+)$""", RegexOption.IGNORE_CASE)
+    private val CATA_REQ_RE = Regex("""(?:Dungeon|Catacombs)\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val CLASS_REQ_RE = Regex("""Class\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val MEMBER_LINE_RE = Regex("""^\s*(\S+):\s*(Archer|Berserk|Healer|Mage|Tank)\s*\((\d+)\)""", RegexOption.IGNORE_CASE)
+    private val CORE_CLASSES = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
+
+    private fun currentPartySize(): Int = maxOf(PartyUtils.memberCount, lastPartySize).coerceIn(0, 5)
+
+    private fun isPartyFinderMenu(screen: AbstractContainerScreen<*>): Boolean {
+        val title = screen.title.string.noControlCodes
+        if (!title.contains("Party Finder", ignoreCase = true)) return false
+        val menu = screen.menu ?: return false
+        return if (menu.slots.size > 50) {
+            menu.getSlot(50).item.`is`(Items.NETHER_STAR) || title.equals("Party Finder", ignoreCase = true)
+        } else true
+    }
 
     init {
-        onToggle { hudFeature.enabled = it }
+        onToggle {
+            hudFeature.enabled = it
+            slotEpochCounter++
+        }
 
         val hud = HudElement(
             feature = hudFeature,
@@ -106,12 +130,37 @@ object BetterPartyFinder : Module(
             defaultScale = 1f,
             bossPhase = BossPhase.ALL,
             enabledWhen = { enabled && statsDisplay.value },
-            stateHash = { if (!enabled || !statsDisplay.value || lastJoinedName.isEmpty()) 0L else (lastJoinedName.hashCode() * 31L + statsCache.size) },
+            stateHash = {
+                if (!enabled || !statsDisplay.value) return@HudElement 0L
+                val size = currentPartySize()
+                if (size == 0 && lastJoinedName.isEmpty()) return@HudElement 0L
+                val s = statsCache[lastJoinedName.lowercase()]
+                var h = size.toLong()
+                h = h * 31L + lastJoinedName.hashCode()
+                h = h * 31L + (s?.secrets ?: -1)
+                h = h * 31L + (s?.magicalPower ?: -1)
+                h = h * 31L + ((s?.cataLevel ?: -1.0) * 10).toInt()
+                h = h * 31L + (s?.fetchedAtMs ?: 0L)
+                h
+            },
             bake = { canvas, example ->
-                val text = if (example) "PF: 4/5 | Last: Player (4200 sec)" else {
-                    val s = statsCache[lastJoinedName.lowercase()]
-                    if (s != null) "PF: $lastPartySize/5 | $lastJoinedName (${s.secrets}s, ${s.magicalPower} MP)"
-                    else "PF: $lastPartySize/5 | $lastJoinedName"
+                val text = if (example) "PF: 4/5 | Last: Player (4200s, 1100 MP)" else {
+                    val size = currentPartySize()
+                    val s = if (lastJoinedName.isNotEmpty()) statsCache[lastJoinedName.lowercase()] else null
+                    val statParts = ArrayList<String>(2)
+                    if (s != null) {
+                        if (s.secrets > 0) statParts.add("${s.secrets}s")
+                        if (s.magicalPower > 0) statParts.add("${s.magicalPower} MP")
+                    }
+                    buildString {
+                        append("PF: ").append(size).append("/5")
+                        if (lastJoinedName.isNotEmpty()) {
+                            append(" | ").append(lastJoinedName)
+                            if (statParts.isNotEmpty()) {
+                                append(" (").append(statParts.joinToString(", ")).append(')')
+                            }
+                        }
+                    }
                 }
                 val w = canvas.width(text)
                 canvas.text(text, 0, 0, 0xFF55FFFF.toInt())
@@ -120,22 +169,70 @@ object BetterPartyFinder : Module(
         )
         runCatching { HudEngine.register(hud) }
 
-        on<LevelEvent.Load> {
-            lastPartySize = 0
-            lastJoinedName = ""
-        }
+        SlotPlan.register(object : SlotPlan.Provider {
+            override val name = "BetterPartyFinder"
+
+            override fun epoch(screen: AbstractContainerScreen<*>): Long {
+                if (!enabled || !isPartyFinderMenu(screen)) return 0L
+                var e = slotEpochCounter
+                e = e * 31L + (if (canJoinHighlight.value) 1 else 0)
+                e = e * 31L + (if (showLevelReq.value) 2 else 0)
+                e = e * 31L + (if (showMemberCount.value) 4 else 0)
+                e = e * 31L + (if (showMissingClasses.value) 8 else 0)
+                e = e * 31L + (if (ignoreCataLevel.value) 16 else 0)
+                e = e * 31L + (if (ignoreClassLevel.value) 32 else 0)
+                e = e * 31L + (if (ignoreOwnClass.value) 64 else 0)
+                e = e * 31L + DungeonUtils.lastKnownClass.ordinal
+                e = e * 31L + DungeonUtils.currentDungeonPlayer.clazz.ordinal
+                return e
+            }
+
+            override fun decorate(
+                screen: AbstractContainerScreen<*>,
+                slot: Slot,
+                stack: ItemStack,
+                out: SlotPlan.Deco,
+            ) {
+                if (!enabled || stack.isEmpty || !isPartyFinderMenu(screen)) return
+                val info = parseListing(stack) ?: return
+
+                if (canJoinHighlight.value) {
+                    val fillCol = if (info.canJoin) 0x9055FF55.toInt() else 0x90FF5555.toInt()
+                    out.fill(0, 0, 16, 16, fillCol)
+                }
+                if (showLevelReq.value && info.cataReq > 0) {
+                    out.textOver("${info.cataReq}", 0.5f, 0.5f, 0.6f, 0xFFFFFF55.toInt())
+                }
+                if (showMemberCount.value && info.members.isNotEmpty()) {
+                    out.textOver("${info.members.size}/5", 0.5f, 10.5f, 0.6f, 0xFF55FFFF.toInt())
+                }
+                if (showMissingClasses.value && info.missing.isNotEmpty()) {
+                    val init = info.missing.joinToString("") { it.initial.toString() }
+                    val tx = (15.5f - init.length * 3.5f).coerceAtLeast(0.5f)
+                    out.textOver(init, tx, 0.5f, 0.55f, 0xFFFFAA00.toInt())
+                }
+            }
+        })
+
         on<LevelEvent.Unload> {
-            lastPartySize = 0
-            lastJoinedName = ""
+            // Keep party size across dungeon <-> hub transfers; only reset on actual party leave/disband.
         }
 
         on<MessageEvent> {
             val clean = text.noControlCodes.trim()
-            if (clean.contains("left the party.", ignoreCase = true) || clean.contains("has been removed from the party", ignoreCase = true)) {
-                lastPartySize = (lastPartySize - 1).coerceAtLeast(0)
+            PARTY_WITH_RE.matchEntire(clean)?.let { m ->
+                val count = m.groupValues[1].split(',').count { it.trim().isNotEmpty() }
+                if (count > 0) lastPartySize = (count + 1).coerceIn(1, 5)
                 return@on
             }
-            if (clean.contains("disbanded the party", ignoreCase = true) || clean.equals("You left the party.", ignoreCase = true)) {
+            if (clean.contains("left the party.", ignoreCase = true) || clean.contains("has been removed from the party", ignoreCase = true)) {
+                lastPartySize = (currentPartySize() - 1).coerceAtLeast(0)
+                return@on
+            }
+            if (clean.contains("disbanded the party", ignoreCase = true) ||
+                clean.equals("You left the party.", ignoreCase = true) ||
+                clean.contains("You have been kicked from the party", ignoreCase = true)
+            ) {
                 lastPartySize = 0
                 lastJoinedName = ""
                 return@on
@@ -145,52 +242,32 @@ object BetterPartyFinder : Module(
             val clazz = match.groupValues[2]
             val classLvl = match.groupValues[3].toIntOrNull() ?: 0
             lastJoinedName = playerName
-            lastPartySize = (lastPartySize + 1).coerceIn(1, 5)
+            lastPartySize = maxOf(PartyUtils.memberCount, lastPartySize + 1).coerceIn(1, 5)
 
             if (joinTitle.value) {
                 setTitle("§a$playerName joined", "§7$clazz $classLvl", fadeIn = 2, stay = 30, fadeOut = 6)
             }
-            if (partyFullTitle.value && lastPartySize >= 5) {
+            if (partyFullTitle.value && currentPartySize() >= 5) {
                 setTitle("§6Party Full!", "§a5/5 Ready", fadeIn = 2, stay = 35, fadeOut = 8)
             }
-            fetchAndCheck(playerName)
-        }
-
-        on<GuiEvent.DrawSlot> {
-            val container = screen as? AbstractContainerScreen<*> ?: return@on
-            if (!container.title.string.noControlCodes.contains("Party Finder", ignoreCase = true)) return@on
-            val stack = slot.item
-            if (stack.isEmpty) return@on
-
-            val info = parseListing(stack) ?: return@on
-            val x = slot.x
-            val y = slot.y
-
-            if (canJoinHighlight.value && info.canJoin) {
-                graphics.fill(x, y, x + 16, y + 16, 0x4455FF55)
-            }
-            if (showLevelReq.value && info.cataReq > 0) {
-                graphics.text(mc.font, "${info.cataReq}", x + 1, y + 1, 0xFFFFFF55.toInt(), true)
-            }
-            if (showMemberCount.value && info.members.isNotEmpty()) {
-                graphics.text(mc.font, "${info.members.size}/5", x + 1, y + 9, 0xFF55FFFF.toInt(), true)
-            }
-            if (showMissingClasses.value && info.missing.isNotEmpty()) {
-                val init = info.missing.joinToString("") { it.initial.toString() }
-                val mx = (x + 16 - mc.font.width(init)).coerceAtLeast(x)
-                graphics.text(mc.font, init, mx, y + 1, 0xFFFFAA00.toInt(), true)
-            }
+            fetchAndCheck(playerName, kickAllowed = true)
         }
     }
 
     fun decorateTooltip(stack: ItemStack, original: List<Component>): List<Component>? {
+        if (!enabled) return null
         val info = parseListing(stack) ?: return null
         val out = ArrayList<Component>(original)
         if (showMissingList.value && info.missing.isNotEmpty()) {
             out.add(Component.literal("§7Missing: §e${info.missing.joinToString(", ") { it.name.lowercase().replaceFirstChar(Char::uppercase) }}"))
         }
+        val canFetch = HypixelData.isConfigured()
         for (member in info.members) {
-            val stats = statsCache[member.lowercase()] ?: continue
+            val stats = statsCache[member.lowercase()]
+            if (stats == null) {
+                if (canFetch) fetchAndCheck(member, kickAllowed = false)
+                continue
+            }
             val parts = ArrayList<String>(4)
             if (tooltipCataLevel.value && stats.cataLevel > 0) parts.add("§cCata ${"%.1f".format(stats.cataLevel)}")
             if (tooltipSecrets.value && stats.secrets > 0) parts.add("§b${stats.secrets}s")
@@ -203,7 +280,7 @@ object BetterPartyFinder : Module(
         return out
     }
 
-    private data class ListingInfo(
+    internal data class ListingInfo(
         val cataReq: Int,
         val classReq: Int,
         val members: List<String>,
@@ -211,52 +288,83 @@ object BetterPartyFinder : Module(
         val canJoin: Boolean,
     )
 
-    private fun parseListing(stack: ItemStack): ListingInfo? {
-        val lore = stack.loreString.map { it.noControlCodes }
-        if (lore.none { it.contains("Members:", ignoreCase = true) || it.contains("Catacombs Level Required", ignoreCase = true) }) {
-            return null
-        }
+    internal fun parseListingLines(
+        loreLines: List<String>,
+        ownClass: DungeonClass = DungeonUtils.currentDungeonPlayer.clazz.takeIf { it in CORE_CLASSES } ?: DungeonUtils.lastKnownClass,
+        ignoreCata: Boolean = ignoreCataLevel.value,
+        ignoreClass: Boolean = ignoreClassLevel.value,
+        ignoreOwn: Boolean = ignoreOwnClass.value,
+    ): ListingInfo? {
+        if (loreLines.none {
+                it.contains("Members:", ignoreCase = true) ||
+                    it.contains("Catacombs Level Required", ignoreCase = true) ||
+                    it.contains("Dungeon Level Required", ignoreCase = true)
+            }
+        ) return null
+
         var cataReq = 0
         var classReq = 0
         val members = ArrayList<String>()
         val takenClasses = HashSet<DungeonClass>()
         var canJoin = true
 
-        for (line in lore) {
+        for (line in loreLines) {
             CATA_REQ_RE.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { cataReq = it }
             CLASS_REQ_RE.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { classReq = it }
             MEMBER_LINE_RE.find(line)?.let { m ->
                 members.add(m.groupValues[1])
                 takenClasses.add(DungeonClass.fromName(m.groupValues[2]))
             }
-            if (!ignoreCataLevel.value && line.contains("Requires Catacombs", ignoreCase = true)) canJoin = false
-            if (!ignoreClassLevel.value && line.contains("Requires", ignoreCase = true) && line.contains("Class", ignoreCase = true)) canJoin = false
+            if (line.contains("Complete previous floor first", ignoreCase = true)) canJoin = false
+            if (!ignoreCata && line.contains("Requires Catacombs", ignoreCase = true)) canJoin = false
+            if (!ignoreClass && line.contains("Requires", ignoreCase = true) && line.contains("Class", ignoreCase = true)) canJoin = false
         }
-        val coreClasses = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
-        if (!ignoreOwnClass.value) {
-            val own = adm.ec.skyblock.DungeonUtils.currentDungeonPlayer.clazz
-            if (own in coreClasses && own in takenClasses) canJoin = false
-        }
-        val missing = coreClasses.filter { it !in takenClasses }
+        if (members.size >= 5) canJoin = false
+        if (!ignoreOwn && ownClass in CORE_CLASSES && ownClass in takenClasses) canJoin = false
+        val missing = CORE_CLASSES.filter { it !in takenClasses }
         return ListingInfo(cataReq, classReq, members, missing, canJoin)
     }
 
-    private fun fetchAndCheck(playerName: String) {
+    private fun parseListing(stack: ItemStack): ListingInfo? {
+        val lore = stack.loreString.map { it.noControlCodes }
+        return parseListingLines(lore)
+    }
+
+    private fun fetchAndCheck(playerName: String, kickAllowed: Boolean) {
         val key = playerName.lowercase()
-        if (kickCache.value && key in kickedPlayers && autoKick.value) {
+        if (kickAllowed && kickCache.value && key in kickedPlayers && autoKick.value) {
             executeKick(playerName, "cached kick")
             return
         }
+        if (!inFlightStats.add(key)) return
+        val floor = activeFloorCode()
         AdmMod.scope.launch {
-            val secrets = RequestUtils.pullSecrets(playerName).getOrElse { -1 }
-            val current = statsCache[key] ?: PlayerStats()
-            val updated = current.copy(
-                secrets = if (secrets >= 0) secrets else current.secrets,
-                apiDisabled = secrets < 0,
-                fetchedAtMs = System.currentTimeMillis(),
-            )
-            statsCache[key] = updated
-            if (autoKick.value) evaluateKick(playerName, updated)
+            try {
+                val summary = RequestUtils.fetchPlayerSummary(playerName).getOrNull()
+                val updated = if (summary != null) {
+                    PlayerStats(
+                        cataLevel = summary.cataLevel,
+                        secrets = summary.secrets,
+                        magicalPower = summary.magicalPower,
+                        pbSeconds = summary.pbByFloor[floor] ?: 0,
+                        apiDisabled = summary.apiDisabled,
+                        fetchedAtMs = summary.fetchedAtMs,
+                    )
+                } else {
+                    val secrets = RequestUtils.pullSecrets(playerName).getOrElse { -1 }
+                    val current = statsCache[key] ?: PlayerStats()
+                    current.copy(
+                        secrets = if (secrets >= 0) secrets else current.secrets,
+                        apiDisabled = secrets < 0,
+                        fetchedAtMs = System.currentTimeMillis(),
+                    )
+                }
+                statsCache[key] = updated
+                TooltipCache.bumpEpoch()
+                if (kickAllowed && autoKick.value) evaluateKick(playerName, updated)
+            } finally {
+                inFlightStats.remove(key)
+            }
         }
     }
 

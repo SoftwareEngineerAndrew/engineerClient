@@ -56,8 +56,14 @@ object DungeonMapItemTracker {
     private val doorOnMap = BooleanArray(72)
 
     private val trackedByName = ConcurrentHashMap<String, TrackedTeammate>()
+    private val targetByName = ConcurrentHashMap<String, TrackedTeammate>()
     private val livePositions = ConcurrentHashMap<String, Pair<Double, Double>>()
+    private val liveTimestamps = ConcurrentHashMap<String, Long>()
     private val lastKnownPositions = ConcurrentHashMap<String, Pair<Double, Double>>()
+    private val mapColorBuffer = ByteArray(128 * 128)
+    private var lastSmoothMs = 0L
+
+    private const val LIVE_STALE_MS = 500L
 
     private var startX = -1
     private var startZ = -1
@@ -82,13 +88,36 @@ object DungeonMapItemTracker {
             val id = mapId().id
             if ((id and 1000) != 0) return@onReceive
             val marks = decorations().orElse(null)
-            val patch = colorPatch().orElse(null)?.mapColors()
-            val pixelsCopy = if (patch != null && patch.size >= 128 * 128 && patch[0].toInt() == 0) patch.copyOf() else null
-            if (marks == null && pixelsCopy == null) return@onReceive
+            val patchObj = colorPatch().orElse(null)
+            val patchData = if (patchObj != null && patchObj.width() > 0 && patchObj.height() > 0) {
+                val raw = patchObj.mapColors()
+                if (raw.size >= patchObj.width() * patchObj.height()) {
+                    Triple(patchObj.startX(), patchObj.startY(), Pair(patchObj.width(), patchObj.height()) to raw.copyOf())
+                } else null
+            } else null
+            if (marks == null && patchData == null) return@onReceive
             val rawMarks = marks?.let { extractRawDecorations(it) }
             mc.execute {
                 if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@execute
-                if (pixelsCopy != null) processPixels(pixelsCopy)
+                if (patchData != null) {
+                    val (sx, sy, dimAndRaw) = patchData
+                    val (pw, ph) = dimAndRaw.first
+                    val raw = dimAndRaw.second
+                    if (pw == 128 && ph == 128 && sx == 0 && sy == 0) {
+                        System.arraycopy(raw, 0, mapColorBuffer, 0, 128 * 128)
+                    } else {
+                        for (dy in 0 until ph) {
+                            val dstY = sy + dy
+                            if (dstY !in 0 until 128) continue
+                            for (dx in 0 until pw) {
+                                val dstX = sx + dx
+                                if (dstX !in 0 until 128) continue
+                                mapColorBuffer[dstY * 128 + dstX] = raw[dy * pw + dx]
+                            }
+                        }
+                    }
+                    processPixels(mapColorBuffer)
+                }
                 if (rawMarks != null && calibrated) applyDecorations(rawMarks)
             }
         }
@@ -110,8 +139,12 @@ object DungeonMapItemTracker {
         cellColor.fill(0)
         doorOnMap.fill(false)
         trackedByName.clear()
+        targetByName.clear()
         livePositions.clear()
+        liveTimestamps.clear()
         lastKnownPositions.clear()
+        mapColorBuffer.fill(0)
+        lastSmoothMs = 0L
         version++
         decorationsVersion++
     }
@@ -141,9 +174,47 @@ object DungeonMapItemTracker {
 
     fun recordLiveTeammate(name: String, worldX: Double, worldZ: Double, yaw: Float) {
         val key = name.lowercase()
+        val t = TrackedTeammate(name, worldX, worldZ, yaw)
         livePositions[key] = worldX to worldZ
+        liveTimestamps[key] = System.currentTimeMillis()
         lastKnownPositions[key] = worldX to worldZ
-        trackedByName[key] = TrackedTeammate(name, worldX, worldZ, yaw)
+        targetByName[key] = t
+        trackedByName[key] = t
+    }
+
+    fun pruneStaleLive(nowMs: Long = System.currentTimeMillis()) {
+        val it = liveTimestamps.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (nowMs - e.value > LIVE_STALE_MS) {
+                livePositions.remove(e.key)
+                it.remove()
+            }
+        }
+    }
+
+    fun smoothTrackedTeammates(nowMs: Long = System.currentTimeMillis()) {
+        val dt = if (lastSmoothMs == 0L) 16f else (nowMs - lastSmoothMs).coerceIn(1L, 250L).toFloat()
+        lastSmoothMs = nowMs
+        val alpha = (1f - kotlin.math.exp(-dt / 90f)).coerceIn(0.08f, 1f)
+        for ((key, target) in targetByName) {
+            if (livePositions.containsKey(key)) {
+                trackedByName[key] = target
+                continue
+            }
+            val cur = trackedByName[key]
+            if (cur == null || hypot(target.worldX - cur.worldX, target.worldZ - cur.worldZ) > 36.0) {
+                trackedByName[key] = target
+                continue
+            }
+            val nx = cur.worldX + (target.worldX - cur.worldX) * alpha
+            val nz = cur.worldZ + (target.worldZ - cur.worldZ) * alpha
+            var dyaw = target.yaw - cur.yaw
+            while (dyaw > 180f) dyaw -= 360f
+            while (dyaw < -180f) dyaw += 360f
+            val nyaw = cur.yaw + dyaw * alpha
+            trackedByName[key] = TrackedTeammate(target.name, nx, nz, nyaw)
+        }
     }
 
     fun trackedTeammate(name: String): TrackedTeammate? = trackedByName[name.lowercase()]
@@ -271,6 +342,7 @@ object DungeonMapItemTracker {
     }
 
     private fun applyDecorations(rawMarks: List<RawDecoration>) {
+        pruneStaleLive()
         val selfName = Core.youName.ifEmpty { runCatching { mc.player?.gameProfile?.name }.getOrNull().orEmpty() }
         val livingMates = DungeonParty.members.values
             .filter { !it.dead && !it.name.equals(selfName, ignoreCase = true) }
@@ -290,8 +362,11 @@ object DungeonMapItemTracker {
         var changed = false
         for ((name, t) in matched) {
             val key = name.lowercase()
-            val prev = trackedByName[key]
-            trackedByName[key] = t
+            val prev = targetByName[key]
+            targetByName[key] = t
+            if (!trackedByName.containsKey(key) || livePositions.containsKey(key)) {
+                trackedByName[key] = t
+            }
             lastKnownPositions[key] = t.worldX to t.worldZ
             if (prev == null || prev.worldX != t.worldX || prev.worldZ != t.worldZ || prev.yaw != t.yaw) {
                 changed = true

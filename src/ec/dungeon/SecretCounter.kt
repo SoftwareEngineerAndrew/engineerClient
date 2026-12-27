@@ -34,7 +34,7 @@ object SecretCounter {
     }.withStateHash {
         val c = count
         if (c == null || !show.value || !DungeonUtils.inClear) 0L else EngineerHudCache.mix(c.first + 1L, c.second)
-    }.withDependency { dropdown.value }
+    }.withActiveWhen { show.value }.withPhase(adm.kit.HudPhase.CLEAR).withDependency { dropdown.value }
 
     private val SECRETS = Regex("""\s*(§.)*\d+/\d+ Secrets""")
     private val COUNT = Regex("""(\d+)/(\d+) Secrets""")

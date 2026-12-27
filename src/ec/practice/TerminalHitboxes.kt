@@ -70,8 +70,8 @@ object TerminalHitboxes {
         val reach = player.entityInteractionRange()
         for (i in 0 until COUNT) {
             val t = P3Terminals.all[i]
-            // Skip done + earlier sections (section ended only once all done).
-            if (t.section < live || P3Terminals.isDone(i)) { boxes[i] = null; labels[i] = null; continue }
+            // Skip done, earlier sections, and future sections unless Show Other Sections is on.
+            if (t.section < live || (!TerminalSection.showOtherSections && t.section > live) || P3Terminals.isDone(i)) { boxes[i] = null; labels[i] = null; continue }
             var box: AABB? = null
             for (e in P3Terminals.stands[i]) if (!e.isRemoved) box = box?.minmax(e.boundingBox) ?: e.boundingBox
             val at = t.at

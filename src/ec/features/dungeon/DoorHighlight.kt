@@ -46,10 +46,11 @@ object DoorHighlight : Module(
     private val witherColor = +ColorSetting("Wither Color", Color(40, 40, 40, 0.85f), allowAlpha = true, desc = "Color for locked Wither doors.")
     private val bloodColor = +ColorSetting("Blood Color", Color(255, 64, 64, 0.85f), allowAlpha = true, desc = "Color for locked Blood doors.")
     private val predictedDoors = +BooleanSetting("Predicted Doors", false, desc = "Includes doors inferred from the dungeon room grid.")
+    private val highlightCurrentRoomDoors = +BooleanSetting("Current Room Doors", true, desc = "Always highlights every door connected to the room you are standing in.")
     private val highlightNormalDoors = +BooleanSetting("Highlight Normal Doors", false, desc = "Highlights normal doorways between rooms.")
-    private val hideDoneDoors = +BooleanSetting("Hide Done Doors", true, desc = "Hides doors that have already been opened.")
-    private val normalDoorColor = +ColorSetting("Normal Door Color", Color(170, 170, 170, 0.55f), allowAlpha = true, desc = "Color for normal doorways.").withDependency { highlightNormalDoors.value }
-    private val normalDoorLabels = +BooleanSetting("Normal Door Labels", false, desc = "Renders labels above normal doorways.").withDependency { highlightNormalDoors.value }
+    private val hideDoneDoors = +BooleanSetting("Hide Done Doors", true, desc = "Hides Wither and Blood doors that have already been opened.")
+    private val normalDoorColor = +ColorSetting("Normal Door Color", Color(170, 170, 170, 0.55f), allowAlpha = true, desc = "Color for normal doorways.").withDependency { highlightNormalDoors.value || highlightCurrentRoomDoors.value }
+    private val normalDoorLabels = +BooleanSetting("Normal Door Labels", false, desc = "Renders labels above normal doorways.").withDependency { highlightNormalDoors.value || highlightCurrentRoomDoors.value }
     private val doorTracer = +BooleanSetting("Door Tracer", true, desc = "Draws a tracer line toward the nearest locked door when holding a key.")
     private val alwaysShowTracer = +BooleanSetting("Always Show Tracer", false, desc = "Draws door tracers even when not holding a key.").withDependency { doorTracer.value }
     private val keyTracer = +BooleanSetting("Key Tracer", true, desc = "Draws a tracer line to dropped Wither and Blood keys.")
@@ -62,6 +63,7 @@ object DoorHighlight : Module(
         val type: DoorType,
         val opened: Boolean,
         val predicted: Boolean,
+        val inCurrentRoom: Boolean = false,
     )
 
     private var trackedKeyEntity: Entity? = null
@@ -134,8 +136,8 @@ object DoorHighlight : Module(
 
         on<RenderExtractEvent> {
             if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@on
-            // Do not render doors before the run actually starts (prevents pre-run ESP).
-            if (!Run.reached("open")) return@on
+            val runOpen = Run.reached("open")
+            if (!runOpen && !highlightCurrentRoomDoors.value) return@on
             val cam = context.cam
             val forward = Vector3f(0f, 0f, -1f).rotate(context.state.cameraRenderState.orientation)
             val origin = Vec3(cam.x + forward.x * 0.5, cam.y + forward.y * 0.5, cam.z + forward.z * 0.5)
@@ -148,17 +150,23 @@ object DoorHighlight : Module(
             var tracerDistSq = Double.MAX_VALUE
 
             for (d in doors) {
-                if (hideDoneDoors.value && d.opened) continue
-                if (!predictedDoors.value && d.predicted) continue
-                if (d.type == DoorType.NORMAL && !highlightNormalDoors.value) continue
-                if (d.type == DoorType.ENTRANCE || d.type == DoorType.UNKNOWN) continue
+                val forceCurrent = highlightCurrentRoomDoors.value && d.inCurrentRoom
+                if (!runOpen && !forceCurrent) continue
+                if (!forceCurrent) {
+                    if (hideDoneDoors.value && d.opened && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD)) continue
+                    if (!predictedDoors.value && d.predicted) continue
+                    if (d.type == DoorType.NORMAL && !highlightNormalDoors.value) continue
+                    if (d.type == DoorType.ENTRANCE || d.type == DoorType.UNKNOWN) continue
+                }
 
-                val openable = (d.type == DoorType.WITHER && hasWitherKey) || (d.type == DoorType.BLOOD && hasBloodKey)
+                val openable = !d.opened && ((d.type == DoorType.WITHER && hasWitherKey) || (d.type == DoorType.BLOOD && hasBloodKey))
                 val color = when {
                     openable -> openableDoorColor.value
-                    d.type == DoorType.WITHER -> witherColor.value
-                    d.type == DoorType.BLOOD -> bloodColor.value
+                    !d.opened && d.type == DoorType.WITHER -> witherColor.value
+                    !d.opened && d.type == DoorType.BLOOD -> bloodColor.value
+                    d.opened && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD) -> normalDoorColor.value
                     d.type == DoorType.NORMAL -> normalDoorColor.value
+                    d.type == DoorType.ENTRANCE -> doorHighlightColor.value
                     else -> doorHighlightColor.value
                 }
 
@@ -244,6 +252,16 @@ object DoorHighlight : Module(
         val out = ArrayList<TrackedDoor>()
         val seen = HashSet<Long>()
         val currentRoom = DungeonUtils.currentRoom
+        val curCellI: Int
+        val curCellJ: Int
+        val player = mc.player
+        if (player != null) {
+            curCellI = kotlin.math.floor((player.x - (DungeonScan.startX - 16)).toDouble() / DungeonScan.roomGap).toInt()
+            curCellJ = kotlin.math.floor((player.z - (DungeonScan.startY - 16)).toDouble() / DungeonScan.roomGap).toInt()
+        } else {
+            curCellI = -1
+            curCellJ = -1
+        }
         val level = mc.level
         val probe = BlockPos.MutableBlockPos()
 
@@ -259,11 +277,14 @@ object DoorHighlight : Module(
             val nj = if (isEast) j else j + 1
             val roomA = DungeonScan.tiles.getOrNull(j * 6 + i)?.room
             val roomB = if (ni in 0..5 && nj in 0..5) DungeonScan.tiles.getOrNull(nj * 6 + ni)?.room else null
+            val inCurrent = (currentRoom != null && (roomA === currentRoom || roomB === currentRoom)) ||
+                (curCellI in 0..5 && curCellJ in 0..5 && ((i == curCellI && j == curCellJ) || (ni == curCellI && nj == curCellJ)))
 
             // Hide doors behind unopened rooms unless visible on map or adjacent to an explored/current room.
             val visibleOnMap = DungeonMapItemTracker.hasMapData && DungeonMapItemTracker.isDoorVisible(edge)
-            val adjExplored = (roomA != null && (roomA.isExplored || roomA.type == RoomType.ENTRANCE || roomA === currentRoom)) ||
-                (roomB != null && (roomB.isExplored || roomB.type == RoomType.ENTRANCE || roomB === currentRoom))
+            val adjExplored = inCurrent ||
+                (roomA != null && (roomA.isExplored || roomA.type == RoomType.ENTRANCE)) ||
+                (roomB != null && (roomB.isExplored || roomB.type == RoomType.ENTRANCE))
             if (!predictedDoors.value && !visibleOnMap && !adjExplored) continue
 
             val ix = DungeonScan.startX + i * DungeonScan.roomGap + (if (isEast) 16 else 0)
@@ -290,16 +311,20 @@ object DoorHighlight : Module(
                 }
             }
             if (seen.add(key)) {
-                out.add(TrackedDoor(ix.toDouble(), 69.0, iz.toDouble(), type, opened = opened, predicted = !visibleOnMap && !adjExplored))
+                out.add(TrackedDoor(ix.toDouble(), 69.0, iz.toDouble(), type, opened = opened, predicted = !visibleOnMap && !adjExplored, inCurrentRoom = inCurrent))
             }
         }
 
         // Source 2: DungeonScan doors list (predicted)
-        if (predictedDoors.value) {
+        if (predictedDoors.value || highlightCurrentRoomDoors.value) {
             for (d: DungeonDoor in DungeonScan.doors) {
+                val roomA = DungeonScan.tiles.getOrNull(d.originTileIndex)?.room
+                val roomB = DungeonScan.tiles.getOrNull(d.destinationTileIndex)?.room
+                val inCurrent = currentRoom != null && (roomA === currentRoom || roomB === currentRoom)
+                if (!predictedDoors.value && !inCurrent) continue
                 val key = doorKey(d.x, d.z)
                 if (seen.add(key)) {
-                    out.add(TrackedDoor(d.x.toDouble(), 69.0, d.z.toDouble(), d.type, d.opened || key in openedDoorKeys, predicted = true))
+                    out.add(TrackedDoor(d.x.toDouble(), 69.0, d.z.toDouble(), d.type, d.opened || key in openedDoorKeys, predicted = !inCurrent, inCurrentRoom = inCurrent))
                 }
             }
         }

@@ -39,25 +39,45 @@ object TerminalSection : Module(
     val progressCountdown by BooleanSetting("Countdown", true, desc = "A countdown to when each should be done, from ADR history.").withDependency { progressDrop }
     private val termProgressHud by HUD("Terminal Progress", "Each teammate on a terminal: name, progress and countdown.", true, 10, 200, 1f) { TermProgress.drawTerms(this, it) }
         .withStateHash(p3TickWhile { progressOn && TermProgress.hasTermRows() })
+        .withActiveWhen { progress }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { progressDrop }
     private val ssProgressHud by HUD("Simon Says Progress", "Who's on Simon Says, how far and the countdown.", true, 10, 250, 1f) { TermProgress.drawSs(this, it) }
         .withStateHash(p3TickWhile { progressOn && TermProgress.hasSs() })
+        .withActiveWhen { progress }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { progressDrop }
 
-    private val statusDrop by DropdownSetting("Status", false, desc = "Inactive terminals, devices and levers, and section progress.")
-    val status by BooleanSetting("Enable Status", false, desc = "Marks what's left in P3 and counts each section.").withDependency { statusDrop }
+    private val statusDrop by DropdownSetting("Status", false, desc = "Inactive/active terminals, devices and levers, and section progress.")
+    val status by BooleanSetting("Enable Status", true, desc = "Marks what's done/left in P3 and counts each section.").withDependency { statusDrop }
     private val termInfoHud by HUD("Term Info", "The section's terms, levers, device and gate.", true, 10, 10, 1f) { TermStatus.drawInfo(this, it) }
         .withStateHash(p3Hash { TermStatus.infoHash() })
+        .withActiveWhen { status }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { statusDrop }
     private val currentSectionHud by HUD("Current Section", "The terminal section you're on.", true, 900, 520, 1f) { TermStatus.drawSection(this, it) }
         .withStateHash(p3Hash { TermStatus.sectionHash() })
+        .withActiveWhen { status }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { statusDrop }
     private val sectionProgressHud by HUD("Section Progress", "The current section's tasks done.", true, 420, 180, 3.6f) { TermStatus.drawProgress(this, it) }
         .withStateHash(p3Hash { TermStatus.progressHash() })
+        .withActiveWhen { status }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { statusDrop }
     val colorProgress by BooleanSetting("Color Progress", true, desc = "Section progress goes red, yellow, green, gold as it fills.").withDependency { statusDrop }
-    val waypoints by BooleanSetting("Waypoints", true, desc = "Marks inactive terminals, devices and levers in the world.").withDependency { statusDrop }
-    val waypointsFor by SelectorSetting("Waypoints For", TermStatus.Show.All, desc = "Which inactive ones to mark.").withDependency { statusDrop && waypoints }
-    val waypointStyle by SelectorSetting("Waypoint Style", TermStatus.Look.Full, desc = "How they're drawn.").withDependency { statusDrop && waypoints }
-    val waypointColor by ColorSetting("Waypoint Color", Colors.MINECRAFT_YELLOW, true, desc = "Waypoint color.").withDependency { statusDrop && waypoints }
+    val waypoints by BooleanSetting("Waypoints", true, desc = "Marks terminals, devices and levers in the world.").withDependency { statusDrop }
+    val waypointsFor by SelectorSetting("Waypoints For", TermStatus.Show.All, desc = "Which P3 stations to mark.").withDependency { statusDrop && waypoints }
+    val waypointStyle by SelectorSetting("Waypoint Style", TermStatus.Look.BoxText, desc = "How they're drawn.").withDependency { statusDrop && waypoints }
+    val waypointColor by ColorSetting("Waypoint Color", Colors.MINECRAFT_YELLOW, true, desc = "Undone terminal/device waypoint color.").withDependency { statusDrop && waypoints }
+    val showDoneTerminals by BooleanSetting("Show Done Status", true, desc = "Marks completed terminals and devices in green so done vs undone is obvious.").withDependency { statusDrop && waypoints }
+    val doneColor by ColorSetting("Done Color", Colors.MINECRAFT_GREEN, true, desc = "Color for completed terminals and devices.").withDependency { statusDrop && waypoints && showDoneTerminals }
+    val showLeverState by BooleanSetting("Lever On/Off", true, desc = "Shows red Lever OFF / green Lever ON status boxes and labels in P3.").withDependency { statusDrop && waypoints }
+    val leverOffColor by ColorSetting("Lever Off Color", Colors.MINECRAFT_RED, true, desc = "Color for inactive (OFF) levers.").withDependency { statusDrop && waypoints && showLeverState }
+    val leverOnColor by ColorSetting("Lever On Color", Colors.MINECRAFT_GREEN, true, desc = "Color for activated (ON) levers.").withDependency { statusDrop && waypoints && showLeverState }
     val waypointsThroughWalls by BooleanSetting("Waypoints Through Walls", true, desc = "Waypoints show through walls.").withDependency { statusDrop && waypoints }
-    val waypointNumbers by BooleanSetting("Terminal Numbers", false, desc = "Each terminal's number on its waypoint: 1 is nearest the section's entrance.").withDependency { statusDrop && waypoints }
-    val hideDefaultNames by BooleanSetting("Hide Default Names", true, desc = "Hides Hypixel's names over inactive ones.").withDependency { statusDrop }
+    val waypointNumbers by BooleanSetting("Terminal Numbers", true, desc = "Each terminal's number on its waypoint: 1 is nearest the section's entrance.").withDependency { statusDrop && waypoints }
+    val hideDefaultNames by BooleanSetting("Hide Default Names", true, desc = "Hides Hypixel's names over P3 stations when replaced by clean status labels.").withDependency { statusDrop }
 
     private val gateDrop by DropdownSetting("Gate Warning", false, desc = "A warning when a section is nearly done and its gate is still up.")
     val gateWarning by BooleanSetting("Enable Gate Warning", true, desc = "Warns in sections 1-3 when the gate isn't blown near the end.").withDependency { gateDrop }
@@ -65,6 +85,9 @@ object TerminalSection : Module(
     val gateWarningTime by NumberSetting("Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless the gate goes first.", unit = "s").withDependency { gateDrop }
     private val gateWarningHud by HUD("Gate Warning HUD", "The gate warning text.", true, 400, 150, 2f) { GateWarning.draw(this, it) }
         .withStateHash(p3TickWhile { GateWarning.showing() })
+        .withActiveWhen { gateWarning }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { gateDrop }
     val gateWarningSound by BooleanSetting("Gate Warning Sound", true, desc = "A sound with the warning.").withDependency { gateDrop }
     val gateSound = createSoundSettings("Gate Sound", "block.note_block.pling") { gateDrop && gateWarningSound }
 
@@ -77,6 +100,9 @@ object TerminalSection : Module(
     val doneWarningTime by NumberSetting("Done Warning Duration", 2f, 0.5..10.0, 0.5, desc = "How long it shows.", unit = "s").withDependency { doneDrop }
     private val doneWarningHud by HUD("Done Warning HUD", "The terminal done warning text.", false, 400, 170, 2f) { TermDoneWarning.draw(this, it) }
         .withStateHash(p3TickWhile { TermDoneWarning.showing() })
+        .withActiveWhen { doneWarning }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { doneDrop }
     val doneWarningSound by BooleanSetting("Done Warning Sound", true, desc = "A sound with the warning.").withDependency { doneDrop }
     val doneSound = createSoundSettings("Done Sound", "block.note_block.pling") { doneDrop && doneWarningSound }
 
@@ -85,6 +111,9 @@ object TerminalSection : Module(
     val lastWarningTime by NumberSetting("Last Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless it's done first.", unit = "s").withDependency { lastDrop }
     private val lastWarningHud by HUD("Last Warning HUD", "The last terminal or device text.", false, 400, 190, 2f) { LastWarning.draw(this, it) }
         .withStateHash(p3TickWhile { LastWarning.showing() })
+        .withActiveWhen { lastWarning }
+        .withPhase(adm.kit.HudPhase.BOSS)
+        .withDependency { lastDrop }
     val lastWarningSound by BooleanSetting("Last Warning Sound", true, desc = "A sound with the warning.").withDependency { lastDrop }
     val lastSound = createSoundSettings("Last Sound", "block.note_block.pling") { lastDrop && lastWarningSound }
 
@@ -128,6 +157,7 @@ object TerminalSection : Module(
 
     private val hitboxesDrop by DropdownSetting("Hitboxes", false, desc = "Each terminal's clickable box.")
     val hitboxes by BooleanSetting("Enable Hitboxes", true, desc = "Outlines each P3 terminal's clickable box while terminals run.").withDependency { hitboxesDrop }
+    val showOtherSections by BooleanSetting("Show Other Sections", false, desc = "Also outlines terminals belonging to future P3 sections.").withDependency { hitboxesDrop }
     val aimColor by ColorSetting("Section Aiming", Color(0, 255, 0, 1f), true, desc = "This section's, crosshair on it.").withDependency { hitboxesDrop }
     val readyColor by ColorSetting("Section In Range", Color(0, 140, 0, 1f), true, desc = "This section's, in reach.").withDependency { hitboxesDrop }
     val farColor by ColorSetting("Section Out Of Range", Color(255, 255, 0, 1f), true, desc = "This section's, out of reach.").withDependency { hitboxesDrop }

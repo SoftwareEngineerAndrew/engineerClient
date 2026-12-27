@@ -53,14 +53,45 @@ object ScoreboardNametags {
         dialogue.clear()
     }
 
-    private fun isDialogue(name: Component): Boolean {
-        val text = name.string
-        if (text == "JERRY! RUN!" || text == "???") return true
-        var style: Style? = null
-        name.visit({ s, part -> if (part.isNotBlank()) Optional.of(s) else Optional.empty() }, Style.EMPTY).ifPresent { style = it }
-        val color = style?.color?.serialize() ?: return false
-        return color == "gold" && style?.isBold != true && (DIALOGUE_END.containsMatchIn(text) || text == "Oh") ||
-            color == "dark_red" && style?.isBold == true && text.any { it.isLetter() }
+    internal fun isDialogue(name: Component): Boolean {
+        val raw = name.string
+        val plain = adm.line.TextPlain.strip(raw).trim()
+        if (plain.isEmpty()) return false
+        if (plain == "JERRY! RUN!" || plain == "???") return true
+        // Never hide mob health tags or interactive P3 terminal/lever/device stands.
+        if ('❤' in plain || plain.contains("[Lv", ignoreCase = true)) return false
+        if (plain.contains("Inactive", ignoreCase = true) ||
+            plain.contains("Not Activated", ignoreCase = true) ||
+            plain.contains("Activated", ignoreCase = true) ||
+            plain.contains("Terminal Active", ignoreCase = true) ||
+            plain.contains("CLICK HERE", ignoreCase = true)
+        ) return false
+        if (plain.startsWith("[BOSS]", ignoreCase = true)) return true
+
+        var styleColor: String? = null
+        var styleBold = false
+        name.visit({ s, part ->
+            if (part.isNotBlank()) {
+                styleColor = s.color?.serialize()
+                styleBold = s.isBold
+                Optional.of(s)
+            } else Optional.empty()
+        }, Style.EMPTY)
+
+        val legacyDarkRed = raw.contains("§4", ignoreCase = true)
+        val legacyRed = raw.contains("§c", ignoreCase = true)
+        val legacyGold = raw.contains("§6", ignoreCase = true)
+        val legacyBold = raw.contains("§l", ignoreCase = true)
+
+        val isDarkRedBold = (styleColor == "dark_red" && styleBold) || (legacyDarkRed && legacyBold)
+        if (isDarkRedBold) return true
+
+        val isRedSpeech = (styleColor == "red" || legacyRed) && DIALOGUE_END.containsMatchIn(plain)
+        if (isRedSpeech) return true
+
+        val isGoldSpeech = ((styleColor == "gold" && !styleBold) || (legacyGold && !legacyBold)) &&
+            (DIALOGUE_END.containsMatchIn(plain) || plain == "Oh")
+        return isGoldSpeech
     }
 
     @JvmStatic fun tagBackdrop(): Boolean = enabled && v.noBackground

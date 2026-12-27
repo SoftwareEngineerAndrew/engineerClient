@@ -82,7 +82,7 @@ object Croesus : Module(
     private val croesusChestHud = HUD("Croesus Chest HUD", "Displays all chest contents with prices, sorted by profit.", true, 10, 10, 1f) { example ->
         if (!example) return@HUD 0 to 0
         drawChests(sampleChests)
-    }.withStateHash { 0L }
+    }.withStateHash { 0L }.also { it.hud.enabled = true }
 
     private val chestCountHud = HUD("Chest Count HUD", "Displays your unclaimed Croesus chests out of 60.", true, 10, 80, 1f) { example ->
         if (example || DungeonUtils.inDungeons || LocationUtils.currentArea == Island.DungeonHub) {
@@ -156,7 +156,7 @@ object Croesus : Module(
 
     private val MENU_TITLE_RE = Regex("""^(?:\(\d+/\d+\)\s*)?Croesus$""", RegexOption.IGNORE_CASE)
     private val RUN_TITLE_RE = Regex("""^(?:Master\s+(?:Mode\s+)?)?(?:The\s+)?Catacombs\s*-\s*Floor\s*[IVX\d]+$""", RegexOption.IGNORE_CASE)
-    private val REWARD_CHEST_TITLE_RE = Regex("""^(Wood|Iron|Gold|Diamond|Emerald|Obsidian|Bedrock)(?:\s+Chest)?$""", RegexOption.IGNORE_CASE)
+    private val REWARD_CHEST_TITLE_RE = Regex("""^(?:Master\s+(?:Mode\s+)?)?(Wood|Iron|Gold|Diamond|Emerald|Obsidian|Bedrock)(?:\s+Chest)?$""", RegexOption.IGNORE_CASE)
 
     private val BOOK_LINE_RE = Regex("""^Enchanted Book\s*\(?([A-Za-z' -]+?)\s+([IVXLCDM]+|\d+)\)?$""", RegexOption.IGNORE_CASE)
     private val PET_LINE_RE = Regex("""^\[Lvl\s+\d+]\s+([A-Za-z ]+)$""", RegexOption.IGNORE_CASE)
@@ -257,6 +257,12 @@ object Croesus : Module(
                         }
                         out.fill(0, 0, 16, 16, color)
                     }
+                    View.REWARD_CHEST -> {
+                        if (!highlightProfitable.value || slot.index != OPEN_SLOT) return
+                        val chest = chests.singleOrNull() ?: return
+                        val color = if (chest.profit > 0.0) Colors.MINECRAFT_DARK_GREEN.rgba else Colors.MINECRAFT_RED.rgba
+                        out.fill(0, 0, 16, 16, color)
+                    }
                     else -> {}
                 }
             }
@@ -289,10 +295,11 @@ object Croesus : Module(
             if (container != null && (chests.isEmpty() || pe != scannedPriceEpoch)) {
                 scanMenu(container, v, pe)
             }
-            if (slotProfit.value && v == View.RUN && container != null) {
+            if (slotProfit.value && (v == View.RUN || v == View.REWARD_CHEST) && container != null) {
                 drawSlotLabels(container, guiGraphics)
             }
             if (croesusChestHud.hud.enabled && chests.isNotEmpty()) {
+                adm.ec.features.ModuleManager.syncHudPlacement(croesusChestHud)
                 guiGraphics.drawAtHud(croesusChestHud.hud) { drawChests(chests) }
             }
         }
@@ -614,7 +621,7 @@ object Croesus : Module(
         chests = if (rewardsBySlot.isEmpty() && costsBySlot.isEmpty()) {
             emptyList()
         } else {
-            listOf(Chest(Component.literal("§eChest"), rewardsBySlot.values.toList(), profit - costsBySlot.values.sum(), -1))
+            listOf(Chest(viewScreen?.title ?: Component.literal("§eChest"), rewardsBySlot.values.toList(), profit - costsBySlot.values.sum(), OPEN_SLOT))
         }
     }
 

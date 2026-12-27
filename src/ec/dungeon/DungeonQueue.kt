@@ -22,6 +22,7 @@ import adm.ec.features.ModuleManager
 import adm.ec.skyblock.DungeonScan
 import adm.ec.utils.Colors
 import adm.ec.utils.handlers.schedule
+import adm.ec.utils.noControlCodes
 import adm.ec.utils.sendCommand
 import adm.ec.skyblock.PartyUtils
 import adm.ec.skyblock.DungeonUtils
@@ -95,7 +96,7 @@ object DungeonQueue : Module(
     private val timeoutExeceptionRegex = Regex("^Exception Connecting:ReadTimeoutException : null$")
     private const val KICKED_INSTANCE = "You are no longer allowed to access this instance!"
     private const val KICKED_JOINING = "You were kicked while joining that server!"
-    private val extraStatsRegex = Regex(" {29}> EXTRA STATS <")
+    private const val EXTRA_STATS_MARKER = "> EXTRA STATS <"
     private val instanceRegex = Regex("(?:\\[[^]]+] )?\\w+ entered (?:MM )?\\w+ Catacombs, (?:Floor \\w+|Entrance)!")
     private val warpRegex = Regex("^Sending to server .+")
 
@@ -126,6 +127,21 @@ object DungeonQueue : Module(
     }
 
     var disableRequeue = false
+    @Volatile var downtimeReason: String = ""
+        private set
+
+    fun setDowntime(reason: String = "") {
+        disableRequeue = true
+        downtimeReason = reason.trim()
+        val msg = if (downtimeReason.isNotEmpty()) "§eAuto-requeue paused (§f$downtimeReason§e)." else "§eAuto-requeue paused."
+        EngineerClient.msg(msg)
+    }
+
+    fun clearDowntime() {
+        disableRequeue = false
+        downtimeReason = ""
+        EngineerClient.msg("§aAuto-requeue resumed.")
+    }
     private var endTime = 0L
     private var kickedAt = 0L
 
@@ -144,15 +160,16 @@ object DungeonQueue : Module(
         }
 
         on<MessageEvent.Chat> {
-            val kicked = text == KICKED_JOINING || text == KICKED_INSTANCE
+            val clean = text.noControlCodes
+            val kicked = clean == KICKED_JOINING || clean == KICKED_INSTANCE
             if (kicked && System.currentTimeMillis() - kickedAt > 60_000) kickedAt = System.currentTimeMillis()
             // entering a run restarts 30 s, even inside a warp's 4 s
-            if (text.contains(" Catacombs, ") && instanceRegex.containsMatchIn(text)) endTime = System.currentTimeMillis() + 30_000L
-            else if (endTime <= System.currentTimeMillis() && text.startsWith("Sending to server ") && warpRegex.containsMatchIn(text)) endTime = System.currentTimeMillis() + 4_000L
+            if (clean.contains(" Catacombs, ") && instanceRegex.containsMatchIn(clean)) endTime = System.currentTimeMillis() + 30_000L
+            else if (endTime <= System.currentTimeMillis() && clean.startsWith("Sending to server ") && warpRegex.containsMatchIn(clean)) endTime = System.currentTimeMillis() + 4_000L
             when {
-                announceKick && (kicked || text.matches(timeoutExeceptionRegex)) -> if (PartyUtils.isInParty) PartyChat.say("I was kicked!")
-                autoRequeue && text.matches(extraStatsRegex) -> {
-                    if (!disableRequeue.also { disableRequeue = false }) {
+                announceKick && (kicked || clean.matches(timeoutExeceptionRegex)) -> if (PartyUtils.isInParty) PartyChat.say("I was kicked!")
+                autoRequeue && clean.trim() == EXTRA_STATS_MARKER -> {
+                    if (!disableRequeue.also { disableRequeue = false; downtimeReason = "" }) {
                         if (onAlpha()) { if (canRequeue()) sendCommand("instancerequeue") }
                         else schedule(requeueDelay * 20) {
                             if (!disableRequeue && canRequeue()) sendCommand("instancerequeue")
@@ -161,8 +178,8 @@ object DungeonQueue : Module(
                 }
             }
             if (!soloClear) return@on
-            if (text == MORT) startedAt = System.currentTimeMillis()
-            else if (command != null) onReply(text)
+            if (clean.trim() == MORT) startedAt = System.currentTimeMillis()
+            else if (command != null) onReply(clean)
         }
 
         SoloClearTicks.listen({ enabled && soloClear }) { on<TickEvent.End> {
@@ -265,7 +282,8 @@ object DungeonQueue : Module(
     private fun canRequeue(): Boolean {
         if (!PartyUtils.isInParty) return requeueMinParty <= 1
         if (PartyUtils.partyLeader != null && !PartyUtils.isLeader(mc.user.name)) return false
-        return PartyUtils.members.size >= requeueMinParty
+        val size = maxOf(PartyUtils.memberCount, if (DungeonUtils.inDungeons) DungeonUtils.dungeonTeammates.size else 0)
+        return size >= requeueMinParty
     }
 
     // alpha.hypixel.net: no requeue cooldown

@@ -2,14 +2,14 @@ package com.engineerclient.skyblock.pv
 
 import adm.ec.AdmMod
 import adm.ec.AdmMod.mc
-import adm.ec.features.impl.render.ClickGUIModule.hypixelApiUrl
 import adm.ec.utils.network.WebUtils.InputStreamException
-import adm.ec.utils.network.WebUtils.fetchJson
-import adm.ec.utils.network.WebUtils.fetchReader
+import adm.ec.utils.network.hypixelapi.HypixelData
+import adm.ec.utils.network.hypixelapi.RequestUtils
 import com.google.gson.stream.JsonReader
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 object PvSource {
     private const val TTL = 10 * 60 * 1000L
@@ -20,15 +20,31 @@ object PvSource {
     }
 
     private val cache = ConcurrentHashMap<String, Entry>()
+    private val inFlight = ConcurrentHashMap<String, CopyOnWriteArrayList<(Result<PvPlayer>) -> Unit>>()
 
     fun load(name: String, done: (Result<PvPlayer>) -> Unit) {
-        val key = name.lowercase()
+        val key = name.trim().lowercase()
         prune()
         cache[key]?.let { e -> mc.execute { done(Result.success(e.player)) }; return }
+        val waiters = inFlight[key]
+        if (waiters != null) {
+            waiters.add(done)
+            return
+        }
+        val list = CopyOnWriteArrayList<(Result<PvPlayer>) -> Unit>().apply { add(done) }
+        if (inFlight.putIfAbsent(key, list) != null) {
+            inFlight[key]?.add(done)
+            return
+        }
         AdmMod.scope.launch {
             try { PvData.warm() } catch (_: Throwable) {}
-            val result = fetch(name).onSuccess { cache[key] = Entry(it) }
-            mc.execute { done(result) }
+            val result = fetch(name).onSuccess {
+                val entry = Entry(it)
+                cache[key] = entry
+                cache[it.name.lowercase()] = entry
+            }
+            val callbacks = inFlight.remove(key).orEmpty()
+            mc.execute { for (cb in callbacks) cb(result) }
         }
     }
 
@@ -37,14 +53,14 @@ object PvSource {
         cache.values.firstNotNullOfOrNull { it.items[profile] } ?: PvItems(profile.member)
 
     private suspend fun fetch(name: String): Result<PvPlayer> {
-        val uuidRes = fetchJson("https://api.mojang.com/users/profiles/minecraft/$name")
-        val obj = uuidRes.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: return Result.failure(PvError(uuidError(uuidRes.exceptionOrNull())))
-        val id = obj.get("id")?.asString ?: return Result.failure(PvError("Player not found"))
-        val resolvedName = obj.get("name")?.asString ?: name
-        val reader = fetchReader(hypixelApiUrl + "get/" + id)
+        if (!HypixelData.isConfigured()) {
+            return Result.failure(PvError("Profile API not set — run /adm api url <proxy> or /adm api key <key>"))
+        }
+        val resolved = RequestUtils.resolveUuid(name)
+            .getOrElse { return Result.failure(PvError(uuidError(it))) }
+        val reader = RequestUtils.fetchProfilesReader(resolved.uuid)
             .getOrElse { return Result.failure(PvError(loadError(it))) }
-        return reader.use { PvReader.read(JsonReader(it), id, resolvedName) }
+        return reader.use { PvReader.read(JsonReader(it), resolved.uuid, resolved.name) }
             .recoverCatching { throw PvError(loadError(it)) }
     }
 

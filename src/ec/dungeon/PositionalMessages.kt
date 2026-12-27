@@ -134,7 +134,7 @@ object PositionalMessages : Module(
                 alertSize
             }
         }
-    }.withStateHash { if (locationAlerts && alertTicksLeft > 0) EngineerHudCache.mix(1L, System.identityHashCode(alert)) else 0L }
+    }.withStateHash { if (locationAlerts && alertTicksLeft > 0) EngineerHudCache.mix(1L, System.identityHashCode(alert)) else 0L }.withActiveWhen { locationAlerts }
 
     // phases bit0 = Storm or terminals, bit n = section n.
     private class Place(val call: String, val box: AABB, val phases: Int, vararg val names: String) {

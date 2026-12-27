@@ -265,22 +265,21 @@ object ModuleManager {
             feature = module.bridgeFeature,
             id = safeId,
             label = "${module.name}: ${setting.name}",
-            phase = HudPhase.BOTH,
+            phase = setting.hudPhase,
             defaultX = elem.x,
             defaultY = elem.y,
             defaultScale = elem.scale,
             bossPhase = BossPhase.ALL,
             defaultSlot = null,
-            enabledWhen = { module.enabled && elem.enabled },
+            enabledWhen = { module.enabled && elem.enabled && (setting.activeWhen?.invoke() ?: true) },
             stateHash = { setting.stateHash?.invoke() ?: 1L },
             bake = { c, example ->
                 if (example) {
                     val txt = setting.name
                     val w = maxOf(elem.width, c.width(txt) + 8)
-                    val h = maxOf(elem.height, c.line + 6)
-                    c.fill(0, 0, w, h, 0x90181820.toInt())
-                    c.border(0, 0, w, h, MenuHost.theme.accent)
-                    c.text(txt, 4, (h - c.line) / 2 + 1, 0xFFFFFFFF.toInt())
+                    val h = maxOf(elem.height, c.line + 4)
+                    c.fill(0, 0, w, h, 0x7016161E.toInt())
+                    c.text(txt, (w - c.width(txt)) / 2, (h - c.line) / 2 + 1, 0xFFFFFFFF.toInt())
                     w to h
                 } else {
                     elem.width to elem.height
@@ -313,6 +312,7 @@ object ModuleManager {
             val setting = list[i]
             val owner = setting.ownerModule
             if (owner != null && !owner.enabled) continue
+            if (setting.activeWhen?.invoke() == false) continue
             val elem = setting.hud
             if (!elem.enabled) continue
             if (com.engineerclient.hud.HudPhases.gate(elem) == com.engineerclient.hud.HudPhaseRules.HIDDEN) continue
@@ -711,6 +711,7 @@ object ModuleManager {
         }
 
         if (applied > 0) {
+            runCatching { adm.ec.features.map.DungeonMap.sanitizeLegacyPendingColor() }
             SubscribeWhile.changed()
             HudEngine.invalidateAll()
             if (persistToDisk) {
@@ -794,6 +795,7 @@ object ModuleManager {
         }
 
         if (applied > 0) {
+            runCatching { adm.ec.features.map.DungeonMap.sanitizeLegacyPendingColor() }
             SubscribeWhile.changed()
             HudEngine.invalidateAll()
             if (persistToDisk) {
@@ -867,6 +869,7 @@ object ModuleManager {
                         .onFailure { AdmMod.logger.error("Failed onEnable for EC module {}", mod.name, it) }
                 }
             }
+            runCatching { adm.ec.features.map.DungeonMap.sanitizeLegacyPendingColor() }
             SubscribeWhile.changed()
         } finally {
             loaded = true
@@ -916,9 +919,9 @@ class EcModuleEditor(val module: Module) : Menu {
     override val id = "ec:${module.name}"
     override val label = module.name
 
-    private val ROW_H = 18
-    private val PAD = 8
-    private val GAP = 3
+    private val ROW_H = 15
+    private val PAD = 6
+    private val GAP = 2
     private var px = 0
     private var py = 0
     private var pw = 0
@@ -933,6 +936,12 @@ class EcModuleEditor(val module: Module) : Menu {
     var searchFilter: String = ""
     private var editingSearch = false
 
+    override fun open() {
+        searchFilter = ""
+        editingSearch = false
+        scroll = 0
+    }
+
     private fun visibleSettings(): List<Setting<*>> {
         val q = searchFilter.trim()
         if (q.isEmpty()) return module.settings.filter { it.isVisible }
@@ -944,8 +953,8 @@ class EcModuleEditor(val module: Module) : Menu {
 
     override fun draw(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
-        pw = minOf(w - 32, 380)
-        ph = minOf(h - 32, 320)
+        pw = minOf(w - 32, 400)
+        ph = minOf(h - 32, 340)
         px = (w - pw) / 2
         py = (h - ph) / 2
 
@@ -956,17 +965,17 @@ class EcModuleEditor(val module: Module) : Menu {
         val hy = py + PAD
         val rx = px + PAD
         val rw = pw - PAD * 2
-        c.fill(rx, hy, rx + rw, hy + 20, th.header)
-        if (inside(mx, my, rx, hy, rx + rw, hy + 20)) c.fill(rx, hy, rx + rw, hy + 20, th.hover)
+        c.fill(rx, hy, rx + rw, hy + 18, th.header)
+        if (inside(mx, my, rx, hy, rx + rw, hy + 18)) c.fill(rx, hy, rx + rw, hy + 18, th.hover)
         val status = if (module.enabled) "ON" else "OFF"
-        c.text("< ${module.name}", rx + 8, hy + (20 - c.line) / 2 + 1, th.text)
-        c.text(status, rx + rw - 8 - c.width(status), hy + (20 - c.line) / 2 + 1, if (module.enabled) th.accent else th.dim)
+        c.text("< ${module.name}", rx + 6, hy + (18 - c.line) / 2 + 1, th.text)
+        c.text(status, rx + rw - 6 - c.width(status), hy + (18 - c.line) / 2 + 1, if (module.enabled) th.accent else th.dim)
 
         // Inline search bar inside EcModuleEditor
         val sbx = rx
-        val sby = hy + 23
+        val sby = hy + 21
         val sbw = rw
-        val sbh = 16
+        val sbh = 15
         c.fill(sbx, sby, sbx + sbw, sby + sbh, th.header)
         c.border(sbx, sby, sbx + sbw, sby + sbh, if (editingSearch) th.accent else th.border)
         val qShown = if (searchFilter.isEmpty()) "Filter settings..." else searchFilter + (if (editingSearch && (System.currentTimeMillis() / 500L) % 2L == 0L) "_" else "")
@@ -975,14 +984,16 @@ class EcModuleEditor(val module: Module) : Menu {
             c.text("x", sbx + sbw - 10, sby + (sbh - c.line) / 2 + 1, th.muted)
         }
 
-        val listTop = sby + sbh + 5
-        val listBot = py + ph - PAD
+        val listTop = sby + sbh + 4
+        val footerH = 14
+        val listBot = py + ph - PAD - footerH
         val list = visibleSettings()
         val totalH = list.size * (ROW_H + GAP)
         val viewH = (listBot - listTop).coerceAtLeast(ROW_H)
         scroll = scroll.coerceIn(0, (totalH - viewH).coerceAtLeast(0))
         val hasScroll = totalH > viewH
-        val rowW = if (hasScroll) rw - 6 else rw
+        val rowW = if (hasScroll) rw - 5 else rw
+        var hoveredDesc = ""
 
         c.clip(rx, listTop, rx + rw, listBot) {
             if (list.isEmpty()) {
@@ -997,8 +1008,10 @@ class EcModuleEditor(val module: Module) : Menu {
                     if (q.isNotEmpty()) {
                         c.fill(rx, y, rx + 2, y + ROW_H, th.accent)
                     }
-                    if (inside(mx, my, rx, maxOf(y, listTop), rx + rowW, minOf(y + ROW_H, listBot))) {
+                    val hov = inside(mx, my, rx, maxOf(y, listTop), rx + rowW, minOf(y + ROW_H, listBot))
+                    if (hov) {
                         c.fill(rx, y, rx + rowW, y + ROW_H, th.hover)
+                        hoveredDesc = s.description
                     }
                     drawSettingRow(c, s, rx, y, rowW, th)
                 }
@@ -1006,12 +1019,17 @@ class EcModuleEditor(val module: Module) : Menu {
             }
         }
         if (hasScroll) {
-            val trackX = rx + rw - 4
-            c.fill(trackX, listTop, trackX + 3, listBot, th.header)
-            val thumbH = maxOf(14, (viewH.toFloat() / totalH.toFloat() * viewH).toInt())
+            val trackX = rx + rw - 3
+            c.fill(trackX, listTop, trackX + 2, listBot, th.header)
+            val thumbH = maxOf(12, (viewH.toFloat() / totalH.toFloat() * viewH).toInt())
             val maxScroll = (totalH - viewH).coerceAtLeast(1)
             val thumbY = listTop + (scroll.toFloat() / maxScroll.toFloat() * (viewH - thumbH)).toInt()
-            c.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, th.accent)
+            c.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, th.accent)
+        }
+        val fy = py + ph - PAD - footerH + 2
+        c.fill(rx, fy, rx + rw, fy + 1, th.border)
+        if (hoveredDesc.isNotEmpty()) {
+            c.text(EditorUi.fit(c, hoveredDesc, rw - 4), rx + 2, fy + 3, th.dim)
         }
     }
 
@@ -1032,14 +1050,18 @@ class EcModuleEditor(val module: Module) : Menu {
             }
             is NumberSetting<*> -> {
                 val valStr = EditorUi.number(s.valueDouble) + s.unit
-                c.text(s.name, rx + 8, ty, th.muted)
-                val barW = 90
-                val barX = rx + rw - barW - 8
-                val barY = y + ROW_H / 2 - 2
-                c.fill(barX, barY, barX + barW, barY + 4, th.border)
+                val barW = 86
+                val barX = rx + rw - barW - 6
+                val barY = y + ROW_H / 2 - 1
+                val vw = c.width(valStr)
+                c.text(EditorUi.fit(c, s.name, (barX - vw - rx - 14).coerceAtLeast(24)), rx + 6, ty, th.muted)
+                c.fill(barX, barY, barX + barW, barY + 2, th.border)
                 val frac = if (s.max > s.min) ((s.valueDouble - s.min) / (s.max - s.min)).coerceIn(0.0, 1.0) else 0.0
-                c.fill(barX, barY, barX + (barW * frac).toInt(), barY + 4, th.accent)
-                c.text(valStr, barX - c.width(valStr) - 6, ty, th.text)
+                val fillW = (barW * frac).toInt()
+                c.fill(barX, barY, barX + fillW, barY + 2, th.accent)
+                val thumbX = (barX + fillW - 1).coerceIn(barX, barX + barW - 3)
+                c.fill(thumbX, barY - 2, thumbX + 3, barY + 4, th.text)
+                c.text(valStr, barX - vw - 5, ty, th.text)
             }
             is ColorSetting -> {
                 c.text(s.name, rx + 8, ty, th.muted)
@@ -1123,14 +1145,14 @@ class EcModuleEditor(val module: Module) : Menu {
         val hy = py + PAD
         val rx = px + PAD
         val rw = pw - PAD * 2
-        if (inside(x, y, rx, hy, rx + rw, hy + 20)) {
+        if (inside(x, y, rx, hy, rx + rw, hy + 18)) {
             editingSearch = false
             if (right) module.toggle() else MenuHost.pop()
             return
         }
         // Search box click
-        val sby = hy + 23
-        val sbh = 16
+        val sby = hy + 21
+        val sbh = 15
         if (inside(x, y, rx, sby, rx + rw, sby + sbh)) {
             if (right || (searchFilter.isNotEmpty() && x >= rx + rw - 16)) {
                 searchFilter = ""
@@ -1141,8 +1163,8 @@ class EcModuleEditor(val module: Module) : Menu {
         }
         editingSearch = false
 
-        val listTop = sby + sbh + 5
-        val listBot = py + ph - PAD
+        val listTop = sby + sbh + 4
+        val listBot = py + ph - PAD - 14
         if (!inside(x, y, rx, listTop, rx + rw, listBot)) return
 
         val list = visibleSettings()

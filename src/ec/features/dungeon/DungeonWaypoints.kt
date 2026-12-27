@@ -71,6 +71,10 @@ object DungeonWaypoints : Module(
     val globalDepth = +BooleanSetting("Global Depth", false, desc = "Forces all waypoints to respect wall depth checks.")
     val hideInGreenRooms = +BooleanSetting("Hide In Green Rooms", true, desc = "Hides room waypoints once the room has a green checkmark.")
     val numberEtherwarps = +BooleanSetting("Number Etherwarps", true, desc = "Labels etherwarp waypoints sequentially in order.")
+    val connectEtherwarps = +BooleanSetting("Connect Etherwarps", true, desc = "Draws connecting lines between sequential etherwarp waypoints in a room.")
+    val quickAddEtherwarp = +KeybindSetting("Quick Add Etherwarp", InputConstants.UNKNOWN, desc = "Adds or removes an etherwarp waypoint on the block you look at without Edit Mode.").onPress {
+        quickToggleEtherwarpAtCrosshair()
+    }
 
     // Next Waypoint Settings group (1 + 8 = 9)
     private val nextWaypointGroup = +DropdownSetting("Next Waypoint Settings", default = false, desc = "Properties applied to the next waypoint you place.")
@@ -107,7 +111,7 @@ object DungeonWaypoints : Module(
     // Boss & Chat Waypoints settings (9)
     val bossWaypointsOutsideBoss = +BooleanSetting("Boss Waypoints Outside Boss", false, desc = "Displays boss waypoints even while outside the boss arena.")
     val bossWaypointManager = +ActionSetting("Boss Waypoint Manager", desc = "Reports the count of configured boss waypoints.") {
-        modMessage("§bBoss waypoints loaded: §f${bossWaypoints.size}§b (use /ec waypoint for editor).")
+        modMessage("§bBoss waypoints loaded: §f${bossWaypoints.size}§b (use /adm ewp).")
     }
     val partyWaypoints = +BooleanSetting("Party Waypoints", true, desc = "Parses coordinate waypoints posted in party chat.")
     val fromAllChat = +BooleanSetting("From All Chat", false, desc = "Also parses coordinate waypoints posted in all chat.")
@@ -209,17 +213,29 @@ object DungeonWaypoints : Module(
                     val list = roomWaypoints[room.name]
                     if (list != null) {
                         var ewIndex = 0
+                        var prevEwCenter: Vec3? = null
                         for (wp in list) {
                             val real = room.getRealCoords(Vec3(wp.x, wp.y, wp.z))
                             val box = AABB(real.x, real.y, real.z, real.x + wp.sizeX, real.y + wp.sizeY, real.z + wp.sizeZ)
                             val style = if (wp.filled) BoxStyle.FILLED_OUTLINE else BoxStyle.OUTLINE
                             renderBoundingBox(box, wp.color, style, lineWidth = 2f, depth = forceDepth || wp.depth)
+                            val centerTop = Vec3(real.x + wp.sizeX / 2.0, real.y + wp.sizeY, real.z + wp.sizeZ / 2.0)
+                            if (wp.type == WaypointType.ETHERWARP) {
+                                if (connectEtherwarps.value && prevEwCenter != null) {
+                                    context.line(
+                                        prevEwCenter.x, prevEwCenter.y, prevEwCenter.z,
+                                        centerTop.x, centerTop.y, centerTop.z,
+                                        wp.color.rgba, lineWidth = 1.8f, depth = forceDepth || wp.depth,
+                                    )
+                                }
+                                prevEwCenter = centerTop
+                            }
                             val label = when {
-                                wp.type == WaypointType.ETHERWARP && numberEtherwarps.value -> "§d#${++ewIndex}"
+                                wp.type == WaypointType.ETHERWARP && numberEtherwarps.value -> "§dEW #${++ewIndex}"
                                 else -> wp.title
                             }
                             if (!label.isNullOrEmpty()) {
-                                drawText(label, Vec3(real.x + wp.sizeX / 2.0, real.y + wp.sizeY + 0.3, real.z + wp.sizeZ / 2.0), tScale, depth = forceDepth || wp.depth)
+                                drawText(label, centerTop.add(0.0, 0.3, 0.0), tScale, depth = forceDepth || wp.depth)
                             }
                         }
                     }
@@ -260,6 +276,141 @@ object DungeonWaypoints : Module(
     fun clearRoom(roomName: String) {
         roomWaypoints.remove(roomName)
         saveWaypoints()
+    }
+
+    fun quickToggleEtherwarpAtCrosshair() {
+        val player = mc.player ?: return
+        val hit = player.pick(61.0, 0f, false) as? net.minecraft.world.phys.BlockHitResult
+        if (hit == null || hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            modMessage("§cLook at a block within 61 blocks to toggle an etherwarp waypoint.")
+            return
+        }
+        toggleEtherwarpAt(hit.blockPos)
+    }
+
+    fun toggleEtherwarpAt(pos: BlockPos) {
+        if (DungeonUtils.inDungeons && !DungeonUtils.inBoss) {
+            val room = DungeonUtils.currentRoom
+            if (room == null) {
+                modMessage("§cNo dungeon room detected.")
+                return
+            }
+            val rel = room.getRelativeCoords(pos)
+            val list = roomWaypoints.computeIfAbsent(room.name) { CopyOnWriteArrayList() }
+            val px = rel.x.toDouble()
+            val py = rel.y.toDouble()
+            val pz = rel.z.toDouble()
+            val existing = list.firstOrNull { it.type == WaypointType.ETHERWARP && it.x == px && it.y == py && it.z == pz }
+            if (existing != null) {
+                list.remove(existing)
+                saveWaypoints()
+                modMessage("§cRemoved etherwarp waypoint in §f${room.name}")
+            } else {
+                list.add(Waypoint(px, py, pz, etherwarpColor.value, filled = true, depth = false, type = WaypointType.ETHERWARP))
+                val idx = list.count { it.type == WaypointType.ETHERWARP }
+                saveWaypoints()
+                modMessage("§dAdded Etherwarp #$idx in §f${room.name}")
+            }
+            return
+        }
+        val px = pos.x.toDouble()
+        val py = pos.y.toDouble()
+        val pz = pos.z.toDouble()
+        val existing = bossWaypoints.firstOrNull { it.type == WaypointType.ETHERWARP && it.x == px && it.y == py && it.z == pz }
+        if (existing != null) {
+            bossWaypoints.remove(existing)
+            saveWaypoints()
+            modMessage("§cRemoved etherwarp waypoint at §f${pos.x}, ${pos.y}, ${pos.z}")
+        } else {
+            bossWaypoints.add(Waypoint(px, py, pz, etherwarpColor.value, filled = true, depth = false, type = WaypointType.ETHERWARP))
+            val idx = bossWaypoints.count { it.type == WaypointType.ETHERWARP }
+            saveWaypoints()
+            modMessage("§dAdded Etherwarp #$idx at §f${pos.x}, ${pos.y}, ${pos.z}")
+        }
+    }
+
+    fun undoLastEtherwarp() {
+        if (DungeonUtils.inDungeons && !DungeonUtils.inBoss) {
+            val room = DungeonUtils.currentRoom ?: return modMessage("§cNo dungeon room detected.")
+            val list = roomWaypoints[room.name] ?: return modMessage("§eNo waypoints in §f${room.name}§e.")
+            val last = list.lastOrNull { it.type == WaypointType.ETHERWARP } ?: return modMessage("§eNo etherwarp waypoints in §f${room.name}§e.")
+            list.remove(last)
+            saveWaypoints()
+            modMessage("§eRemoved last etherwarp waypoint in §f${room.name}§e.")
+            return
+        }
+        val last = bossWaypoints.lastOrNull { it.type == WaypointType.ETHERWARP } ?: return modMessage("§eNo boss etherwarp waypoints.")
+        bossWaypoints.remove(last)
+        saveWaypoints()
+        modMessage("§eRemoved last boss etherwarp waypoint.")
+    }
+
+    fun clearCurrentEtherwarps() {
+        if (DungeonUtils.inDungeons && !DungeonUtils.inBoss) {
+            val room = DungeonUtils.currentRoom ?: return modMessage("§cNo dungeon room detected.")
+            roomWaypoints[room.name]?.removeIf { it.type == WaypointType.ETHERWARP }
+            saveWaypoints()
+            modMessage("§eCleared etherwarp waypoints in §f${room.name}§e.")
+            return
+        }
+        bossWaypoints.removeIf { it.type == WaypointType.ETHERWARP }
+        saveWaypoints()
+        modMessage("§eCleared boss etherwarp waypoints.")
+    }
+
+    fun listCurrentEtherwarps() {
+        val room = if (DungeonUtils.inDungeons && !DungeonUtils.inBoss) DungeonUtils.currentRoom else null
+        val list = (if (room != null) roomWaypoints[room.name] else bossWaypoints).orEmpty().filter { it.type == WaypointType.ETHERWARP }
+        val scope = room?.name ?: "Boss/World"
+        if (list.isEmpty()) {
+            modMessage("§eNo etherwarp waypoints in §f$scope§e. Use §f/ewp add§e while looking at a block.")
+            return
+        }
+        modMessage("§dEtherwarp waypoints in §f$scope §7(${list.size}):")
+        list.forEachIndexed { idx, wp ->
+            modMessage("  §d#${idx + 1} §7(${wp.x.toInt()}, ${wp.y.toInt()}, ${wp.z.toInt()})")
+        }
+    }
+
+    fun exportCurrentRoomBase64(): String? {
+        val room = if (DungeonUtils.inDungeons && !DungeonUtils.inBoss) DungeonUtils.currentRoom else null
+        val list = (if (room != null) roomWaypoints[room.name] else bossWaypoints).orEmpty().filter { it.type == WaypointType.ETHERWARP }
+        if (list.isEmpty()) {
+            modMessage("§cNo etherwarp waypoints to export.")
+            return null
+        }
+        val obj = com.google.gson.JsonObject()
+        obj.addProperty("room", room?.name ?: "__boss__")
+        val arr = com.google.gson.JsonArray()
+        for (wp in list) arr.add(encodeWaypoint(wp))
+        obj.add("wps", arr)
+        val b64 = java.util.Base64.getEncoder().encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
+        runCatching { mc.keyboardHandler.clipboard = b64 }
+        modMessage("§aExported §f${list.size}§a etherwarp waypoint(s) to clipboard!")
+        return b64
+    }
+
+    fun importRoomBase64(encoded: String): Boolean {
+        return runCatching {
+            val raw = java.util.Base64.getDecoder().decode(encoded.trim()).toString(Charsets.UTF_8)
+            val obj = com.google.gson.JsonParser.parseString(raw).asJsonObject
+            val roomName = obj.get("room")?.asString ?: "__boss__"
+            val arr = obj.getAsJsonArray("wps") ?: return false
+            val target = if (roomName == "__boss__") bossWaypoints else roomWaypoints.computeIfAbsent(roomName) { CopyOnWriteArrayList() }
+            var added = 0
+            for (el in arr) {
+                decodeWaypoint(el)?.let { wp ->
+                    target.add(wp.copy(type = WaypointType.ETHERWARP))
+                    added++
+                }
+            }
+            saveWaypoints()
+            modMessage("§aImported §f$added§a etherwarp waypoint(s) for §f$roomName§a.")
+            true
+        }.getOrElse {
+            modMessage("§cInvalid etherwarp waypoint import code.")
+            false
+        }
     }
 
     private fun waypointsFile(): java.nio.file.Path =

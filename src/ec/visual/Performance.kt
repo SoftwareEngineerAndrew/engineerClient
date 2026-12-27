@@ -97,7 +97,7 @@ object Performance : Module(
             text(font, perfLine, 1, 1, -1)
         }
         lastHudSize
-    }.withStateHash { perfFingerprint() }
+    }.withStateHash { perfFingerprint() }.withActiveWhen { showFPS || show1Low || show01Low || showTPS || showPing }
 
     private val clockHud by HUD("Clock HUD", "The system time.", true, 10, 10, 1f) {
         refreshClock()

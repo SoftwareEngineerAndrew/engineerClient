@@ -13,7 +13,7 @@ object EngineerClient {
     val logger: Logger = LoggerFactory.getLogger("engineerclient")
 
     @JvmField
-    val COMMANDS: List<String> = listOf("ec", "engineerclient", "adm")
+    val COMMANDS: List<String> = listOf("adm", "engineerclient", "eclient")
 
     @JvmStatic
     fun chat(text: String) {

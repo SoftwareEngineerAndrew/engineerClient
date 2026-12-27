@@ -185,8 +185,13 @@ object MapGeometry {
     fun worldToPixel(worldCoord: Double): Float {
         val local = (worldCoord - GRID_ORIGIN).coerceIn(0.0, GRID_SPAN)
         val cell = floor(local / CELL_STRIDE).toInt().coerceIn(0, 5)
-        val within = minOf(local - cell * CELL_STRIDE, ROOM_BLOCKS)
-        return (PAD_PX + cell * (CELL_PX + GAP_PX) + (within / ROOM_BLOCKS) * CELL_PX).toFloat()
+        val within = (local - cell * CELL_STRIDE).coerceIn(0.0, CELL_STRIDE)
+        val fracPx = if (within <= ROOM_BLOCKS) {
+            (within / ROOM_BLOCKS) * CELL_PX
+        } else {
+            CELL_PX + ((within - ROOM_BLOCKS) / (CELL_STRIDE - ROOM_BLOCKS)) * GAP_PX
+        }
+        return (PAD_PX + cell * (CELL_PX + GAP_PX) + fracPx).toFloat()
     }
 
     fun cellPixelOrigin(cellCoord: Int): Int = PAD_PX + cellCoord * (CELL_PX + GAP_PX)

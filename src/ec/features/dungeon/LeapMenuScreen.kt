@@ -4,6 +4,7 @@ import adm.ec.AdmMod.mc
 import adm.ec.skyblock.DungeonPlayer
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
@@ -66,19 +67,29 @@ class LeapMenuScreen(private val backing: AbstractContainerScreen<*>) : Screen(C
             graphics.fill(r.x1, r.y1, r.x2, r.y2, fillCol)
             drawBorder(graphics, r, if (hovered) 0xFFFFFFFF.toInt() else ClassColors.colorFor(player.clazz).rgba)
 
-            val cx = (r.x1 + r.x2) / 2
+            val scale = LeapMenu.renderScale.value.coerceIn(0.5f, 2.0f)
             val cy = (r.y1 + r.y2) / 2
-            val classLabel = player.clazz.name.lowercase().replaceFirstChar(Char::uppercase)
-            val mainText = if (LeapMenu.onlyClasses.value) classLabel else player.name
-            val subText = if (LeapMenu.onlyClasses.value) "" else classLabel
+            val faceSize = (34 * scale).toInt().coerceIn(18, (r.y2 - r.y1) - 14)
+            val faceX = r.x1 + (10 * scale).toInt()
+            val faceY = cy - faceSize / 2
+            graphics.fill(faceX - 1, faceY - 1, faceX + faceSize + 1, faceY + faceSize + 1, ClassColors.colorFor(player.clazz).rgba)
+            val skinTex = LeapMenu.resolveSkinTexture(player)
+            PlayerFaceExtractor.extractRenderState(graphics, skinTex, faceX, faceY, faceSize, true, false, -1)
 
-            graphics.centeredText(font, mainText, cx, cy - (if (subText.isEmpty()) 4 else 9), 0xFFFFFFFF.toInt())
-            if (subText.isNotEmpty()) {
-                graphics.centeredText(font, subText, cx, cy + 3, 0xFFDDDDDD.toInt())
-            }
             val keyLabel = cornerKeyHint(i)
             if (keyLabel.isNotEmpty()) {
-                graphics.text(font, "§7[$keyLabel]", r.x1 + 6, r.y1 + 5, 0xFFCCCCCC.toInt(), true)
+                val badge = "§7[$keyLabel]"
+                graphics.text(font, badge, r.x2 - font.width(badge) - 5, r.y1 + 4, 0xFFCCCCCC.toInt(), true)
+            }
+            val textX = faceX + faceSize + (10 * scale).toInt()
+            val maxTextW = (r.x2 - textX - 6).coerceAtLeast(24)
+            val classLabel = player.clazz.name.lowercase().replaceFirstChar(Char::uppercase)
+            val mainText = LeapMenu.fitText(font, if (LeapMenu.onlyClasses.value) classLabel else player.name, maxTextW)
+            val subText = if (LeapMenu.onlyClasses.value) "" else classLabel
+
+            graphics.text(font, mainText, textX, cy - (if (subText.isEmpty()) 4 else 9), 0xFFFFFFFF.toInt(), true)
+            if (subText.isNotEmpty()) {
+                graphics.text(font, subText, textX, cy + 3, 0xFFDDDDDD.toInt(), true)
             }
         }
 

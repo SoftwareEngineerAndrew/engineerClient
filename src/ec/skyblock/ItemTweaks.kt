@@ -6,8 +6,14 @@ import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.utils.customData
 import adm.ec.utils.itemId
+import adm.ec.utils.loreString
+import adm.ec.utils.noControlCodes
 import adm.ec.skyblock.LocationUtils
+import com.engineerclient.gui.SlotPlan
+import io.github.aeterna.gui.TooltipCache
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.world.inventory.Slot
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
@@ -36,11 +42,35 @@ object ItemTweaks : Module(
     private val hideCooldowns by BooleanSetting("Hide Item Cooldowns", false, desc = "No cooldown overlay on any item.")
     private val shovelPath by BooleanSetting("No Shovel Paths", true, desc = "Shovels don't make dirt paths in dungeons.")
     private val qualityStyle by SelectorSetting("Item Quality Style", QualityStyle.FRACTION, desc = "Stat boost out of 50, or as a percent of the best.")
+    private val termEnchantTag by BooleanSetting("Terminator Enchant Tag", true, desc = "Adds a colored Duplex / Soul Eater / Fatal Tempo badge to Terminator tooltips and slots.")
+
+    private val TERM_ULT_PATTERNS = listOf(
+        "ultimate_duplex" to ("Duplex" to "§c"),
+        "ultimate_soul_eater" to ("Soul Eater" to "§d"),
+        "ultimate_fatal_tempo" to ("Fatal Tempo" to "§6"),
+        "ultimate_rend" to ("Rend" to "§e"),
+    )
+    private val TERM_ULT_BADGES = mapOf(
+        "ultimate_duplex" to "§cDP",
+        "ultimate_soul_eater" to "§dSE",
+        "ultimate_fatal_tempo" to "§6FT",
+        "ultimate_rend" to "§eRD",
+    )
+    private val TERM_LORE_RE = Regex("""\b(Duplex|Soul Eater|Fatal Tempo|Rend)\s+([IVXLCDM]+|\d+)\b""", RegexOption.IGNORE_CASE)
 
     init {
         ItemTooltipCallback.EVENT.register { stack, _, _, lines ->
             if (!enabled) return@register
             if (removeGearScore) dropGearScore(lines)
+            if (termEnchantTag) {
+                terminatorUltimate(stack)?.let { (tooltipLine, _) ->
+                    val plainTag = tooltipLine.noControlCodes
+                    if (lines.none { it.string.noControlCodes == plainTag }) {
+                        val comp = Component.literal(tooltipLine)
+                        if (lines.size >= 1) lines.add(1, comp) else lines.add(comp)
+                    }
+                }
+            }
             if (itemQuality) {
                 val data = stack.customData
                 val boost = data.getInt("baseStatBoostPercentage").orElse(null) ?: return@register
@@ -50,6 +80,77 @@ object ItemTweaks : Module(
                 lines.add(Component.literal("§4Stat boost: $shown req: $floor"))
             }
         }
+        SlotPlan.register(object : SlotPlan.Provider {
+            override val name = "ItemTweaksTerm"
+            override fun epoch(screen: AbstractContainerScreen<*>): Long =
+                if (enabled && termEnchantTag) 1L else 0L
+
+            override fun decorate(
+                screen: AbstractContainerScreen<*>,
+                slot: Slot,
+                stack: ItemStack,
+                out: SlotPlan.Deco,
+            ) {
+                if (!enabled || !termEnchantTag || stack.isEmpty) return
+                val (_, badge) = terminatorUltimate(stack) ?: return
+                out.textOver(badge, 0.5f, 0.5f, 0.55f, 0xFFFFFFFF.toInt())
+            }
+        })
+    }
+
+    internal fun terminatorUltimateFromMeta(
+        itemId: String,
+        displayName: String,
+        enchantLevels: Map<String, Int>,
+        loreLines: List<String>,
+    ): Pair<String, String>? {
+        val isTerm = itemId.equals("TERMINATOR", ignoreCase = true) ||
+            displayName.noControlCodes.contains("Terminator", ignoreCase = true)
+        if (!isTerm) return null
+        for ((key, info) in TERM_ULT_PATTERNS) {
+            val lvl = enchantLevels[key] ?: continue
+            if (lvl > 0) {
+                val (label, color) = info
+                val roman = toRoman(lvl)
+                return "$color§l[$label $roman]" to (TERM_ULT_BADGES[key] ?: "$color${label.take(2).uppercase()}")
+            }
+        }
+        for (line in loreLines) {
+            val m = TERM_LORE_RE.find(line.noControlCodes) ?: continue
+            val name = m.groupValues[1].lowercase()
+            val lvl = m.groupValues[2].uppercase()
+            val key = when (name) {
+                "duplex" -> "ultimate_duplex"
+                "soul eater" -> "ultimate_soul_eater"
+                "fatal tempo" -> "ultimate_fatal_tempo"
+                "rend" -> "ultimate_rend"
+                else -> continue
+            }
+            val (label, color) = TERM_ULT_PATTERNS.first { it.first == key }.second
+            return "$color§l[$label $lvl]" to (TERM_ULT_BADGES[key] ?: "$color${label.take(2).uppercase()}")
+        }
+        return null
+    }
+
+    internal fun terminatorUltimate(stack: ItemStack): Pair<String, String>? {
+        if (stack.isEmpty) return null
+        val id = stack.itemId
+        val name = stack.hoverName.string
+        val enchObj = stack.customData.getCompoundOrEmpty("enchantments")
+        val enchMap = HashMap<String, Int>(4)
+        for ((key, _) in TERM_ULT_PATTERNS) {
+            enchObj.getInt(key).ifPresent { enchMap[key] = it }
+        }
+        return terminatorUltimateFromMeta(id, name, enchMap, stack.loreString)
+    }
+
+    private fun toRoman(n: Int): String = when (n) {
+        1 -> "I"
+        2 -> "II"
+        3 -> "III"
+        4 -> "IV"
+        5 -> "V"
+        else -> n.toString()
     }
 
     enum class QualityStyle(private val label: String) { FRACTION("Out of 50"), PERCENT("Percent"); override fun toString() = label }

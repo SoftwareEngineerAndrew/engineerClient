@@ -1,0 +1,3 @@
+name = "engineerclient-skyblock-proxy"
+main = "skyblock-api-worker.js"
+compatibility_date = "2026-01-01"

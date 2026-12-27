@@ -93,7 +93,7 @@ object BossDead : Module(
         val b = if (example) WitherDeaths.Boss.NECRON else shown?.takeIf { ticksLeft > 0 } ?: return@HUD 0 to 0
         text(b.text, 0, 0, Colors.WHITE, true)
         mc.font.width(b.text) to mc.font.lineHeight
-    }.withStateHash { shown?.takeIf { ticksLeft > 0 }?.let { EngineerHudCache.mix(1L, it.ordinal) } ?: 0L }
+    }.withStateHash { shown?.takeIf { ticksLeft > 0 }?.let { EngineerHudCache.mix(1L, it.ordinal) } ?: 0L }.withActiveWhen { maxor || storm || goldor || necron }.withPhase(adm.kit.HudPhase.BOSS)
 
     private fun show(b: WitherDeaths.Boss?) {
         val on = when (b ?: return) {

@@ -50,16 +50,24 @@ object TermStatus {
         }
 
         companion object {
-            fun of(name: String): Kind? = when (name) {
-                "Inactive Terminal" -> Terminal
-                "Inactive" -> Device
-                "Not Activated" -> Lever
-                else -> if (name.containsOneOf("Inactive", "Not Activated", "CLICK HERE", ignoreCase = true)) Other else null
+            fun entryOf(rawName: String): StationEntry? {
+                val name = adm.line.TextPlain.strip(rawName).trim()
+                return when (name) {
+                    "Inactive Terminal" -> StationEntry(Terminal, active = false)
+                    "Terminal Active" -> StationEntry(Terminal, active = true)
+                    "Inactive" -> StationEntry(Device, active = false)
+                    "Active" -> StationEntry(Device, active = true)
+                    "Not Activated" -> StationEntry(Lever, active = false)
+                    "Activated" -> StationEntry(Lever, active = true)
+                    else -> if (name.containsOneOf("Inactive", "Not Activated", "CLICK HERE", ignoreCase = true)) StationEntry(Other, active = false) else null
+                }
             }
         }
     }
 
-    private val inactive = hashMapOf<ArmorStand, Kind>()
+    private data class StationEntry(val kind: Kind, val active: Boolean)
+
+    private val tracked = hashMapOf<ArmorStand, StationEntry>()
     private var firstInSection = false
     private var shouldRender = false
     private var lastCompleted = 0
@@ -131,16 +139,20 @@ object TermStatus {
             }
             on<P3Progress.SectionEnd> { if (section < 4) newSection() }
             on<P3Progress.Start> { shouldRender = true; resetState() }
-            on<P3Progress.Core> { inactive.clear(); shouldRender = false; resetState() }
+            on<P3Progress.Core> { clearTracked(); shouldRender = false; resetState() }
 
-            on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
+            on<LevelEvent.Load> { clearTracked(); shouldRender = false; resetState() }
         }
         Live.listen({ TerminalSection.statusOn && P3Terminals.inF7Boss() }, ::off) {
             on<EntityEvent.SetData>(gate = GateState.F7) {
                 val stand = entity as? ArmorStand ?: return@on
                 if (DungeonUtils.getF7Phase() == M7Phases.P3) track(stand)
             }
-            on<EntityEvent.Remove> { (entity as? ArmorStand)?.let { inactive.remove(it) } }
+            on<EntityEvent.Remove> {
+                val stand = entity as? ArmorStand ?: return@on
+                tracked.remove(stand)
+                stand.isCustomNameVisible = true
+            }
 
             on<RenderExtractEvent> {
                 if (!wasOn) {
@@ -148,30 +160,57 @@ object TermStatus {
                     // stands named while Status off were never tracked
                     if (DungeonUtils.getF7Phase() == M7Phases.P3) mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
                 }
-                if (inactive.isEmpty()) return@on
+                if (tracked.isEmpty()) return@on
                 val hide = TerminalSection.hideDefaultNames
                 if (hide != namesHidden) {
                     namesHidden = hide
-                    for (stand in inactive.keys) stand.isCustomNameVisible = !hide
+                    for (stand in tracked.keys) stand.isCustomNameVisible = !hide
                 }
                 if (!TerminalSection.waypoints || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
-                // retained waypoint boxes (World Overlays): content-keyed (inactive set, stand boxes, look settings)
+                val depth = !TerminalSection.waypointsThroughWalls
+                val showDone = TerminalSection.showDoneTerminals
+                val showLever = TerminalSection.showLeverState
+                val look = TerminalSection.waypointStyle
+                // retained waypoint boxes (World Overlays)
                 boxLayer.drawContent(this) { batch ->
-                    if (TerminalSection.waypointStyle.box) inactive.forEach { (stand, kind) ->
+                    if (!look.box) return@drawContent
+                    tracked.forEach { (stand, entry) ->
+                        val kind = entry.kind
                         if (kind.label == null || !kind.shown) return@forEach
+                        if (kind == Kind.Lever && !showLever && entry.active) return@forEach
+                        if (kind != Kind.Lever && entry.active && !showDone) return@forEach
+                        val col = when {
+                            kind == Kind.Lever -> if (entry.active) TerminalSection.leverOnColor else TerminalSection.leverOffColor
+                            entry.active -> TerminalSection.doneColor
+                            else -> TerminalSection.waypointColor
+                        }
                         val box = if (kind == Kind.Lever) AABB.unitCubeFromLowerCorner(stand.position().addVec(-0.5, z = -0.5)) else stand.boundingBox
-                        batch.outline(box, TerminalSection.waypointColor, depth = !TerminalSection.waypointsThroughWalls)
+                        batch.outline(box, col, depth = depth)
                     }
                 }
-                inactive.forEach { (stand, kind) ->
-                    val label = kind.label?.takeIf { kind.shown } ?: return@forEach
-                    val look = TerminalSection.waypointStyle
+                tracked.forEach { (stand, entry) ->
+                    val kind = entry.kind
+                    val baseLabel = kind.label?.takeIf { kind.shown } ?: return@forEach
+                    if (kind == Kind.Lever && !showLever && entry.active) return@forEach
+                    if (kind != Kind.Lever && entry.active && !showDone) return@forEach
+                    val col = when {
+                        kind == Kind.Lever -> if (entry.active) TerminalSection.leverOnColor else TerminalSection.leverOffColor
+                        entry.active -> TerminalSection.doneColor
+                        else -> TerminalSection.waypointColor
+                    }
                     val n = if (TerminalSection.waypointNumbers && kind == Kind.Terminal) P3Terminals.of(stand) else -1
-                    if (n >= 0) {
-                        val number = P3Terminals.all[n].label.removePrefix("T")
-                        drawText(if (look.text) "$label $number" else number, stand.position().addVec(y = 2.0), 1.5f, !TerminalSection.waypointsThroughWalls)
-                    } else if (look.text) drawText(label, stand.position().addVec(y = 2.0), 1.5f, true)
-                    if (look.beacon) drawBeaconBeam(stand.blockPosition(), TerminalSection.waypointColor)
+                    val number = if (n >= 0) P3Terminals.all[n].label.removePrefix("T") else null
+                    val label = when {
+                        kind == Kind.Lever && showLever -> if (entry.active) "§aLever ON" else "§cLever OFF"
+                        entry.active && kind == Kind.Terminal -> if (number != null) "§aT$number ✔" else "§a✔ Done"
+                        entry.active && kind == Kind.Device -> "§aDevice ✔"
+                        kind == Kind.Terminal && number != null -> if (look.text) "§e$baseLabel $number" else "§e$number"
+                        else -> "§e$baseLabel"
+                    }
+                    if (look.text || number != null || kind == Kind.Lever) {
+                        drawText(label, stand.position().addVec(y = 2.0), 1.35f, depth)
+                    }
+                    if (look.beacon && !entry.active) drawBeaconBeam(stand.blockPosition(), col)
                 }
             }
         }
@@ -181,16 +220,23 @@ object TermStatus {
 
     private val boxLayer = OverlayLayer(OverlayOwner.TERM_STATUS, "waypoints")
 
+    private fun clearTracked() {
+        if (namesHidden || TerminalSection.hideDefaultNames) for (stand in tracked.keys) stand.isCustomNameVisible = true
+        tracked.clear()
+    }
+
     private fun off() {
-        if (namesHidden || TerminalSection.hideDefaultNames) for (stand in inactive.keys) stand.isCustomNameVisible = true
-        inactive.clear()
+        clearTracked()
         namesHidden = false
         wasOn = false
     }
 
     private fun track(stand: ArmorStand) {
-        val kind = Kind.of(stand.name.string) ?: return run { inactive.remove(stand) }
-        inactive[stand] = kind
+        val entry = Kind.entryOf(stand.name.string) ?: run {
+            if (tracked.remove(stand) != null) stand.isCustomNameVisible = true
+            return
+        }
+        tracked[stand] = entry
         if (TerminalSection.hideDefaultNames) stand.isCustomNameVisible = false
     }
 

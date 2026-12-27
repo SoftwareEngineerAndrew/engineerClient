@@ -68,7 +68,7 @@ object Dungeonbreaker : Module(
         }
         text(mc.font, line, 0, 0, Colors.WHITE.rgba, true)
         lineSize
-    }.withStateHash { if (shown()) EngineerHudCache.mix(maxCharges.toLong(), charges) else 0L }.withDependency { chargesDisplay }
+    }.withStateHash { if (shown()) EngineerHudCache.mix(maxCharges.toLong(), charges) else 0L }.withActiveWhen { chargesDisplay }.withDependency { chargesDisplay }
     private fun shown() = chargesDisplay && maxCharges != 0 && DungeonUtils.inDungeons && (renderFull || charges != maxCharges)
     private var lineCharges = -1
     private var lineMax = -1

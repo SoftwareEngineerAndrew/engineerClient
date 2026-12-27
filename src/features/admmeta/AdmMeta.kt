@@ -31,9 +31,44 @@ object HudSettings : Feature("hud") {
 
 object MenuSettings : Feature("menu") {
     val layout by choice("Layout", listOf("columns", "panel"), "columns")
+    val menuKeyCodeSetting = numVal(
+        "menuKey",
+        "Menu Key",
+        InputConstants.KEY_RSHIFT.toDouble(),
+        0.0,
+        512.0,
+        1.0,
+        visible = false,
+    )
+    val apiProxyUrlSetting: adm.kit.Text = textVal("apiProxyUrl", "API Proxy URL", "", visible = false)
+    val hypixelApiKeySetting: adm.kit.Text = textVal("hypixelApiKey", "Hypixel API Key", "", visible = false)
     private var syncing = false
 
+    fun menuKeyCode(): Int = menuKeyCodeSetting.value.toInt().coerceAtLeast(0)
+
+    fun setMenuKey(code: Int) {
+        menuKeyCodeSetting.value = code.coerceIn(0, 512).toDouble()
+    }
+
+    fun menuKeyName(): String {
+        val code = menuKeyCode()
+        if (code <= 0) return "None"
+        return runCatching {
+            InputConstants.Type.KEYBOARD.getOrCreate(code).displayName.string
+        }.getOrDefault("Key $code")
+    }
+
+    fun syncApiConfig(proxyUrl: String = apiProxyUrlSetting.value, apiKey: String = hypixelApiKeySetting.value) {
+        val cleanUrl = proxyUrl.trim()
+        val cleanKey = apiKey.trim()
+        adm.ec.features.impl.render.ClickGUIModule.hypixelApiUrl = cleanUrl
+        adm.ec.utils.network.hypixelapi.HypixelData.apiBaseUrl = cleanUrl
+        adm.ec.utils.network.hypixelapi.HypixelData.apiKey = cleanKey
+    }
+
     init {
+        apiProxyUrlSetting.onChange { v -> syncApiConfig(v, hypixelApiKeySetting.value) }
+        hypixelApiKeySetting.onChange { v -> syncApiConfig(apiProxyUrlSetting.value, v) }
         settings["layout"]?.onChange { v ->
             if (syncing) return@onChange
             if (v is String && MenuHost.active.id != v) {

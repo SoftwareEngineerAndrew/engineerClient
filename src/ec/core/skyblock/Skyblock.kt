@@ -1,5 +1,6 @@
 package adm.ec.skyblock
 
+import adm.ec.events.core.on
 import adm.ec.utils.IVec2
 import adm.ec.utils.noControlCodes
 import adm.line.Blessings
@@ -69,7 +70,15 @@ object LocationUtils {
 
     val isOnHypixel: Boolean get() = Core.server.isNotEmpty()
     val isInSkyblock: Boolean
-        get() = simOverrideSkyblock ?: (Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true)
+        get() {
+            simOverrideSkyblock?.let { return it }
+            if (Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true) return true
+            return runCatching {
+                val obj = adm.ec.AdmMod.mc.level?.scoreboard?.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR)
+                    ?: return@runCatching false
+                obj.displayName.string.noControlCodes.trim().startsWith("SKYBLOCK", ignoreCase = true)
+            }.getOrDefault(false)
+        }
     val lobbyId: String get() = Core.server
 
     fun isCurrentArea(vararg areas: Island): Boolean = currentArea in areas
@@ -618,6 +627,8 @@ object DungeonUtils {
     private var cachedTeammatesPlayersSize = -1
     private var cachedTeammates: List<DungeonPlayer> = emptyList()
 
+    @Volatile var lastKnownClass: DungeonClass = DungeonClass.UNKNOWN
+
     val dungeonTeammates: List<DungeonPlayer>
         get() {
             val tick = Core.serverTick
@@ -629,16 +640,27 @@ object DungeonUtils {
             }
             val self = Core.youName
             val playersByName = levelPlayers?.associateBy { it.name.string.lowercase() }
+            val conn = adm.ec.AdmMod.mc.connection
+            val onlineByName = conn?.onlinePlayers?.associateBy { it.profile.name.lowercase() }
             val result = DungeonParty.members.values.map { m ->
-                val ent = playersByName?.get(m.name.lowercase())
+                val lower = m.name.lowercase()
+                val ent = playersByName?.get(lower)
+                val clazz = DungeonClass.fromName(m.clazz)
+                val isSelf = self.isNotEmpty() && m.name.equals(self, ignoreCase = true)
+                if (isSelf && clazz != DungeonClass.UNKNOWN && clazz != DungeonClass.EMPTY) {
+                    lastKnownClass = clazz
+                }
+                val skin = (ent as? net.minecraft.client.player.AbstractClientPlayer)?.skin
+                    ?: onlineByName?.get(lower)?.skin
                 DungeonPlayer(
                     name = m.name,
-                    clazz = DungeonClass.fromName(m.clazz),
+                    clazz = clazz,
                     clazzLvl = m.level,
                     isDead = m.dead,
                     yaw = ent?.yRot ?: 0f,
-                    isSelf = self.isNotEmpty() && m.name.equals(self, ignoreCase = true),
+                    isSelf = isSelf,
                     entity = ent,
+                    playerSkin = skin,
                 )
             }
             cachedTeammatesTick = tick
@@ -1200,13 +1222,201 @@ object ActionBarListener {
 // --- PartyUtils ---
 
 object PartyUtils {
+    private val RANK_PREFIX_RE = Regex("""^\[[^]]+]\s*""")
+    private val JOINED_OTHER_RE = Regex("""^(?:\[[^]]+]\s+)?(\w{1,16}) joined the party\.$""")
+    private val JOINED_SELF_RE = Regex("""^You have joined (?:\[[^]]+]\s+)?(\w{1,16})'s party!$""")
+    private val PARTY_WITH_RE = Regex("""^You'll be partying with:\s*(.+)$""")
+    private val PARTY_LIST_RE = Regex("""^Party (?:Leader|Moderators|Members):\s*(.+)$""")
+    private val LEFT_OTHER_RE = Regex("""^(?:\[[^]]+]\s+)?(\w{1,16}) has (?:left|been removed from) the party\.$""")
+    private val TRANSFER_RE = Regex("""^The party was transferred to (?:\[[^]]+]\s+)?(\w{1,16}) (?:by|because)""")
+    private val PF_JOIN_RE = Regex("""^Party Finder > (\w{1,16}) joined the dungeon group!""")
+    private val CLASS_SELECT_RE = Regex("""selected the (Archer|Berserk|Healer|Mage|Tank) Dungeon Class""", RegexOption.IGNORE_CASE)
+
+    private val lock = Any()
+    private val trackedMembers = LinkedHashSet<String>()
+    @Volatile private var trackedLeader: String? = null
+    @Volatile private var packetInParty: Boolean = false
+    @Volatile private var packetMemberCount: Int = 0
+    @Volatile private var installed: Boolean = false
+
     val members: List<String>
-        get() = DungeonParty.members.keys.toList()
+        get() = synchronized(lock) {
+            if (trackedMembers.isNotEmpty()) return@synchronized trackedMembers.toList()
+            DungeonParty.members.keys.toList()
+        }
 
-    val isInParty: Boolean get() = members.size > 1
-    val partyLeader: String? get() = members.firstOrNull()
+    val memberCount: Int
+        get() = synchronized(lock) {
+            maxOf(trackedMembers.size, packetMemberCount, if (Core.inDungeon) DungeonParty.members.size else 0)
+        }
 
-    fun isLeader(name: String): Boolean = members.firstOrNull()?.equals(name, ignoreCase = true) == true
+    val isInParty: Boolean
+        get() = packetInParty || memberCount > 1
+
+    val partyLeader: String?
+        get() = trackedLeader ?: synchronized(lock) { trackedMembers.firstOrNull() } ?: DungeonParty.members.keys.firstOrNull()
+
+    fun isLeader(name: String): Boolean = partyLeader?.equals(name, ignoreCase = true) == true
+
+    fun init() {
+        if (installed) return
+        installed = true
+        adm.ec.events.core.EventBus.subscribeOwner(this)
+        on<adm.ec.events.MessageEvent.Chat> {
+            handleChat(text)
+        }
+    }
+
+    internal fun reset() {
+        synchronized(lock) {
+            trackedMembers.clear()
+        }
+        trackedLeader = null
+        packetInParty = false
+        packetMemberCount = 0
+    }
+
+    private fun selfName(): String =
+        Core.youName.ifEmpty { runCatching { adm.ec.AdmMod.mc.user.name }.getOrDefault("") }
+
+    private fun cleanName(raw: String): String =
+        raw.trim().replace(RANK_PREFIX_RE, "").trim().takeWhile { it.isLetterOrDigit() || it == '_' }
+
+    internal fun handleChat(raw: String, postEvents: Boolean = true) {
+        val clean = raw.noControlCodes.trim()
+        if (clean.isEmpty()) return
+
+        CLASS_SELECT_RE.find(clean)?.groupValues?.get(1)?.let { cls ->
+            val parsed = DungeonClass.fromName(cls)
+            if (parsed != DungeonClass.UNKNOWN) DungeonUtils.lastKnownClass = parsed
+        }
+
+        val self = selfName()
+
+        JOINED_SELF_RE.matchEntire(clean)?.let { m ->
+            val leader = m.groupValues[1]
+            synchronized(lock) {
+                trackedMembers.clear()
+                trackedMembers.add(leader)
+                if (self.isNotEmpty()) trackedMembers.add(self)
+                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
+            }
+            trackedLeader = leader
+            packetInParty = true
+            return
+        }
+
+        PARTY_WITH_RE.matchEntire(clean)?.let { m ->
+            val others = m.groupValues[1].split(',').mapNotNull { part ->
+                cleanName(part).takeIf { it.isNotEmpty() }
+            }
+            synchronized(lock) {
+                trackedLeader?.let { trackedMembers.add(it) }
+                for (o in others) {
+                    if (trackedMembers.none { it.equals(o, ignoreCase = true) }) trackedMembers.add(o)
+                }
+                if (self.isNotEmpty() && trackedMembers.none { it.equals(self, ignoreCase = true) }) {
+                    trackedMembers.add(self)
+                }
+                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
+            }
+            packetInParty = trackedMembers.size > 1
+            return
+        }
+
+        PARTY_LIST_RE.matchEntire(clean)?.let { m ->
+            val isLeaderLine = clean.startsWith("Party Leader:")
+            val names = m.groupValues[1].split('●').mapNotNull { part ->
+                cleanName(part).takeIf { it.isNotEmpty() }
+            }
+            synchronized(lock) {
+                if (isLeaderLine && names.isNotEmpty()) {
+                    trackedLeader = names.first()
+                }
+                for (n in names) {
+                    if (trackedMembers.none { it.equals(n, ignoreCase = true) }) trackedMembers.add(n)
+                }
+                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
+            }
+            packetInParty = true
+            return
+        }
+
+        JOINED_OTHER_RE.matchEntire(clean)?.let { m ->
+            val name = m.groupValues[1]
+            synchronized(lock) {
+                if (self.isNotEmpty() && trackedMembers.none { it.equals(self, ignoreCase = true) }) {
+                    trackedMembers.add(self)
+                    if (trackedLeader == null) trackedLeader = self
+                }
+                if (trackedMembers.none { it.equals(name, ignoreCase = true) }) trackedMembers.add(name)
+                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
+            }
+            packetInParty = true
+            return
+        }
+
+        PF_JOIN_RE.find(clean)?.let { m ->
+            val name = m.groupValues[1]
+            synchronized(lock) {
+                if (self.isNotEmpty() && trackedMembers.none { it.equals(self, ignoreCase = true) }) {
+                    trackedMembers.add(self)
+                }
+                if (trackedMembers.none { it.equals(name, ignoreCase = true) }) trackedMembers.add(name)
+                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
+            }
+            packetInParty = true
+            return
+        }
+
+        TRANSFER_RE.find(clean)?.let { m ->
+            val newLeader = m.groupValues[1]
+            trackedLeader = newLeader
+            synchronized(lock) {
+                if (trackedMembers.none { it.equals(newLeader, ignoreCase = true) }) trackedMembers.add(newLeader)
+            }
+            return
+        }
+
+        LEFT_OTHER_RE.matchEntire(clean)?.let { m ->
+            val name = m.groupValues[1]
+            synchronized(lock) {
+                trackedMembers.removeIf { it.equals(name, ignoreCase = true) }
+                packetMemberCount = trackedMembers.size
+            }
+            if (postEvents) {
+                runCatching { adm.ec.events.PartyEvent.Leave(name).postAndCatch() }
+            }
+            return
+        }
+
+        if (clean.equals("You left the party.", ignoreCase = true) ||
+            clean.contains("You have been kicked from the party", ignoreCase = true) ||
+            clean.contains("has disbanded the party!", ignoreCase = true) ||
+            clean.contains("The party was disbanded", ignoreCase = true)
+        ) {
+            reset()
+            if (postEvents) {
+                runCatching { adm.ec.events.PartyEvent.Leave(self).postAndCatch() }
+            }
+        }
+    }
+
+    fun onPartyInfo(inParty: Boolean, leaderName: String?, memberNames: Collection<String>, totalCount: Int = memberNames.size) {
+        if (!inParty) {
+            reset()
+            return
+        }
+        packetInParty = true
+        packetMemberCount = totalCount.coerceAtLeast(memberNames.size)
+        if (!leaderName.isNullOrBlank()) trackedLeader = leaderName
+        if (memberNames.isNotEmpty()) {
+            synchronized(lock) {
+                trackedMembers.clear()
+                trackedMembers.addAll(memberNames)
+            }
+        }
+    }
 }
 
 // --- SplitsManager ---

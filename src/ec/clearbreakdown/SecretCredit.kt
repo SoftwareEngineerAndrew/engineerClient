@@ -108,6 +108,16 @@ class SecretCredit(private val mergeMs: Long = 1000, private val exactMs: Long =
         }
     }
 
+    fun seenBy(player: String): Int {
+        var total = 0
+        for (g in groups) {
+            if (g.units <= 0 || g.candidates.size != 1) continue
+            val only = g.candidates.first()
+            if (only.equals(player, ignoreCase = true)) total += g.units
+        }
+        return total
+    }
+
     fun reset() {
         groups.clear(); byKey.clear(); lastSeen.clear(); directSince.clear(); visited.clear(); present = emptyMap()
     }

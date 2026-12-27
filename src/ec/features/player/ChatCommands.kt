@@ -283,6 +283,7 @@ object ChatCommands : Module(
             "dt" -> if (dt) {
                 val reason = args.joinToString(" ").ifBlank { "unspecified" }
                 downtimeReason = "$sender: $reason"
+                com.engineerclient.dungeon.DungeonQueue.setDowntime(downtimeReason ?: reason)
                 reply(channel, "DT noted by $sender ($reason)")
             }
             "inv", "invite" -> if (invite && !isFiltered(sender)) {
@@ -316,11 +317,7 @@ object ChatCommands : Module(
                 if (queueInstanceCmds && (INSTANCE_COMMANDS.containsKey(cmd) || INSTANCE_RE.matches(cmd))) {
                     val targetCmd = INSTANCE_COMMANDS[cmd] ?: return
                     if (!isFiltered(sender)) {
-                        val baseTicks = ((delay.toLong() + 49L) / 50L).toInt()
                         runDelayed(targetCmd)
-                        if (autoConfirm) {
-                            schedule(baseTicks + 10) { sendCommand("p confirm") }
-                        }
                     }
                 }
             }

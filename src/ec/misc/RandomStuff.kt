@@ -43,10 +43,10 @@ object RandomStuff : Module(
     private const val BLESS_COOLDOWN_MS = 10_000L
     private var lastBless = 0L
 
-    private var pendingSkyblockJoin = false
-    private var skyblockConnection: net.minecraft.network.Connection? = null
-    private var ticksUntilSkyblock = -1
-    private var attempts = 0
+    @Volatile private var pendingSkyblockJoin = false
+    @Volatile private var skyblockConnection: net.minecraft.network.Connection? = null
+    @Volatile private var ticksUntilSkyblock = -1
+    @Volatile private var attempts = 0
 
     fun joinHypixel(screen: net.minecraft.client.gui.screens.Screen) = connect(screen)
 
@@ -102,7 +102,7 @@ object RandomStuff : Module(
             // any new connection drops pending countdown: must not carry into next world
             pendingSkyblockJoin = false
             ticksUntilSkyblock = -1
-            if (!enabled || !autoJoinSkyblock || !ip.contains("hypixel")) return@register
+            if (!enabled || !autoJoinSkyblock || (!ip.contains("hypixel") && !adm.line.Core.server.contains("hypixel", ignoreCase = true))) return@register
             val connection = handler.connection
             if (connection === skyblockConnection) {
                 if (wasPending) {

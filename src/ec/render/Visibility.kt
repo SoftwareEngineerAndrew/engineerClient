@@ -87,7 +87,8 @@ object Visibility : Module(
     private val noSuffocationOverlay by BooleanSetting("No Suffocation Overlay", false, desc = "No block texture when your head is inside a block.").withDependency { screenDropdown }
     private val hidePotionHud by BooleanSetting("Hide Potion Effect HUD", true, desc = "Hides the effect icons at the top right and effect swirl particles.").withDependency { screenDropdown }
     private val hideInventoryEffects by BooleanSetting("Hide Inventory Effects", false, desc = "Hides the potion effects in your inventory screen.").withDependency { screenDropdown }
-    private val noFog by BooleanSetting("No Fog", false, desc = "No world fog; lava, water, blindness and darkness fog stay.").withDependency { screenDropdown }
+    private val noFog by BooleanSetting("No Fog", false, desc = "No world fog; water, blindness and darkness fog stay.").withDependency { screenDropdown }
+    private val noLavaFog by BooleanSetting("No Lava Fog", true, desc = "Removes the orange fog wash when your camera dips into lava (e.g. Goldor).").withDependency { screenDropdown }
     private val fullbright by BooleanSetting("Fullbright", false, desc = "Everything fully lit.").withDependency { screenDropdown }
     private val noTextShadow by BooleanSetting("No Text Shadow", false, desc = "Text is drawn without its shadow.").withDependency { screenDropdown }
     private val fixObfuscated by BooleanSetting("Fix Obfuscated Text", false, desc = "Scrambled text keeps its width instead of jittering.").withDependency { screenDropdown }
@@ -122,7 +123,7 @@ object Visibility : Module(
         val hudAcc = mc.gui.hud as io.github.aeterna.mixin.HudStateAccessor
         val timer = hudAcc.`aeterna$toolHighlightTimer`()
         if (timer <= 0) 0L else com.engineerclient.hud.EngineerHudCache.mix(timer.toLong(), System.identityHashCode(hudAcc.`aeterna$lastToolHighlight`()))
-    }.withDependency { screenDropdown && !hideItemNames }
+    }.withActiveWhen { !hideItemNames }.withDependency { screenDropdown && !hideItemNames }
     private val hideActionBar by BooleanSetting("Hide Action Bar", false, desc = "Hides the whole action bar above the hotbar.").withDependency { screenDropdown }
     private val noDropAnimation by BooleanSetting("No Drop Animation", false, desc = "In dungeons, a rejected drop leaves the held item raised.").withDependency { screenDropdown }
     private val lavaAsWater by BooleanSetting("Lava As Water", false, desc = "Lava looks like water.").withDependency { screenDropdown }
@@ -232,7 +233,7 @@ object Visibility : Module(
     internal val noBackground by BooleanSetting("Hide Nametag Background", false, desc = "Removes the black box behind nametags.").withDependency { nametagsDropdown }
     internal val shadow by BooleanSetting("Shadowed Nametag", false, desc = "Draws nametag text with a shadow.").withDependency { nametagsDropdown }
     internal val hideDinnerbone by BooleanSetting("Hide Dinnerbone Nametag", false, desc = "Hides the nametag of anything named Dinnerbone.").withDependency { nametagsDropdown }
-    internal val hideMobDialogue by BooleanSetting("Hide Mob Dialogue", false, desc = "Hides what mobs and bosses say over their heads in dungeons.").withDependency { nametagsDropdown }
+    internal val hideMobDialogue by BooleanSetting("Hide Mob Dialogue", true, desc = "Hides what mobs and bosses say over their heads in dungeons.").withDependency { nametagsDropdown }
     internal val nameChanger by BooleanSetting("Name Changer", false, desc = "Shows a fake name instead of yours everywhere text is drawn.").withDependency { nametagsDropdown }
     internal val fakeName by StringSetting("Fake Name", "Player", 16, desc = "The name shown instead of yours.", placeholder = "").withDependency { nametagsDropdown && nameChanger }
 
@@ -245,6 +246,7 @@ object Visibility : Module(
     private val copyChat by BooleanSetting("Copy On Right Click", true, desc = "Right click a chat message to copy it, shift for one line.").withDependency { chatDropdown }
     private val copyLineOnly by BooleanSetting("Copy Line Only", false, desc = "Always copies just the clicked line.").withDependency { chatDropdown && copyChat }
     private val cleanChat by BooleanSetting("Clean Chat", true, desc = "Hides the lines its rules block (config/engineerclient/chat-hider.json).").withDependency { chatDropdown }
+    private val hideBossChat by BooleanSetting("Hide Boss Chat", true, desc = "Hides [BOSS] dialogue lines in chat without affecting dungeon timers or solvers.").withDependency { chatDropdown }
     private val logHidden by BooleanSetting("Log Hidden Lines", false, desc = "Logs each hidden line and its rule to the session log.").withDependency { chatDropdown && cleanChat }
     private val reloadChatRules by ActionSetting("Reload Rules", desc = "Re-reads the chat rules.") { ChatHider.reload() }.withDependency { chatDropdown && cleanChat }
 
@@ -530,6 +532,7 @@ object Visibility : Module(
         return Component.literal(code + short).setStyle(style)
     }
     @JvmStatic fun lavaAsWater() = on(LAVA)
+    @JvmStatic fun hidesLavaFog() = extraFlags and EXTRA_NO_LAVA_FOG != 0 && !on(LAVA)
     private var lavaShown = false
     @JvmStatic fun drawsWaterOverlay() = !on(WATER)
     @JvmStatic fun drawsInWallOverlay() = !on(IN_WALL)
@@ -735,7 +738,7 @@ object Visibility : Module(
 
     fun disablesGlowing() = on(GLOWING)
 
-    fun hidesFireOverlay() = on(FIRE_OVERLAY)
+    @JvmStatic fun hidesFireOverlay() = on(FIRE_OVERLAY)
 
     fun hidesDeathAnimation() = on(DEATH_ANIMATION)
 
@@ -871,6 +874,7 @@ object Visibility : Module(
     fun cleansMenus(): Boolean = enabled && cleanMenus
 
     fun cleansChat(): Boolean = enabled && cleanChat
+    @JvmStatic fun hidesBossChat(): Boolean = enabled && hideBossChat
 
     fun logsHiddenChat(): Boolean = logHidden
 
@@ -1018,6 +1022,7 @@ object Visibility : Module(
     private const val COMPACT_DAMAGE = 1 shl 0
     private const val EXTRA_ACTION_BAR = 1 shl 1
     private const val EXTRA_EXPLOSION_PARTICLES = 1 shl 2
+    private const val EXTRA_NO_LAVA_FOG = 1 shl 3
 
     private var flags = 0
     private var extraFlags = 0
@@ -1058,7 +1063,7 @@ object Visibility : Module(
                     flag(hideDamageNumbers, HIDE_DAMAGE_NUMS) or flag(hideZeroHpTags, HIDE_ZERO_HP) or
                     flag(hideHealerOrbs, HIDE_HEALER_ORBS)
                 extraFlags = flag(compactDamage, COMPACT_DAMAGE) or flag(hideActionBar, EXTRA_ACTION_BAR) or
-                    flag(disableExplosion && !hypeOnly, EXTRA_EXPLOSION_PARTICLES)
+                    flag(disableExplosion && !hypeOnly, EXTRA_EXPLOSION_PARTICLES) or flag(noLavaFog, EXTRA_NO_LAVA_FOG)
                 armorHideModeCached = hideArmor
                 damageWhichCached = hideDamageWhich
                 damageWhereCached = hideDamageWhere

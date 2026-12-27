@@ -3064,4 +3064,210 @@ class FeaturesTest {
             adm.line.Run.reset()
         }
     }
+
+    @Test
+    fun commandsExcludeEcAndMenuKeyAndApiConfigWork() {
+        assertFalse("ec" in com.engineerclient.EngineerClient.COMMANDS, "/ec must not intercept Hypixel Ender Chest")
+        assertTrue("adm" in com.engineerclient.EngineerClient.COMMANDS)
+        assertTrue("engineerclient" in com.engineerclient.EngineerClient.COMMANDS)
+
+        val ms = adm.features.admmeta.MenuSettings
+        val prevKey = ms.menuKeyCode()
+        val prevUrl = ms.apiProxyUrlSetting.value
+        val prevApiKey = ms.hypixelApiKeySetting.value
+        try {
+            ms.setMenuKey(0)
+            assertEquals(0, ms.menuKeyCode())
+            assertEquals("None", ms.menuKeyName())
+            ms.syncApiConfig("https://example-worker.workers.dev", "secret-123")
+            assertEquals("https://example-worker.workers.dev", adm.ec.features.impl.render.ClickGUIModule.hypixelApiUrl)
+            assertEquals("https://example-worker.workers.dev", adm.ec.utils.network.hypixelapi.HypixelData.effectiveProxyUrl())
+            assertEquals("secret-123", adm.ec.utils.network.hypixelapi.HypixelData.apiKey)
+            assertTrue(adm.ec.utils.network.hypixelapi.HypixelData.isConfigured())
+            val ep = adm.ec.utils.network.hypixelapi.RequestUtils.resolveProfileEndpoint("abc123")
+            assertNotNull(ep)
+            assertEquals("https://example-worker.workers.dev/get/abc123", ep.first)
+            assertTrue(ep.second.isEmpty())
+            ms.syncApiConfig("", "direct-key")
+            val direct = adm.ec.utils.network.hypixelapi.RequestUtils.resolveProfileEndpoint("abc123")
+            assertNotNull(direct)
+            assertEquals("https://api.hypixel.net/v2/skyblock/profiles?uuid=abc123", direct.first)
+            assertEquals("direct-key", direct.second["API-Key"])
+        } finally {
+            ms.setMenuKey(prevKey)
+            ms.syncApiConfig(prevUrl, prevApiKey)
+        }
+    }
+
+    @Test
+    fun partyUtilsTracksJoinPartyWithLeaveAndDisband() {
+        val pu = adm.ec.skyblock.PartyUtils
+        val prevYou = adm.line.Core.youNameOverride
+        try {
+            pu.reset()
+            adm.line.Core.youNameOverride = "SelfPlayer"
+            pu.handleChat("§eYou have joined §b[MVP+] LeaderGuy§e's party!", postEvents = false)
+            pu.handleChat("You'll be partying with: [MVP+] LeaderGuy, Alice, [VIP] Bob, Charlie", postEvents = false)
+            assertTrue(pu.isInParty)
+            assertEquals(5, pu.memberCount)
+            assertEquals("LeaderGuy", pu.partyLeader)
+            assertTrue(pu.isLeader("LeaderGuy"))
+
+            pu.handleChat("[VIP] Bob has left the party.", postEvents = false)
+            assertEquals(4, pu.memberCount)
+
+            pu.handleChat("LeaderGuy has disbanded the party!", postEvents = false)
+            assertFalse(pu.isInParty)
+            assertEquals(0, pu.memberCount)
+        } finally {
+            pu.reset()
+            adm.line.Core.youNameOverride = prevYou
+        }
+    }
+
+    @Test
+    fun terminatorUltimateAndMagicalPowerHelpersWork() {
+        val dp = com.engineerclient.skyblock.ItemTweaks.terminatorUltimateFromMeta(
+            itemId = "TERMINATOR",
+            displayName = "Terminator",
+            enchantLevels = mapOf("ultimate_duplex" to 5),
+            loreLines = emptyList(),
+        )
+        assertNotNull(dp)
+        assertEquals("§c§l[Duplex V]", dp.first)
+        assertEquals("§cDP", dp.second)
+
+        val se = com.engineerclient.skyblock.ItemTweaks.terminatorUltimateFromMeta(
+            itemId = "",
+            displayName = "§dTerminator ✪✪✪✪✪",
+            enchantLevels = emptyMap(),
+            loreLines = listOf("§d§lSoul Eater V§9, Power VII"),
+        )
+        assertNotNull(se)
+        assertEquals("§d§l[Soul Eater V]", se.first)
+        assertEquals("§dSE", se.second)
+
+        assertEquals(null, com.engineerclient.skyblock.ItemTweaks.terminatorUltimateFromMeta("HYPERION", "Hyperion", mapOf("ultimate_duplex" to 5), emptyList()))
+
+        assertEquals(3, adm.ec.utils.magicalPowerForRarity("COMMON"))
+        assertEquals(22, adm.ec.utils.magicalPowerForRarity("MYTHIC"))
+        assertEquals(32, adm.ec.utils.magicalPowerForRarity("LEGENDARY", "HEGEMONY_ARTIFACT"))
+        assertEquals(0, adm.ec.utils.magicalPowerForRarity("UNKNOWN"))
+    }
+
+    @Test
+    fun betterPartyFinderHighlightsJoinableAndRejectsDupeOrFull() {
+        val bpf = adm.ec.features.dungeon.BetterPartyFinder
+        val joinableLore = listOf(
+            "Dungeon Level Required: 35",
+            "Members:",
+            " Alice: Tank (38)",
+            " Bob: Mage (40)",
+        )
+        val ok = bpf.parseListingLines(joinableLore, ownClass = adm.ec.skyblock.DungeonClass.ARCHER, ignoreCata = false, ignoreClass = false, ignoreOwn = false)
+        assertNotNull(ok)
+        assertEquals(35, ok.cataReq)
+        assertTrue(ok.canJoin)
+        assertEquals(2, ok.members.size)
+
+        val dupe = bpf.parseListingLines(joinableLore, ownClass = adm.ec.skyblock.DungeonClass.MAGE, ignoreCata = false, ignoreClass = false, ignoreOwn = false)
+        assertNotNull(dupe)
+        assertFalse(dupe.canJoin, "Duplicate own class must mark listing non-joinable")
+
+        val fullLore = listOf(
+            "Catacombs Level Required: 30",
+            "Members:",
+            " A: Archer (35)",
+            " B: Berserk (35)",
+            " C: Healer (35)",
+            " D: Mage (35)",
+            " E: Tank (35)",
+        )
+        val full = bpf.parseListingLines(fullLore, ownClass = adm.ec.skyblock.DungeonClass.ARCHER, ignoreCata = false, ignoreClass = false, ignoreOwn = true)
+        assertNotNull(full)
+        assertFalse(full.canJoin, "Full 5/5 party must mark listing non-joinable")
+    }
+
+    @Test
+    fun clearBreakdownAndSecretCreditFallbackNeverShowUnknownForSelf() {
+        val sc = com.engineerclient.clearbreakdown.SecretCredit()
+        sc.sighting("chest:1", "r1", "Main", setOf("MePlayer"), exact = true, atMs = 100L)
+        sc.sighting("item:2", "r1", "Main", setOf("MePlayer"), exact = true, atMs = 200L)
+        sc.sighting("item:3", "r1", "Main", setOf("MePlayer", "Mate"), exact = false, atMs = 300L)
+        assertEquals(2, sc.seenBy("MePlayer"))
+        assertEquals(0, sc.seenBy("Mate"))
+
+        assertEquals(9, com.engineerclient.clearbreakdown.ClearBreakdown.resolveGained(isSelf = true, own = 9, before = 100L, after = 105L, seenCount = 2))
+        assertEquals(5, com.engineerclient.clearbreakdown.ClearBreakdown.resolveGained(isSelf = true, own = null, before = 100L, after = 105L, seenCount = 2))
+        assertEquals(2, com.engineerclient.clearbreakdown.ClearBreakdown.resolveGained(isSelf = true, own = null, before = null, after = null, seenCount = 2))
+        assertEquals(null, com.engineerclient.clearbreakdown.ClearBreakdown.resolveGained(isSelf = false, own = null, before = null, after = null, seenCount = 0))
+    }
+
+    @Test
+    fun croesusMatchesMasterModeRewardChestsAndDefaultsHudEnabled() {
+        val c = adm.ec.features.dungeon.Croesus
+        assertEquals(adm.ec.features.dungeon.Croesus.View.REWARD_CHEST, c.classifyView("Master Mode Bedrock Chest"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.REWARD_CHEST, c.classifyView("Obsidian Chest"))
+        val hudSetting = c.settings.first { it.name == "Croesus Chest HUD" } as adm.ec.settings.impl.HUDSetting
+        assertTrue(hudSetting.value.enabled, "Croesus Chest HUD should be enabled by default so in-dungeon reward chests show overlay")
+    }
+
+    @Test
+    fun dungeonWaypointsEtherwarpJsonRoundTrip() {
+        val dw = adm.ec.features.dungeon.DungeonWaypoints
+        val prev = dw.toJson()
+        try {
+            dw.fromJson("""{"rooms":{"TestRoom":[{"x":1.0,"y":70.0,"z":2.0,"color":-5635841,"filled":true,"depth":false,"sizeX":1.0,"sizeY":1.0,"sizeZ":1.0,"type":"ETHERWARP","title":"EW1"}]},"boss":[]}""")
+            val list = dw.waypointsForRoom("TestRoom")
+            assertEquals(1, list.size)
+            assertEquals(adm.ec.features.dungeon.DungeonWaypoints.WaypointType.ETHERWARP, list[0].type)
+            assertEquals("EW1", list[0].title)
+        } finally {
+            dw.fromJson(prev)
+        }
+    }
+
+    @Test
+    fun mapGeometryWorldToPixelIsContinuousAcrossCellBoundary() {
+        val g = adm.ec.features.map.MapGeometry
+        val p0 = g.worldToPixel(-169.01)
+        val p1 = g.worldToPixel(-169.0)
+        val p2 = g.worldToPixel(-168.5)
+        val p3 = g.worldToPixel(-168.0)
+        val p4 = g.worldToPixel(-167.99)
+        assertTrue(p0 <= p1 && p1 < p2 && p2 < p3 && p3 <= p4, "worldToPixel must be monotonic: $p0, $p1, $p2, $p3, $p4")
+        assertTrue((p3 - p1) <= g.GAP_PX + 0.01f, "Expected smooth gap transition across [31..32], got ${p3 - p1}")
+    }
+
+    @Test
+    fun scoreboardNametagsDialogueCatchesLegacyBossLinesAndKeepsHealthTags() {
+        val sn = com.engineerclient.render.ScoreboardNametags
+        assertTrue(sn.isDialogue(net.minecraft.network.chat.Component.literal("§4§l....")))
+        assertTrue(sn.isDialogue(net.minecraft.network.chat.Component.literal("[BOSS] Goldor: Who dares trespass?")))
+        assertTrue(sn.isDialogue(net.minecraft.network.chat.Component.literal("§6What was that?")))
+        assertTrue(sn.isDialogue(net.minecraft.network.chat.Component.literal("JERRY! RUN!")))
+        assertFalse(sn.isDialogue(net.minecraft.network.chat.Component.literal("§c[Lv100] Zombie 500/500❤")))
+        assertFalse(sn.isDialogue(net.minecraft.network.chat.Component.literal("§cInactive Terminal")))
+        assertFalse(sn.isDialogue(net.minecraft.network.chat.Component.literal("§aActivated")))
+    }
+
+    @Test
+    fun hudActiveWhenHidesInactiveSubfeatureAndEcEditorClearsSearchOnOpen() {
+        var subActive = false
+        val mod = object : adm.ec.features.Module("TestActiveWhen", adm.ec.features.Category.DUNGEON) {
+            val h by HUD("CondHUD", toggleable = false) { 10 to 10 }.withActiveWhen { subActive }
+        }
+        mod.setEnabled(true)
+        adm.ec.features.ModuleManager.register(mod)
+        val kh = adm.kit.HudEngine.byKey("${mod.bridgeFeature.id}.condhud")
+        assertNotNull(kh)
+        assertFalse(kh.activeInGame(), "HUD must stay hidden when its activeWhen predicate is false")
+        subActive = true
+        assertTrue(kh.activeInGame(), "HUD must show when module enabled and activeWhen is true")
+
+        val ed = adm.ec.features.EcModuleEditor(mod)
+        ed.searchFilter = "old query"
+        ed.open()
+        assertEquals("", ed.searchFilter, "EcModuleEditor.open() must not retain stale search text")
+    }
 }

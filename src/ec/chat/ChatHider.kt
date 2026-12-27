@@ -145,12 +145,15 @@ object ChatHider {
     }
 
     private fun shouldHide(message: Component): Boolean {
+        val rawText = ChatRules.strip(message.string)
+        if (com.engineerclient.render.Visibility.hidesBossChat() && rawText.trimStart().startsWith("[BOSS] ")) {
+            return true
+        }
         if (!com.engineerclient.render.Visibility.cleansChat()) return false
         if (!loaded) load(announce = false)
-        val text = ChatRules.strip(message.string)
-        val rule = rules.match(text) ?: return false
+        val rule = rules.match(rawText) ?: return false
         inSection = rule.untilBlank
-        if (com.engineerclient.render.Visibility.logsHiddenChat()) EcLog.log("CHAT-HIDE", "${rule.label} ⇐ ${text.replace("\n", "\\n")}")
+        if (com.engineerclient.render.Visibility.logsHiddenChat()) EcLog.log("CHAT-HIDE", "${rule.label} ⇐ ${rawText.replace("\n", "\\n")}")
         return true
     }
 }

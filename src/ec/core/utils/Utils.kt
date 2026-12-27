@@ -205,8 +205,43 @@ val ItemStack.isEtherwarpItem: Boolean
         return id == "ETHERWARP_CONDUIT"
     }
 
+internal fun magicalPowerForRarity(rarity: String?, itemId: String = ""): Int {
+    val base = when (rarity?.trim()?.uppercase()) {
+        "COMMON" -> 3
+        "UNCOMMON" -> 5
+        "RARE" -> 8
+        "EPIC" -> 12
+        "LEGENDARY" -> 16
+        "MYTHIC" -> 22
+        "SPECIAL" -> 3
+        "VERY SPECIAL", "VERY_SPECIAL" -> 5
+        else -> 0
+    }
+    return if (base > 0 && itemId.equals("HEGEMONY_ARTIFACT", ignoreCase = true)) base * 2 else base
+}
+
 val ItemStack.magicalPower: Int
-    get() = 0
+    get() {
+        val lore = loreString
+        if (lore.isEmpty()) return 0
+        for (i in lore.lastIndex downTo 0) {
+            val clean = lore[i].noControlCodes.uppercase()
+            if (!clean.contains("ACCESSORY") && !clean.contains("HATCESSORY")) continue
+            val rarity = when {
+                clean.contains("VERY SPECIAL") -> "VERY SPECIAL"
+                clean.contains("SPECIAL") -> "SPECIAL"
+                clean.contains("MYTHIC") -> "MYTHIC"
+                clean.contains("LEGENDARY") -> "LEGENDARY"
+                clean.contains("EPIC") -> "EPIC"
+                clean.contains("RARE") -> "RARE"
+                clean.contains("UNCOMMON") -> "UNCOMMON"
+                clean.contains("COMMON") -> "COMMON"
+                else -> null
+            }
+            return magicalPowerForRarity(rarity, itemId)
+        }
+        return 0
+    }
 
 // --- String / Number helpers ---
 

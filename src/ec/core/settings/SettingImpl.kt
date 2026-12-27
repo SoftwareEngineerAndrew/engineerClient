@@ -472,6 +472,12 @@ class HUDSetting(
     var stateHash: (() -> Long)? = null
         private set
 
+    var activeWhen: (() -> Boolean)? = null
+        private set
+
+    var hudPhase: adm.kit.HudPhase = adm.kit.HudPhase.BOTH
+        private set
+
     fun withStateHash(fn: () -> Long): HUDSetting {
         stateHash = fn
         return this
@@ -479,6 +485,16 @@ class HUDSetting(
 
     fun withStateHash(hash: com.engineerclient.hud.StateHash): HUDSetting {
         stateHash = { hash.hash() }
+        return this
+    }
+
+    fun withActiveWhen(fn: () -> Boolean): HUDSetting {
+        activeWhen = fn
+        return this
+    }
+
+    fun withPhase(phase: adm.kit.HudPhase): HUDSetting {
+        hudPhase = phase
         return this
     }
 

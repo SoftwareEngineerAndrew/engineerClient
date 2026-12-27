@@ -63,7 +63,7 @@ object Arrows : Module(
             com.engineerclient.hud.EngineerHudCache.mix(quiverName.hashCode().toLong(), quiverCount.hashCode()),
             countColor.rgba xor (if (showName) 1 else 0)
         )
-    }.withDependency { quiverDropdown && quiverDisplay }
+    }.withActiveWhen { quiverDisplay }.withDependency { quiverDropdown && quiverDisplay }
     private val lowArrows by NumberSetting("Low Arrow Alert", 0, 0..2880, 32, desc = "A title when the quiver drops below this; 0 is off.").withDependency { quiverDropdown }
     private val swapHud by HUD("Arrow Swap Title", "Shows your new arrow type when you swap arrows.", true, 400, 110, 2f) { example ->
         if (example) {
@@ -97,7 +97,7 @@ object Arrows : Module(
     }.withStateHash {
         if (!poisonDisplay || (poisonDungeons && !DungeonUtils.inDungeons)) 0L
         else (Poison.TWILIGHT.count.toLong() shl 32) xor (Poison.TOXIC.count.toLong() and 0xFFFFFFFFL)
-    }.withDependency { poisonDropdown && poisonDisplay }
+    }.withActiveWhen { poisonDisplay }.withDependency { poisonDropdown && poisonDisplay }
     private val lowPoison by NumberSetting("Low Poison Alert", 0, 0..256, 8, desc = "A title when a poison drops below this; 0 is off.").withDependency { poisonDropdown }
 
     private enum class Poison(val id: String, val item: Item, val label: String) {
