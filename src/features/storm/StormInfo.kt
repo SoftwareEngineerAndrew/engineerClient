@@ -25,7 +25,6 @@ object StormInfo : Feature("storminfo") {
             }
             if (lightningAlert && !ecOn("tick timers") && BossState.stormThunderTick > 0 && lastAlertTick != BossState.stormThunderTick) {
                 lastAlertTick = BossState.stormThunderTick
-                Alert.title("§eStorm Lightning!", "§7Get under a pillar")
                 Alert.sound(SoundEvents.LIGHTNING_BOLT_THUNDER, 0.7f, 1.0f)
             }
         }

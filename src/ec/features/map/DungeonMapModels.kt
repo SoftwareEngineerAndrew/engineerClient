@@ -112,6 +112,7 @@ data class MapPalette(
     val background: Int,
     val backgroundOutline: Int,
     val roomNormal: Int,
+    val roomNormalCleared: Int = 0xFFA86F38.toInt(),
     val roomPuzzle: Int,
     val roomTrap: Int,
     val roomBlood: Int,
@@ -156,7 +157,7 @@ data class MapPalette(
             h = (h xor v.toLong()) * 0xBF58476D1CE4E5B9UL.toLong()
         }
         mix(background); mix(backgroundOutline)
-        mix(roomNormal); mix(roomPuzzle); mix(roomTrap); mix(roomBlood); mix(roomEntrance)
+        mix(roomNormal); mix(roomNormalCleared); mix(roomPuzzle); mix(roomTrap); mix(roomBlood); mix(roomEntrance)
         mix(roomFairy); mix(roomChampion); mix(roomRare); mix(roomMimic); mix(roomPending); mix(roomUnknown)
         mix(doorNormal); mix(doorWither); mix(doorBlood); mix(doorFairy); mix(doorUnknown)
         return h xor (h ushr 32)

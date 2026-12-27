@@ -4090,4 +4090,75 @@ class FeaturesTest {
         // PetDisplay countText safely accepts null vanilla countText without throwing NPE.
         assertEquals(null, adm.ec.features.player.PetDisplay.countText(net.minecraft.world.item.ItemStack.EMPTY, null))
     }
+
+    @Test
+    fun croesusAutoRecombPfJoinStatsLightningQuizAndMapClearedColor() {
+        // 1. Croesus / ItemWorth prices Auto Recombobulator from LBIN (case-insensitive) instead of 0 / 1k NPC.
+        com.engineerclient.skyblock.ItemWorth.setTestPrices(
+            lbinMap = mapOf("AUTO_RECOMBOBULATOR" to 10_200_000.0),
+            bazaarMap = emptyMap(),
+            itemsByName = mapOf("Auto Recombobulator" to "AUTO_RECOMBOBULATOR", "Auto Recombobulator 3000" to "AUTO_RECOMBOBULATOR"),
+        )
+        try {
+            val (price, blacklisted) = adm.ec.features.dungeon.Croesus.priceContentLine("Auto Recombobulator")
+            assertFalse(blacklisted)
+            assertEquals(10_200_000.0, price, 0.01)
+            assertEquals(10_200_000.0, com.engineerclient.skyblock.ItemWorth.price("auto_recombobulator") ?: 0.0, 0.01)
+        } finally {
+            com.engineerclient.skyblock.ItemWorth.clearTestPrices()
+        }
+
+        // 2. BetterPartyFinder join stats message formats Cata, Secrets, MP, and floor PBs.
+        val joinLine = adm.ec.features.dungeon.BetterPartyFinder.formatJoinStatsLine(
+            playerName = "Beany_",
+            joinClass = "Mage",
+            joinClassLvl = 42,
+            stats = adm.ec.features.dungeon.BetterPartyFinder.PlayerStats(
+                cataLevel = 47.6,
+                secrets = 54320,
+                magicalPower = 1480,
+                pbSeconds = 308,
+                pbByFloor = mapOf("M7" to 308, "F7" to 275),
+            ),
+            activeFloor = "M7",
+        )
+        assertTrue(joinLine.contains("Beany_"))
+        assertTrue(joinLine.contains("Mage 42"))
+        assertTrue(joinLine.contains("Cata 47.6"))
+        assertTrue(joinLine.contains("54.3k Secrets"))
+        assertTrue(joinLine.contains("1480 MP"))
+        assertTrue(joinLine.contains("M7"))
+        assertTrue(joinLine.contains("5:08"))
+
+        // 3. Storm Giga Lightning re-arms on subsequent lightning lines and parses decorated countdown titles.
+        val tt = com.engineerclient.dungeon.TickTimers
+        adm.ec.utils.ServerUtils.reset()
+        com.engineerclient.dungeon.F7Boss.resetForTest()
+        tt.resetForTest()
+        adm.ec.utils.ServerUtils.serverTicks = 100L
+        tt.handleChatForTest(com.engineerclient.dungeon.F7Boss.STORM_START)
+        tt.handleChatForTest("[BOSS] Storm: ENERGY HEED MY CALL!")
+        assertEquals(145, tt.gigaTicksLeftForTest())
+        adm.ec.utils.ServerUtils.serverTicks = 260L
+        assertEquals(null, tt.gigaTicksLeftForTest())
+        // Second lightning in same phase must also start a fresh countdown.
+        tt.handleChatForTest("[BOSS] Storm: THUNDER, LET ME BE YOUR CATALYST!")
+        assertEquals(145, tt.gigaTicksLeftForTest())
+        tt.handleGigaTitleForTest("§c⚡ 3 ⚡")
+        assertEquals(70, tt.gigaTicksLeftForTest())
+
+        // 4. Quiz answer slots match real Hypixel room pedestals (A=20,69,6; B=15,69,9; C=10,69,6).
+        val slots = adm.ec.features.puzzles.QuizPuzzle.ANSWER_SLOTS
+        assertEquals(adm.ec.features.puzzles.GridPoint(20, 69, 6), slots[0])
+        assertEquals(adm.ec.features.puzzles.GridPoint(15, 69, 9), slots[1])
+        assertEquals(adm.ec.features.puzzles.GridPoint(10, 69, 6), slots[2])
+
+        // 5. DungeonMap has distinct dark brown (uncleared) vs light brown (cleared) normal room colors.
+        val darkNormal = adm.ec.features.map.DungeonMap.normalRoomColor.value.rgba
+        val lightCleared = adm.ec.features.map.DungeonMap.clearedNormalRoomColor.value.rgba
+        assertTrue(darkNormal != lightCleared)
+        val darkLuma = ((darkNormal shr 16) and 0xFF) + ((darkNormal shr 8) and 0xFF) + (darkNormal and 0xFF)
+        val lightLuma = ((lightCleared shr 16) and 0xFF) + ((lightCleared shr 8) and 0xFF) + (lightCleared and 0xFF)
+        assertTrue(lightLuma > darkLuma + 100)
+    }
 }

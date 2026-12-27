@@ -127,12 +127,23 @@ object ItemWorth {
 
     private suspend fun refresh() {
         if (idsByName.isEmpty()) loadItems()
-        fetchJson(LBIN_URL).getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.let { obj ->
-            val map = HashMap<String, Double>(obj.size())
+        val combinedLbin = HashMap<String, Double>(16384)
+        for (url in LBIN_URLS) {
+            val obj = fetchJson(url).getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
             for ((k, v) in obj.entrySet()) {
-                if (v.isJsonPrimitive && v.asJsonPrimitive.isNumber) map[k] = v.asDouble
+                if (v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
+                    val price = v.asDouble
+                    if (price > 0.0) {
+                        val upper = k.uppercase(Locale.ROOT)
+                        combinedLbin.putIfAbsent(upper, price)
+                        if (upper != k) combinedLbin.putIfAbsent(k, price)
+                    }
+                }
             }
-            lbin = map
+            if (combinedLbin.size >= 4000) break
+        }
+        if (combinedLbin.isNotEmpty()) {
+            lbin = combinedLbin
         }
         val body = fetchString(BAZAAR_URL).getOrNull() ?: return
         val buy = HashMap<String, Double>(2048)
@@ -187,6 +198,7 @@ object ItemWorth {
             }
         }.onFailure { return }
         npcSell = npc
+        names.putIfAbsent("Auto Recombobulator", "AUTO_RECOMBOBULATOR")
         idsByName = names
     }
 
@@ -200,7 +212,11 @@ object ItemWorth {
     // Bazaar instant-sell, else LBIN.
     fun price(id: String): Double? {
         ensureFresh()
-        return bazaarSell[id]?.takeIf { it > 0 } ?: lbin[id]
+        val upper = id.uppercase(Locale.ROOT)
+        return bazaarSell[id]?.takeIf { it > 0 }
+            ?: bazaarSell[upper]?.takeIf { it > 0 }
+            ?: lbin[id]?.takeIf { it > 0 }
+            ?: lbin[upper]?.takeIf { it > 0 }
     }
 
     // Hypixel item-list id for a colourless display name.
@@ -382,7 +398,11 @@ object ItemWorth {
     }
 
     private val MASTER_STARS = listOf("FIRST_MASTER_STAR", "SECOND_MASTER_STAR", "THIRD_MASTER_STAR", "FOURTH_MASTER_STAR", "FIFTH_MASTER_STAR")
-    private const val LBIN_URL = "https://moulberry.codes/lowestbin.json"
+    private val LBIN_URLS = listOf(
+        "https://lb.tricked.pro/lowestbins",
+        "https://raw.githubusercontent.com/SkyHelperBot/Prices/main/prices.json",
+        "https://moulberry.codes/lowestbin.json",
+    )
     private const val BAZAAR_URL = "https://api.hypixel.net/v2/skyblock/bazaar"
     private const val ITEMS_URL = "https://api.hypixel.net/v2/resources/skyblock/items"
     private const val REFRESH_MS = 5 * 60_000L

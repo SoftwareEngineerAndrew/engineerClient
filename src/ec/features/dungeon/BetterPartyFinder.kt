@@ -70,6 +70,7 @@ object BetterPartyFinder : Module(
     private val tooltipMagicalPower = +BooleanSetting("Tooltip Magical Power", true, desc = "Shows cached Magical Power on player tooltips.")
     private val tooltipPB = +BooleanSetting("Tooltip PB", true, desc = "Shows cached floor personal best on player tooltips.")
     internal val statsDisplay = +BooleanSetting("Stats display", false, desc = "Shows a summary HUD of recent Party Finder stats.")
+    internal val joinStatsChat = +BooleanSetting("Join Stats Message", true, desc = "Displays a compact player stats card (Cata, secrets, MP, PBs, and clickable [PV]/[Kick] buttons) in chat when someone joins via Party Finder.")
     private val joinTitle = +BooleanSetting("Join Title", true, desc = "Displays a title when a player joins your party.")
     private val partyFullTitle = +BooleanSetting("Party Full Title", true, desc = "Displays a title when your party reaches 5/5 members.")
     private val sendKickLine = +BooleanSetting("Send Kick Line", false, desc = "Prints the reason when auto-kick removes a player.")
@@ -98,6 +99,7 @@ object BetterPartyFinder : Module(
         val secrets: Int = 0,
         val magicalPower: Int = 0,
         val pbSeconds: Int = 0,
+        val pbByFloor: Map<String, Int> = emptyMap(),
         val apiDisabled: Boolean = false,
         val fetchedAtMs: Long = System.currentTimeMillis(),
     )
@@ -283,12 +285,14 @@ object BetterPartyFinder : Module(
                 h
             },
             bake = { canvas, example ->
-                val text = if (example) "PF: 4/5 | Last: Player (4200s, 1100 MP)" else {
+                val text = if (example) "PF: 4/5 | Player (Cata 42, 42k, PB 5:12, 1100 MP)" else {
                     val size = currentPartySize()
                     val s = if (lastJoinedName.isNotEmpty()) statsCache[lastJoinedName.lowercase()] else null
-                    val statParts = ArrayList<String>(2)
+                    val statParts = ArrayList<String>(4)
                     if (s != null) {
+                        if (s.cataLevel > 0.0) statParts.add("Cata ${"%.1f".format(s.cataLevel)}")
                         if (s.secrets > 0) statParts.add("${s.secrets}s")
+                        if (s.pbSeconds > 0) statParts.add("PB ${formatPb(s.pbSeconds)}")
                         if (s.magicalPower > 0) statParts.add("${s.magicalPower} MP")
                     }
                     buildString {
@@ -407,7 +411,7 @@ object BetterPartyFinder : Module(
             if (partyFullTitle.value && currentPartySize() >= 5) {
                 setTitle("§6Party Full!", "§a5/5 Ready", fadeIn = 2, stay = 35, fadeOut = 8)
             }
-            fetchAndCheck(playerName, kickAllowed = true)
+            fetchAndCheck(playerName, kickAllowed = true, joinClass = clazz, joinClassLvl = classLvl)
         }
 
         on<GuiEvent.SlotClick> {
@@ -576,10 +580,85 @@ object BetterPartyFinder : Module(
         applyGroupBuilderListing(type, floor, note, notify = true)
     }
 
-    private fun fetchAndCheck(playerName: String, kickAllowed: Boolean) {
+    internal fun formatJoinStatsLine(
+        playerName: String,
+        joinClass: String?,
+        joinClassLvl: Int,
+        stats: PlayerStats,
+        activeFloor: String = activeFloorCode(),
+    ): String {
+        val header = buildString {
+            append("§8[§6PF§8] §b").append(playerName)
+            if (!joinClass.isNullOrBlank()) {
+                append(" §7(§e").append(joinClass)
+                if (joinClassLvl > 0) append(' ').append(joinClassLvl)
+                append("§7)")
+            }
+            if (stats.apiDisabled) {
+                append(" §8| §cAPI Off")
+            } else {
+                if (stats.cataLevel > 0.0) append(" §8| §6Cata ").append("%.1f".format(stats.cataLevel))
+                if (stats.secrets > 0) append(" §8| §a").append(formatCount(stats.secrets)).append(" Secrets")
+                if (stats.magicalPower > 0) append(" §8| §d").append(stats.magicalPower).append(" MP")
+            }
+        }
+        val pbOrder = buildList {
+            add(activeFloor)
+            for (f in listOf("M7", "F7", "M6", "M5", "M4", "F6", "F5")) if (f !in this) add(f)
+        }
+        val pbs = pbOrder.mapNotNull { f ->
+            val sec = stats.pbByFloor[f] ?: (if (f == activeFloor) stats.pbSeconds else 0)
+            if (sec > 0) {
+                val color = if (f == activeFloor) "§e" else "§7"
+                "$color$f §f${formatPb(sec)}"
+            } else null
+        }.take(4)
+        return if (pbs.isEmpty()) header else "$header\n§8  └ §7PBs: ${pbs.joinToString(" §8| ")}"
+    }
+
+    private fun postJoinStatsMessage(playerName: String, joinClass: String?, joinClassLvl: Int, stats: PlayerStats) {
+        if (!joinStatsChat.value) return
+        val base = formatJoinStatsLine(playerName, joinClass, joinClassLvl, stats)
+        val comp = Component.literal(base)
+        comp.append(
+            Component.literal(" §a[PV]").withStyle {
+                it.withClickEvent(net.minecraft.network.chat.ClickEvent.RunCommand("/pv $playerName"))
+                    .withHoverEvent(net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§7Open Profile Viewer for §f$playerName")))
+            },
+        )
+        if (!playerName.equals(mc.user.name, ignoreCase = true)) {
+            comp.append(
+                Component.literal(" §c[Kick]").withStyle {
+                    it.withClickEvent(net.minecraft.network.chat.ClickEvent.RunCommand("/party kick $playerName"))
+                        .withHoverEvent(net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§cClick to kick §f$playerName §cfrom the party")))
+                },
+            )
+        }
+        modMessage(comp, chatStyle = false)
+    }
+
+    private fun formatCount(n: Int): String = when {
+        n >= 1_000_000 -> "%.2fM".format(n / 1_000_000.0)
+        n >= 10_000 -> "%.1fk".format(n / 1_000.0)
+        else -> "%,d".format(n)
+    }
+
+    private fun fetchAndCheck(
+        playerName: String,
+        kickAllowed: Boolean,
+        joinClass: String? = null,
+        joinClassLvl: Int = 0,
+    ) {
         val key = playerName.lowercase()
+        val isJoin = joinClass != null
         if (kickAllowed && kickCache.value && key in kickedPlayers && autoKick.value) {
             executeKick(playerName, "cached kick")
+            return
+        }
+        val cached = statsCache[key]
+        if (isJoin && cached != null && System.currentTimeMillis() - cached.fetchedAtMs < 60_000L) {
+            postJoinStatsMessage(playerName, joinClass, joinClassLvl, cached)
+            if (kickAllowed && autoKick.value) evaluateKick(playerName, cached)
             return
         }
         if (!inFlightStats.add(key)) return
@@ -593,6 +672,7 @@ object BetterPartyFinder : Module(
                         secrets = summary.secrets,
                         magicalPower = summary.magicalPower,
                         pbSeconds = summary.pbByFloor[floor] ?: 0,
+                        pbByFloor = summary.pbByFloor,
                         apiDisabled = summary.apiDisabled,
                         fetchedAtMs = summary.fetchedAtMs,
                     )
@@ -607,6 +687,7 @@ object BetterPartyFinder : Module(
                 }
                 statsCache[key] = updated
                 TooltipCache.bumpEpoch()
+                if (isJoin) postJoinStatsMessage(playerName, joinClass, joinClassLvl, updated)
                 if (kickAllowed && autoKick.value) evaluateKick(playerName, updated)
             } finally {
                 inFlightStats.remove(key)

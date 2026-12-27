@@ -71,7 +71,8 @@ object DungeonMap : Module(
 
     // --- Room Colors group (1 + 11 = 12) ---
     val roomColorsGroup = +DropdownSetting("Room Colors", false, desc = "Colors for each dungeon room type.")
-    val normalRoomColor = +ColorSetting("Normal Room", Color(0xFF6B3A11.toInt()), true, desc = "Color for standard puzzle-free rooms.").withDependency { roomColorsGroup.value }
+    val normalRoomColor = +ColorSetting("Normal Room (Uncleared)", Color(0xFF5A3010.toInt()), true, desc = "Dark brown color for uncleared normal rooms.").withDependency { roomColorsGroup.value }
+    val clearedNormalRoomColor = +ColorSetting("Normal Room (Cleared)", Color(0xFFA86F38.toInt()), true, desc = "Light brown color for cleared normal rooms.").withDependency { roomColorsGroup.value }
     val puzzleRoomColor = +ColorSetting("Puzzle Room", Color(0xFF7B2EA6.toInt()), true, desc = "Color for puzzle rooms.").withDependency { roomColorsGroup.value }
     val trapRoomColor = +ColorSetting("Trap Room", Color(0xFFD87F33.toInt()), true, desc = "Color for trap rooms.").withDependency { roomColorsGroup.value }
     val bloodRoomColor = +ColorSetting("Blood Room", Color(0xFFFF2222.toInt()), true, desc = "Color for the Watcher (Blood) room.").withDependency { roomColorsGroup.value }
@@ -202,6 +203,7 @@ object DungeonMap : Module(
         background = backgroundColor.value.withMinimumAlpha(),
         backgroundOutline = backgroundOutline.value.withMinimumAlpha(),
         roomNormal = normalRoomColor.value.withMinimumAlpha(),
+        roomNormalCleared = clearedNormalRoomColor.value.withMinimumAlpha(),
         roomPuzzle = puzzleRoomColor.value.withMinimumAlpha(),
         roomTrap = trapRoomColor.value.withMinimumAlpha(),
         roomBlood = bloodRoomColor.value.withMinimumAlpha(),
@@ -268,8 +270,13 @@ object DungeonMap : Module(
         c.border(0, 0, size, size, palette.backgroundOutline)
 
         val occupied = HashMap<Int, MapRoomKind>()
+        var sampleNormalIdx = 0
         for (room in SampleMapLayout.rooms) {
-            val col = palette.roomColor(room.kind)
+            val col = if (room.kind == MapRoomKind.NORMAL && sampleNormalIdx++ % 2 == 0) {
+                palette.roomNormalCleared
+            } else {
+                palette.roomColor(room.kind)
+            }
             for (cell in room.cells) {
                 occupied[cell] = room.kind
                 val x = MapGeometry.cellPixelOrigin(cell / 6)
@@ -339,8 +346,11 @@ object DungeonMap : Module(
             if (legit && !onMap) continue
             val explored = isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
             val isMimic = explored && mimicCell >= 0 && mimicCell in room.cells
+            val cm = if (explored && hasMap) DungeonMapItemTracker.roomCheckmark(room.cells) else MapCheckmark.NONE
+            val isClearedNormal = baseKind == MapRoomKind.NORMAL && (cm == MapCheckmark.WHITE || cm == MapCheckmark.GREEN)
             val col = when {
                 isMimic -> palette.roomColor(MapRoomKind.MIMIC)
+                explored && isClearedNormal -> palette.roomNormalCleared
                 explored -> palette.roomColor(baseKind)
                 onMap -> palette.roomUnknown
                 else -> palette.roomUnknown
@@ -369,7 +379,13 @@ object DungeonMap : Module(
                 val j = n % 6
                 val x = MapGeometry.cellPixelOrigin(i)
                 val z = MapGeometry.cellPixelOrigin(j)
-                val col = if (DungeonMapItemTracker.isCellExplored(n)) palette.roomNormal else palette.roomUnknown
+                val cellExplored = DungeonMapItemTracker.isCellExplored(n)
+                val cellCm = if (cellExplored) DungeonMapItemTracker.checkmarkOfCell(n) else MapCheckmark.NONE
+                val col = when {
+                    !cellExplored -> palette.roomUnknown
+                    cellCm == MapCheckmark.WHITE || cellCm == MapCheckmark.GREEN -> palette.roomNormalCleared
+                    else -> palette.roomNormal
+                }
                 img.fillRect(x, z, MapGeometry.CELL_PX, MapGeometry.CELL_PX, col)
             }
         }

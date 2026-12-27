@@ -127,10 +127,9 @@ object TickTimers : Module(
     private val padTickHud by HUD("Pad Ticks", "Counts down to Storm's next pad tick; pads are read every 1 s through his phase.", true, 10, 250, 1.5f) { example ->
         padTick(if (example) 13 else padTicks() ?: return@HUD 0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(padTicks() != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
-    private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
+    private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 400, 175, 2.0f) { example ->
         if (example) timer("Lightning", 54, gigaTotal(), forcePrefix = false) else act(gigaStrike(), gigaTotal())?.let { timer("Lightning", it, gigaTotal(), forcePrefix = false) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(gigaStrike(), gigaTotal()) != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
-    private val lightningWarningTitle by BooleanSetting("Lightning Warning Title", false, desc = "Shows a warning title and thunder sound when Storm casts Giga Lightning.").withDependency { stormDropdown }
     private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", false, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val gigaSecond: Boolean by BooleanSetting("Giga Second Strike", false, desc = "Counts down to the second strike, 0.5 s after the first.").withDependency { stormDropdown && gigaHud.enabled }
     private val stuckHud by HUD("Storm Stuck", "Counts down to the pillar exploding, 1 s after Storm is crushed.", true, 10, 220, 1.5f) { example ->
@@ -514,13 +513,12 @@ object TickTimers : Module(
                     EngineerClient.chat("§aStorm died at: §e" + String.format(java.util.Locale.ROOT, "%.2f", stormDiedTicks / 20.0) + "s§a.")
                 }
             }
-            STORM_LIGHTNING.any { it.equals(message, ignoreCase = true) } -> {
+            STORM_LIGHTNING.any { it.equals(message, ignoreCase = true) } ||
+                (message.startsWith(STORM, ignoreCase = true) &&
+                    (message.contains("ENERGY HEED MY CALL", ignoreCase = true) ||
+                        message.contains("THUNDER", ignoreCase = true) && message.contains("CATALYST", ignoreCase = true))) -> {
                 if (stormStart != null && lightningAt == null) lightningAt = serverTicks
-                if (gigaAt == null) gigaAt = serverTicks + GIGA_TOTAL
-                if (lightningWarningTitle) {
-                    setTitle("§e§lLIGHTNING!", "§7Get under a pillar!", fadeIn = 2, stay = 45, fadeOut = 8)
-                    playSoundAtPlayer(SoundEvents.LIGHTNING_BOLT_THUNDER, 0.8f, 1.0f)
-                }
+                gigaAt = serverTicks + GIGA_TOTAL
             }
             message in STORM_CRUSHED -> if (stormStart != null) crushes++
             message == GOLDOR_START -> { phase = 3; goldorTicks = 0 }
@@ -589,13 +587,19 @@ object TickTimers : Module(
 
     internal fun resetForTest() = reset()
     internal fun handleChatForTest(raw: String) = chat(raw.noControlCodes)
+    private val GIGA_TITLE_RE = Regex("""^[^\d]*([1-6])[^\d]*$""")
+
+    private fun parseGigaCountdownDigit(raw: String): Int? =
+        GIGA_TITLE_RE.matchEntire(raw.noControlCodes.trim())?.groupValues?.get(1)?.toIntOrNull()
+
     internal fun handleGigaTitleForTest(rawTitle: String) {
-        if (!inStormContext() || !gigaHud.enabled) return
-        val n = rawTitle.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return
+        if (!inStormContext()) return
+        val n = parseGigaCountdownDigit(rawTitle) ?: return
         gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
     }
     private fun inStormContext(): Boolean =
-        stormStart != null || phase == 2 || DungeonUtils.getF7Phase() == adm.ec.skyblock.M7Phases.P2
+        stormStart != null || phase == 2 || DungeonUtils.getF7Phase() == adm.ec.skyblock.M7Phases.P2 ||
+            (DungeonUtils.inBoss && DungeonUtils.isFloor(7) && phase == 0)
     internal fun stormDiedTicksForTest(): Int = stormDiedTicks
     internal fun gigaTicksLeftForTest(): Int? = act(gigaStrike(), gigaTotal())
     internal fun clearTextForTest(): Pair<String, Color>? = clearText()
@@ -608,7 +612,7 @@ object TickTimers : Module(
         maxorMoveHud.enabled = true; crystalHud.enabled = true
         necronHud.enabled = true; purplePadHud.enabled = true; padTickHud.enabled = true; gigaHud.enabled = true; stuckHud.enabled = true; stormDeathHud.enabled = true; sectionHud.enabled = true
 
-        on<MessageEvent.Chat> { F7Boss.drain(); chat(text) }
+        on<MessageEvent.Chat> { F7Boss.drain(); chat(text.noControlCodes.trim()) }
 
         on<TickEvent.ServerClient> {
             when (phase) {
@@ -639,17 +643,17 @@ object TickTimers : Module(
         onSend<ServerboundUseItemOnPacket> { if (tacHud.enabled && holdingTac()) tacUsedAt = System.currentTimeMillis() }
 
         onReceive<ClientboundSetTitleTextPacket> {
-            if (!inStormContext() || !gigaHud.enabled) return@onReceive
-            val n = text.string.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return@onReceive
+            if (!inStormContext()) return@onReceive
+            val n = parseGigaCountdownDigit(text.string) ?: return@onReceive
             gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
-            if (hideGigaTitle) it.cancel()
+            if (gigaHud.enabled && hideGigaTitle) it.cancel()
         }
 
         onReceive<ClientboundSetSubtitleTextPacket> {
-            if (!inStormContext() || !gigaHud.enabled) return@onReceive
-            val n = text.string.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return@onReceive
+            if (!inStormContext()) return@onReceive
+            val n = parseGigaCountdownDigit(text.string) ?: return@onReceive
             gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
-            if (hideGigaTitle) it.cancel()
+            if (gigaHud.enabled && hideGigaTitle) it.cancel()
         }
 
         on<LevelEvent.Load> { reset() }

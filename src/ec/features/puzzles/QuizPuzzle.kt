@@ -18,11 +18,12 @@ object QuizPuzzle {
 
     private val OPTION_RE = Regex("""^\s*([ⓐⓑⓒ]|[abc]\)|\[[abc]])\s*(.+)$""", RegexOption.IGNORE_CASE)
 
-    // Canonical block positions for answers A, B, C inside the Quiz room (facing south).
-    private val ANSWER_SLOTS = mapOf(
-        0 to GridPoint(20, 70, 9),
-        1 to GridPoint(15, 70, 6),
-        2 to GridPoint(10, 70, 9),
+    // Canonical block positions for answers A, B, C pedestals inside the Quiz room (facing south).
+    // Verified against Hypixel Quiz room geometry: A=(20,69,6), B=(15,69,9), C=(10,69,6).
+    internal val ANSWER_SLOTS = mapOf(
+        0 to GridPoint(20, 69, 6),
+        1 to GridPoint(15, 69, 9),
+        2 to GridPoint(10, 69, 6),
     )
 
     private var activeQuestion: String? = null
@@ -135,6 +136,6 @@ object QuizPuzzle {
         if (showTracer) {
             PuzzleDraw.tracer(ctx, Vec3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5), tracerColor, 2f)
         }
-        correctAnswerText?.let { ctx.label(pos.x + 0.5, pos.y + 1.5, pos.z + 0.5, "§a$it") }
+        correctAnswerText?.let { ctx.label(pos.x + 0.5, pos.y + 2.2, pos.z + 0.5, "§a$it") }
     }
 }
