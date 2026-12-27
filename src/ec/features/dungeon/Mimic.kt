@@ -33,7 +33,7 @@ object Mimic : Module(
     private val sendMimicMessage = +BooleanSetting("Send Mimic Message", true, desc = "Sends a party message when a Mimic is killed.")
     private val sendPrinceMessage = +BooleanSetting("Send Prince Message", true, desc = "Sends a party message when a Prince is killed.")
     private val sendBatMessage = +BooleanSetting("Send Bat Message", false, desc = "Sends a party message when a secret bat is killed.")
-    private val mimicChestHighlight = +BooleanSetting("Mimic Chest Highlight", true, desc = "Highlights trapped chests that may contain a Mimic.")
+    val mimicChestHighlight = +BooleanSetting("Mimic Chest Highlight", true, desc = "Highlights trapped chests that may contain a Mimic.")
     private val mimicChestColor = +ColorSetting(
         "Mimic Chest Color",
         Color(255, 64, 64, 0.75f),
@@ -71,12 +71,15 @@ object Mimic : Module(
             } else if (sendPrinceMessage.value && !princeAnnounced && clean.contains("A Prince falls.", ignoreCase = true) && !isPlayerChatLine(clean)) {
                 princeAnnounced = true
                 sendCommand("pc Prince Killed!")
-            } else if (sendBatMessage.value && !isPlayerChatLine(clean) && isBatDeathMessage(clean)) {
-                val now = System.currentTimeMillis()
-                if (now - batAnnouncedAtMs >= 5_000L) {
-                    batAnnouncedAtMs = now
-                    sendCommand("pc Bat Killed!")
-                }
+            }
+        }
+
+        on<adm.ec.events.SecretPickupEvent.Bat> {
+            if (!DungeonUtils.inDungeons || !sendBatMessage.value) return@on
+            val now = System.currentTimeMillis()
+            if (now - batAnnouncedAtMs >= 5_000L) {
+                batAnnouncedAtMs = now
+                sendCommand("pc Bat Killed!")
             }
         }
 

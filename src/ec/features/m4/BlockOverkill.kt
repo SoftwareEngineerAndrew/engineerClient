@@ -1,15 +1,12 @@
 package adm.ec.features.m4
 
-import adm.ec.events.PacketEvent
-import adm.ec.events.core.onSend
 import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.utils.itemId
 import adm.ec.utils.loreString
 import com.engineerclient.thorn.Thorn
-import net.minecraft.network.protocol.game.ServerboundAttackPacket
-import net.minecraft.network.protocol.game.ServerboundUseItemPacket
+import net.minecraft.world.phys.EntityHitResult
 
 object BlockOverkill : Module(
     name = "Block Overkill",
@@ -21,22 +18,21 @@ object BlockOverkill : Module(
 
     init {
         M4State.ensureInstalled()
+    }
 
-        onSend<ServerboundAttackPacket> {
-            if (!blockMelee || !M4State.inF4Boss || !Thorn.voids) return@onSend
-            val entity = mc.level?.getEntity(entityId) ?: return@onSend
-            if (M4State.isSpiritAnimal(entity)) {
-                it.cancel()
-            }
-        }
+    @JvmStatic
+    fun blocksAttack(): Boolean {
+        if (!enabled || !blockMelee || !M4State.inF4Boss || !Thorn.voids) return false
+        val hit = mc.hitResult as? EntityHitResult ?: return false
+        return M4State.isSpiritAnimal(hit.entity)
+    }
 
-        onSend<ServerboundUseItemPacket> {
-            if (!blockWitherImpact || !M4State.inF4Boss || !Thorn.voids) return@onSend
-            val stack = mc.player?.getItemInHand(hand) ?: return@onSend
-            if (isWitherImpactItem(stack.itemId, stack.loreString)) {
-                it.cancel()
-            }
-        }
+    @JvmStatic
+    fun blocksUse(): Boolean {
+        if (!enabled || !blockWitherImpact || !M4State.inF4Boss || !Thorn.voids) return false
+        val stack = mc.player?.mainHandItem ?: return false
+        if (stack.isEmpty) return false
+        return isWitherImpactItem(stack.itemId, stack.loreString)
     }
 
     private fun isWitherImpactItem(id: String, lore: List<String>): Boolean {

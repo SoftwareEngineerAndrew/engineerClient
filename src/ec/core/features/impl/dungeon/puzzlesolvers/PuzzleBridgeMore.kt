@@ -11,14 +11,18 @@ object BeamsSolver {
 }
 
 object IceFillSolver {
-    @JvmStatic fun reset() {}
+    @JvmStatic fun reset() { adm.ec.features.puzzles.IceFillPuzzle.reset() }
     @JvmStatic fun blocksEtherwarp(): Boolean = adm.ec.features.puzzles.PuzzleSolvers.blocksEtherwarp()
 }
 
 object PuzzleArrows {
-    @JvmStatic fun reset() {}
-    @JvmStatic fun blocksDig(pos: net.minecraft.core.BlockPos): Boolean = false
-    @JvmStatic fun blocksUse(): Boolean = false
-    @JvmStatic fun blocksAttack(): Boolean = false
-    @JvmStatic fun blocksRelease(): Boolean = false
+    @JvmStatic fun reset() { adm.ec.features.puzzles.PuzzleSolvers.resetAll() }
+    @JvmStatic fun blocksDig(pos: net.minecraft.core.BlockPos): Boolean =
+        adm.ec.features.puzzles.PuzzleSolvers.blocksDig(pos)
+    @JvmStatic fun blocksUse(): Boolean =
+        adm.ec.features.puzzles.PuzzleSolvers.blocksArrowUse()
+    @JvmStatic fun blocksAttack(): Boolean =
+        adm.ec.features.puzzles.PuzzleSolvers.blocksArrowAttack()
+    @JvmStatic fun blocksRelease(): Boolean =
+        adm.ec.features.puzzles.PuzzleSolvers.blocksArrowRelease()
 }

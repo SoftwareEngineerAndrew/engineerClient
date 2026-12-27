@@ -35,7 +35,7 @@ object AbilityKeybind : Module(
     init {
         on<TickEvent.End> {
             val code = abilityKey.value
-            if (code == InputConstants.UNKNOWN.value || mc.gui.screen() != null) {
+            if (code == InputConstants.UNKNOWN.value || !abilityKey.name.startsWith("key.keyboard.") || mc.gui.screen() != null) {
                 wasDown = false
                 return@on
             }
@@ -51,6 +51,7 @@ object AbilityKeybind : Module(
     fun trigger() {
         val player = mc.player ?: return
         val gm = mc.gameMode ?: return
+        if (player.isSpectator || player.isHandsBusy) return
         when (mode) {
             TriggerMode.CLASS_ABILITY -> {
                 if (!DungeonUtils.inDungeons && ItemProtection.blocksDrop(player)) return
@@ -64,7 +65,9 @@ object AbilityKeybind : Module(
                 if (showFeedback) modMessage("§7Triggered class ability.")
             }
             TriggerMode.USE_ITEM -> {
-                gm.useItem(player, InteractionHand.MAIN_HAND)
+                if (gm.isDestroying) return
+                val res = gm.useItem(player, InteractionHand.MAIN_HAND)
+                if (res.consumesAction()) player.swing(InteractionHand.MAIN_HAND, player.mainHandItem.interactAnimation, true)
                 if (showFeedback) modMessage("§7Used main-hand item ability.")
             }
         }

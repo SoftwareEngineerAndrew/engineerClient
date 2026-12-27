@@ -301,7 +301,11 @@ object PingMenus : Module(
                         }
                         CloseAction.CLOSE_NOW_DROP_QUEUE -> {
                             active.clicks.clear()
-                            if (isStale) closeHeadless(active.realId)
+                            if (isStale) {
+                                closeHeadless(active.realId)
+                                mc.gui.setScreen(null)
+                                handled = true
+                            }
                             pending = null
                         }
                     }
@@ -505,10 +509,12 @@ object PingMenus : Module(
             }
             if (!p.kind.match.matches(title)) { abort(p); return@guard }
             if (p.droppedBeforeOpen) {
-                // fake menu already closed + queued clicks dropped: close server window after a natural 65-100 ms delay
-                p.deferredCloseId = packet.containerId
-                p.deferredCloseAt = now + ABANDONED_CLOSE_DELAY_MS + rollJitter(ABANDONED_CLOSE_JITTER_MS)
+                // fake menu already closed + queued clicks dropped: close server window immediately so the client
+                // never sends movement/use packets while the server still believes a container is open.
+                mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
+                p.deferredCloseId = -1
                 p.awaitingOpen = false
+                pending = null
                 cancel = true
                 return@guard
             }
@@ -715,7 +721,10 @@ object PingMenus : Module(
                     CloseAction.CLOSE_NOW_DROP_QUEUE -> {
                         p.clicks.clear()
                         p.closeAfterDrain = false
-                        if (matchesStale) closeHeadless(p.realId)
+                        // Only send headless close if vanilla's LocalPlayer.closeContainer() will NOT close p.realId itself.
+                        if (matchesStale && mc.player?.containerMenu?.containerId != p.realId) {
+                            closeHeadless(p.realId)
+                        }
                         pending = null
                     }
                 }
@@ -732,7 +741,7 @@ object PingMenus : Module(
             (mc.player?.containerMenu?.containerId == p.realId || p.staleDisplayId >= 0)
         ) {
             p.clicks.clear()
-            if (p.staleDisplayId >= 0) closeHeadless(p.realId)
+            if (p.staleDisplayId >= 0 && mc.player?.containerMenu?.containerId != p.realId) closeHeadless(p.realId)
             pending = null
         }
     }
@@ -762,7 +771,7 @@ object PingMenus : Module(
             if (screen.menu.containerId != p.realId && (p.staleDisplayId < 0 || screen.menu.containerId != p.staleDisplayId)) return
             if (p.clicks.any { it.slot == slot.index }) out.fillOver(0, 0, 16, 16, 0x8055FF55.toInt())
         }
-    }
+    }.also { com.engineerclient.gui.SlotPlan.register(it) }
 
     private fun drainReady(p: Pending) {
         val player = mc.player ?: return

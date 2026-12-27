@@ -471,7 +471,7 @@ object PlayerDisplay : Module(
             else -> Triple(ActionBarListener.currentMana, ActionBarListener.maxMana, ActionBarListener.overflowMana)
         }
         val base = ratioText(cur, max, MANA_ICON)
-        val includeOv = example && !separateOverflowMana || (!example && !separateOverflowMana && overflowManaHud.enabled)
+        val includeOv = !separateOverflowMana
         val text = if (includeOv && (!hideZeroOverflow || ov > 0)) "$base ${amountText(ov, OVERFLOW_ICON)}" else base
         return g.textDim(text, 0, 0, manaColor, true)
     }

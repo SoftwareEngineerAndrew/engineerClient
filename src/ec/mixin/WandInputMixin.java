@@ -19,7 +19,7 @@ public class WandInputMixin {
 
     @Inject(method = "continueAttack(Z)V", at = @At("HEAD"), cancellable = true)
     private void ec$wandNoMining(boolean attacking, CallbackInfo ci) {
-        if (BrWaypoints2.blocksContinueAttack()) ci.cancel();
+        if (attacking && BrWaypoints2.blocksContinueAttack()) ci.cancel();
     }
 
     @Inject(method = "startUseItem()V", at = @At("HEAD"), cancellable = true)

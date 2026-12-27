@@ -373,12 +373,17 @@ object RunChat {
                 Run.floorIs(f)
             }
         }
-        if (m == MORT) {
+        if (m == MORT || m.endsWith("Mort: Here, I found this map when I first entered the dungeon.")) {
             Phases.reached("open", tick, ms, true)
             return
         }
         if (open && defeated.containsMatchIn(m)) Run.cleared = true
-        if (!open || Run.over) return
+        if (Run.over) return
+        if (!open) {
+            val earlyKey = obtained.matches(m) || collected.matches(m) || witherDoor.matches(m) || m == BLOOD_DOOR || m.startsWith("[BOSS] The Watcher: ")
+            if (!earlyKey) return
+            Phases.reached("open", tick, ms, false)
+        }
 
         Steps.read(m, tick, ms)
         val got = obtained.matchEntire(m)?.groupValues

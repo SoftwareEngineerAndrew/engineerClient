@@ -285,7 +285,8 @@ object TermProgress {
 
     private fun rows(gfx: GuiGraphicsExtractor, rows: List<Triple<String, Double, String?>>): Pair<Int, Int> {
         if (rows.isEmpty()) return 0 to 0
-        val nameW = rows.maxOf { gfx.textDim(it.first, 0, 0, Colors.WHITE).first }
+        val font = net.minecraft.client.Minecraft.getInstance().font
+        val nameW = rows.maxOf { font.width(it.first) }
         var w = 0
         rows.forEachIndexed { i, (name, fraction, clock) ->
             val y = i * ROW_H
@@ -296,7 +297,7 @@ object TermProgress {
             var end = bx + BAR_W
             if (clock != null) {
                 gfx.text(clock, end + 4, y, Colors.WHITE)
-                end += 4 + gfx.textDim(clock, end + 4, y, Colors.WHITE).first
+                end += 4 + font.width(clock)
             }
             w = maxOf(w, end)
         }

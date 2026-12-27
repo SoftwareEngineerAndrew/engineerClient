@@ -14,11 +14,11 @@ public class PuzzleInputMixin {
 
     @Inject(method = "startUseItem()V", at = @At("HEAD"), cancellable = true)
     private void ec$puzzleUse(CallbackInfo ci) {
-        if (IceFillSolver.blocksEtherwarp() || PuzzleArrows.blocksUse()) ci.cancel();
+        if (IceFillSolver.blocksEtherwarp() || PuzzleArrows.blocksUse() || adm.ec.features.m4.BlockOverkill.blocksUse()) ci.cancel();
     }
 
     @Inject(method = "startAttack()Z", at = @At("HEAD"), cancellable = true)
     private void ec$puzzleAttack(CallbackInfoReturnable<Boolean> cir) {
-        if (PuzzleArrows.blocksAttack()) cir.setReturnValue(false);
+        if (PuzzleArrows.blocksAttack() || adm.ec.features.m4.BlockOverkill.blocksAttack()) cir.setReturnValue(false);
     }
 }

@@ -111,7 +111,7 @@ object DungeonWaypoints : Module(
     // Boss & Chat Waypoints settings (9)
     val bossWaypointsOutsideBoss = +BooleanSetting("Boss Waypoints Outside Boss", false, desc = "Displays boss waypoints even while outside the boss arena.")
     val bossWaypointManager = +ActionSetting("Boss Waypoint Manager", desc = "Reports the count of configured boss waypoints.") {
-        modMessage("§bBoss waypoints loaded: §f${bossWaypoints.size}§b (use /adm ewp).")
+        modMessage("§bBoss waypoints loaded: §f${bossWaypoints.size}§b (use /ewp or /wp).")
     }
     val partyWaypoints = +BooleanSetting("Party Waypoints", true, desc = "Parses coordinate waypoints posted in party chat.")
     val fromAllChat = +BooleanSetting("From All Chat", false, desc = "Also parses coordinate waypoints posted in all chat.")
@@ -152,7 +152,7 @@ object DungeonWaypoints : Module(
                 modMessage("§cRemoved waypoint in §f$roomName")
             } else {
                 val col = when (waypointType.value) {
-                    WaypointType.NONE -> nextColor.value
+                    WaypointType.NONE -> noneColor.value
                     WaypointType.NORMAL -> normalColor.value
                     WaypointType.SECRET -> secretColor.value
                     WaypointType.ETHERWARP -> etherwarpColor.value

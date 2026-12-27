@@ -116,8 +116,8 @@ object MaskWarning : Module(
         if (now - warnedAt < repeat * 1000) return
         val phase = DungeonUtils.getF7Phase()
         if (phase == M7Phases.Unknown || mc.player == null) return
-        val mask = adm.ec.features.dungeon.InvincibilityTimer.wearingMask()
-        val pet = adm.ec.features.player.PetDisplay.lastPetSetting.value.contains("Phoenix", ignoreCase = true)
+        val mask = masks && adm.ec.features.dungeon.InvincibilityTimer.wearingMask()
+        val pet = phoenix && adm.ec.features.player.PetDisplay.lastPetSetting.value.contains("Phoenix", ignoreCase = true)
         if (!mask && !pet) return
         val level = mc.level ?: return
         if (level.entitiesForRendering().none { it is WitherBoss && it.isAlive && Witherborn.isBoss(it) && takesDamage(phase, it.isPowered, F7Boss.coreOpen) && byYou(it) }) return

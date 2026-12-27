@@ -253,8 +253,8 @@ abstract class TerminalHandler(val type: TerminalTypes) {
                 mc.execute {
                     if (gen != generation) return@execute
                     inFlight = false
-                    // A slot change while waiting dropped the prediction.
-                    if (q.p == null || q.p in pending) transmit(q.slot, q.sent)
+                    // A slot change while waiting dropped the prediction, or click limit closed while waiting.
+                    if ((q.p == null || q.p in pending) && !ClickLimit.blocks()) transmit(q.slot, q.sent)
                 }
             }, ms.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
             return
@@ -288,13 +288,13 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         val input = if (button == MIDDLE) ContainerInput.CLONE else ContainerInput.PICKUP
         ADR.onSlotClick(slot, button, input.name)
         val changed = Int2ObjectOpenHashMap<HashedStack>()
-        var carried = HashedStack.EMPTY
+        val gen = conn.decoratedHashOpsGenenerator()
+        var carried = if (menu.carried.isEmpty) HashedStack.EMPTY else HashedStack.create(menu.carried, gen)
         if (input == ContainerInput.PICKUP && button == RIGHT && menu.carried.isEmpty) {
             val stack = menu.slots.getOrNull(slot)?.item
             if (stack != null && !stack.isEmpty) {
                 val take = (stack.count + 1) / 2
                 val rem = stack.count - take
-                val gen = conn.decoratedHashOpsGenenerator()
                 changed.put(slot, if (rem <= 0) HashedStack.EMPTY else HashedStack.create(stack.copyWithCount(rem), gen))
                 carried = HashedStack.create(stack.copyWithCount(take), gen)
             }

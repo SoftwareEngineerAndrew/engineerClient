@@ -31,6 +31,11 @@ object RandomStuff : Module(
     private var hadScreen = false
 
     @JvmStatic
+    fun markCursorClosed() {
+        cursorClock = System.currentTimeMillis()
+    }
+
+    @JvmStatic
     fun shouldHookMouse(): Boolean = enabled && noCursorReset && System.currentTimeMillis() - cursorClock < unhookTimeout
     private val signEnterConfirms by BooleanSetting("Enter Confirms Sign", true, desc = "On a sign edit screen, Enter finishes it; Shift+Enter starts a new line.")
 

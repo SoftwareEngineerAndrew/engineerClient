@@ -18,31 +18,31 @@ public abstract class StreamerFontMixin {
 
     @ModifyVariable(method = "prepareText(Ljava/lang/String;FFIZI)Lnet/minecraft/client/gui/Font$PreparedText;", at = @At("HEAD"), argsOnly = true)
     private String ec$prepareString(String text) {
-        if (!StreamerText.active) return text;
+        if (text == null || !StreamerText.active) return text;
         return StreamerText.rewrite(text);
     }
 
     @ModifyVariable(method = "prepareText(Lnet/minecraft/util/FormattedCharSequence;FFIZZI)Lnet/minecraft/client/gui/Font$PreparedText;", at = @At("HEAD"), argsOnly = true)
     private FormattedCharSequence ec$prepareSeq(FormattedCharSequence text) {
-        if (!StreamerText.active) return text;
+        if (text == null || !StreamerText.active) return text;
         return StreamerText.rewrite(text);
     }
 
     @ModifyVariable(method = "width(Ljava/lang/String;)I", at = @At("HEAD"), argsOnly = true)
     private String ec$widthString(String text) {
-        if (!StreamerText.active) return text;
+        if (text == null || !StreamerText.active) return text;
         return StreamerText.rewrite(text);
     }
 
     @ModifyVariable(method = "width(Lnet/minecraft/util/FormattedCharSequence;)I", at = @At("HEAD"), argsOnly = true)
     private FormattedCharSequence ec$widthSeq(FormattedCharSequence text) {
-        if (!StreamerText.active) return text;
+        if (text == null || !StreamerText.active) return text;
         return StreamerText.rewrite(text);
     }
 
     @ModifyReturnValue(method = "width(Lnet/minecraft/network/chat/FormattedText;)I", at = @At("RETURN"))
     private int ec$widthText(int width, FormattedText text) {
-        if (!StreamerText.active || !StreamerText.changes(text)) return width;
+        if (text == null || !StreamerText.active || !StreamerText.changes(text)) return width;
         return width(Language.getInstance().getVisualOrder(text));
     }
 }

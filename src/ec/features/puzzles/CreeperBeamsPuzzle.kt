@@ -69,6 +69,7 @@ object CreeperBeamsPuzzle {
             linkedCount++
             if (linkedCount >= TARGET_BEAMS) {
                 completed = true
+                PuzzleSolvers.onPuzzleComplete(ROOM_NAME)
             }
         }
     }
@@ -93,6 +94,7 @@ object CreeperBeamsPuzzle {
         orderedRows.addAll(table.maybe)
         orderedRows.sortWith(compareBy<BeamPairStats> { it.pWrong }.thenByDescending { it.keptBefore })
 
+        val remainingTarget = (TARGET_BEAMS - linkedCount).coerceAtLeast(1)
         var colorIdx = 0
         for (row in orderedRows) {
             if (row.pWrong > tuning.maxPairRisk) continue
@@ -106,7 +108,7 @@ object CreeperBeamsPuzzle {
             used += posB
             candidates += ActivePair(posA, posB, row.pWrong, PALETTE[colorIdx % PALETTE.size])
             colorIdx++
-            if (candidates.size >= TARGET_BEAMS) break
+            if (candidates.size >= remainingTarget) break
         }
 
         activePairs.clear()
@@ -116,10 +118,13 @@ object CreeperBeamsPuzzle {
     }
 
     fun blocksWrongHit(mc: Minecraft, tuning: Tuning): Boolean {
+        val hit = mc.hitResult as? BlockHitResult ?: return false
+        return blocksWrongPos(mc, hit.blockPos, tuning)
+    }
+
+    fun blocksWrongPos(mc: Minecraft, pos: BlockPos, tuning: Tuning): Boolean {
         if (completed || !isInRoom() || activePairs.isEmpty()) return false
         val level = mc.level ?: return false
-        val hit = mc.hitResult as? BlockHitResult ?: return false
-        val pos = hit.blockPos
         if (!level.getBlockState(pos).`is`(Blocks.SEA_LANTERN)) return false
 
         val inSolution = activePairs.any { it.a == pos || it.b == pos }

@@ -3795,12 +3795,24 @@ class FeaturesTest {
         assertEquals(3200L, bp.parseHp("Blaze 3,200❤"))
         assertTrue(bp.parseHp("Blaze 0/54,123❤") == null)
 
-        assertTrue(bp.resolveDescending("Higher Blaze", topChestFound = true, bottomChestFound = false, avgBlazeY = null))
-        assertFalse(bp.resolveDescending("Higher Blaze", topChestFound = false, bottomChestFound = true, avgBlazeY = null))
-        assertTrue(bp.resolveDescending("Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = 92.0))
-        assertFalse(bp.resolveDescending("Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = 42.0))
-        assertTrue(bp.resolveDescending("Higher Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = null))
-        assertFalse(bp.resolveDescending("Lower Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = null))
+        // Hypixel Higher/Lower Blaze rule:
+        // Higher Blaze (top chest) -> shoot lowest HP to highest HP (descending = false)
+        // Lower Blaze (bottom chest) -> shoot highest HP to lowest HP (descending = true)
+        assertFalse(bp.resolveDescending("Higher Blaze", topChestFound = true, bottomChestFound = false, avgBlazeY = null))
+        assertTrue(bp.resolveDescending("Higher Blaze", topChestFound = false, bottomChestFound = true, avgBlazeY = null))
+        assertFalse(bp.resolveDescending("Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = 92.0))
+        assertTrue(bp.resolveDescending("Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = 42.0))
+        assertFalse(bp.resolveDescending("Higher Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = null))
+        assertTrue(bp.resolveDescending("Lower Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = null))
+
+        // Arrow trajectory prediction blocks shooting a non-target Blaze (index > 0) and allows shooting index 0
+        val boxes = listOf(
+            net.minecraft.world.phys.AABB(0.0, 69.0, 9.5, 1.0, 71.0, 10.5),   // index 0 = target
+            net.minecraft.world.phys.AABB(5.0, 69.0, 9.5, 6.0, 71.0, 10.5),   // index 1 = wrong blaze
+        )
+        assertEquals(0, bp.firstHitIndexAlongRay(net.minecraft.world.phys.Vec3(0.5, 70.0, 0.0), net.minecraft.world.phys.Vec3(0.0, 0.0, 3.0), boxes))
+        assertEquals(1, bp.firstHitIndexAlongRay(net.minecraft.world.phys.Vec3(5.5, 70.0, 0.0), net.minecraft.world.phys.Vec3(0.0, 0.0, 3.0), boxes))
+        assertEquals(-1, bp.firstHitIndexAlongRay(net.minecraft.world.phys.Vec3(-5.0, 70.0, 0.0), net.minecraft.world.phys.Vec3(0.0, 0.0, 3.0), boxes))
 
         assertTrue(adm.ec.features.puzzles.PuzzleSolvers.enabled)
     }
@@ -3894,10 +3906,14 @@ class FeaturesTest {
             // Combined HUD must render in BOTH Clear and Boss phases.
             assertEquals(adm.kit.HudPhase.BOTH, tt.combinedHudPhaseForTest())
 
-            // Count Down: starts at 54.0s, ticks down, resets to 4.0s when portal spawns.
+            // Count Down: starts at 54.0s, ticks down every 2 ticks (0.1s), resets to 4.0s when portal spawns.
             adm.ec.utils.ServerUtils.serverTicks = 100L
             tt.handleChatForTest("[BOSS] The Watcher: Oh... hello?")
             assertEquals("54.0", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 102L
+            assertEquals("53.9", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 104L
+            assertEquals("53.8", tt.combinedTextForTest()?.first)
             adm.ec.utils.ServerUtils.serverTicks = 300L
             assertEquals("44.0", tt.combinedTextForTest()?.first)
             adm.ec.utils.ServerUtils.serverTicks = 500L
@@ -3973,5 +3989,105 @@ class FeaturesTest {
             minPbSetting.value = prevMinPb
             kickFromListingSetting.value = prevKickFromListing
         }
+    }
+
+    @Test
+    fun lavaFogUsesAtmosphericAndPuzzleFailDoesNotSelfLoop() {
+        val vis = com.engineerclient.render.Visibility
+        val noLavaFog = vis.settings.first { it.name == "No Lava Fog" } as adm.ec.settings.impl.BooleanSetting
+        val lavaAsWater = vis.settings.first { it.name == "Lava As Water" } as adm.ec.settings.impl.BooleanSetting
+        val prevEnabled = vis.enabled
+        val prevNoLavaFog = noLavaFog.value
+        val prevLavaAsWater = lavaAsWater.value
+        try {
+            vis.setEnabled(true)
+            noLavaFog.value = true
+            lavaAsWater.value = false
+            adm.ec.events.core.SubscribeWhile.changed()
+            val resolvedNoLava = com.engineerclient.render.Visibility.resolveLavaFogType(net.minecraft.world.level.material.FogType.LAVA)
+            assertEquals(net.minecraft.world.level.material.FogType.ATMOSPHERIC, resolvedNoLava)
+            assertFalse(resolvedNoLava == net.minecraft.world.level.material.FogType.NONE)
+
+            lavaAsWater.value = true
+            adm.ec.events.core.SubscribeWhile.changed()
+            assertEquals(
+                net.minecraft.world.level.material.FogType.WATER,
+                com.engineerclient.render.Visibility.resolveLavaFogType(net.minecraft.world.level.material.FogType.LAVA),
+            )
+
+            noLavaFog.value = false
+            lavaAsWater.value = false
+            adm.ec.events.core.SubscribeWhile.changed()
+            assertEquals(
+                net.minecraft.world.level.material.FogType.LAVA,
+                com.engineerclient.render.Visibility.resolveLavaFogType(net.minecraft.world.level.material.FogType.LAVA),
+            )
+            assertEquals(
+                net.minecraft.world.level.material.FogType.WATER,
+                com.engineerclient.render.Visibility.resolveLavaFogType(net.minecraft.world.level.material.FogType.WATER),
+            )
+            assertEquals(
+                net.minecraft.world.level.material.FogType.ATMOSPHERIC,
+                com.engineerclient.render.Visibility.resolveLavaFogType(net.minecraft.world.level.material.FogType.ATMOSPHERIC),
+            )
+        } finally {
+            noLavaFog.value = prevNoLavaFog
+            lavaAsWater.value = prevLavaAsWater
+            vis.setEnabled(prevEnabled)
+            adm.ec.events.core.SubscribeWhile.changed()
+        }
+
+        // Puzzle fail filter must match Hypixel's line and never match EC's own reminder.
+        val ps = adm.ec.features.puzzles.PuzzleSolvers
+        assertTrue(ps.isHypixelPuzzleFailLine("PUZZLE FAIL! Steve killed the wrong blaze!"))
+        assertFalse(ps.isHypixelPuzzleFailLine("[EC] Puzzle failed (Higher Blaze) — use Architect's First Draft!"))
+        assertFalse(ps.isHypixelPuzzleFailLine("Puzzle failed (Higher Blaze) — use Architect's First Draft!"))
+
+        // Local system message flag toggles cleanly on entry/exit.
+        assertFalse(adm.ec.events.EventDispatcher.isPostingLocalSystemMessage())
+        adm.ec.events.EventDispatcher.withLocalSystemMessage {
+            assertTrue(adm.ec.events.EventDispatcher.isPostingLocalSystemMessage())
+        }
+        assertFalse(adm.ec.events.EventDispatcher.isPostingLocalSystemMessage())
+    }
+
+    @Test
+    fun auditFixesFormatCacheItemTweaksSplitsLividAndSlotBinds() {
+        // FormatCache uses exact bit caching (capacity), never coarse integer quantization.
+        val pctCache = adm.ec.utils.FormatCache(1) { String.format(java.util.Locale.ROOT, "%.1f%%", it * 100.0) }
+        assertEquals("47.0%", pctCache(0.47))
+        assertEquals("48.5%", pctCache(0.485))
+        assertEquals("100.0%", pctCache(1.0))
+
+        // ItemTweaks detects Hypixel's real Duplex NBT key ("ultimate_reiterate").
+        val dup = com.engineerclient.skyblock.ItemTweaks.terminatorUltimateFromMeta(
+            itemId = "TERMINATOR",
+            displayName = "Hasty Terminator",
+            enchantLevels = mapOf("ultimate_reiterate" to 5),
+            loreLines = emptyList(),
+            isVanillaBow = true,
+        )
+        assertEquals("§c§l[Duplex V]" to "§cDP", dup)
+
+        // Splits shadow defaults to true and reached mode immediately shows Blood Open on Mort.
+        assertTrue(adm.features.splits.Splits.shadow.default)
+        val prevShow = adm.features.splits.Splits.show.value
+        try {
+            adm.features.splits.Splits.show.value = "reached"
+            val v = adm.features.splits.Splits.View("F7", listOf(adm.line.Moment(10, 500L, "open")), 10, 500L, 0L)
+            val table = adm.features.splits.Splits.build(v, preview = false)
+            assertTrue(table.rows.any { row -> row.firstOrNull()?.any { it.text.contains("Blood Open") } == true })
+        } finally {
+            adm.features.splits.Splits.show.value = prevShow
+        }
+
+        // Livid ceiling wool coordinate is (5, 108, 43).
+        assertEquals(net.minecraft.core.BlockPos(5, 108, 43), adm.ec.features.boss.LividSolver.WOOL_POS)
+
+        // SlotBinds allows thinner line widths down to 0.5 with default 1.0f.
+        assertEquals(1.0f, adm.ec.features.player.SlotBinds.lineWidth)
+
+        // PetDisplay countText safely accepts null vanilla countText without throwing NPE.
+        assertEquals(null, adm.ec.features.player.PetDisplay.countText(net.minecraft.world.item.ItemStack.EMPTY, null))
     }
 }

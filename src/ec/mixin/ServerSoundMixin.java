@@ -1,6 +1,8 @@
 package com.engineerclient.mixin;
 
 import com.engineerclient.visual.Sounds;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
@@ -10,17 +12,38 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// handlers first run on network thread only to re-dispatch to game thread
+// handlers first run on network thread only to re-dispatch to game thread; WrapMethod with try/finally ensures
+// Sounds.fromServer never leaks true when another mixin cancels or throws inside handleSoundEvent.
 @Mixin(ClientPacketListener.class)
 public abstract class ServerSoundMixin {
-    @Inject(method = {"handleSoundEvent", "handleSoundEntityEvent"}, at = @At("HEAD"))
-    private void ec$serverSoundStart(CallbackInfo ci) {
-        if (Minecraft.getInstance().isSameThread()) Sounds.fromServer = true;
+    @WrapMethod(method = "handleSoundEvent")
+    private void ec$wrapSoundEvent(ClientboundSoundPacket packet, Operation<Void> original) {
+        if (!Minecraft.getInstance().isSameThread()) {
+            original.call(packet);
+            return;
+        }
+        boolean prev = Sounds.fromServer;
+        Sounds.fromServer = true;
+        try {
+            original.call(packet);
+        } finally {
+            Sounds.fromServer = prev;
+        }
     }
 
-    @Inject(method = {"handleSoundEvent", "handleSoundEntityEvent"}, at = @At("RETURN"))
-    private void ec$serverSoundEnd(CallbackInfo ci) {
-        if (Minecraft.getInstance().isSameThread()) Sounds.fromServer = false;
+    @WrapMethod(method = "handleSoundEntityEvent")
+    private void ec$wrapSoundEntityEvent(ClientboundSoundEntityPacket packet, Operation<Void> original) {
+        if (!Minecraft.getInstance().isSameThread()) {
+            original.call(packet);
+            return;
+        }
+        boolean prev = Sounds.fromServer;
+        Sounds.fromServer = true;
+        try {
+            original.call(packet);
+        } finally {
+            Sounds.fromServer = prev;
+        }
     }
 
     // Creeper Beams lantern sounds & M7 Relics death-throes sounds, read on the client thread in packet order where

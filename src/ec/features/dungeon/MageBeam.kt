@@ -101,7 +101,8 @@ object MageBeam : Module(
 
     private fun isMageBeamParticle(particleType: String): Boolean {
         val lower = particleType.lowercase()
-        return lower.contains("firework") || lower.contains("crit") && lower.contains("magic")
+        return lower == "minecraft:enchanted_hit" || lower == "enchanted_hit" ||
+            (lower.contains("crit") && lower.contains("magic"))
     }
 
     private fun lerpColor(a: Color, b: Color, t: Float, alphaScale: Float): Color {

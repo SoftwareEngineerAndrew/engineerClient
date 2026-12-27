@@ -243,8 +243,27 @@ object WitherDragons : Module(
     private var lbDrawTicks = 0
     private var lbDinged = false
     private var wasInP5 = false
-    @Volatile private var particleSpawnCooldown = 0
     @Volatile private var lastHitDragon: Dragon? = null
+
+    private val dragonTimerHud by HUD("Dragon Timer", desc = "On-screen countdown timer for spawning Wither Dragons in M7 P5.", toggleable = true, x = 400, y = 180, scale = 1.8f) { example ->
+        val showHud = dragonTimer && (displayStyle == "Both" || displayStyle == "HUD")
+        val text = if (example) {
+            "§cRed §e2.45s"
+        } else if (showHud && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) {
+            val spawning = infos.values.filter { it.state == DragonState.SPAWNING && it.spawnCountdownTicks > 0 }
+                .sortedBy { it.dragon.ordinal }
+            val chosen = currentTarget?.let { t -> spawning.firstOrNull { it.dragon == t } } ?: spawning.firstOrNull()
+            if (chosen != null) {
+                val adj = (chosen.spawnCountdownTicks - adm.ec.utils.ServerUtils.pingTicks).coerceAtLeast(0)
+                "${chosen.dragon.colorCode}${chosen.dragon.displayName} §f${(adj / 20.0).toFixed(2)}s"
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+        if (text.isEmpty()) 0 to 0 else adm.ec.utils.render.textDim(text, 0, 0, Colors.WHITE)
+    }
 
     private val DAMAGE_LINE_RE = Regex("""^\s*(?:\[[^]]+]\s*)?(\w{1,16})\s*(?::|-)\s*([\d.,]+)\s*([KMBkmb]?)\s*(?:damage|dmg)?\s*$""")
     private val SPAWN_CHAT_RE = Regex("""^The\s+(Red|Orange|Green|Blue|Purple)\s+Dragon\s+has\s+spawned!""", RegexOption.IGNORE_CASE)
@@ -254,6 +273,20 @@ object WitherDragons : Module(
     init {
         on<LevelEvent.Load> { resetState() }
         on<LevelEvent.Unload> { resetState() }
+
+        on<TickEvent.Server> {
+            if (!DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P5) return@on
+            for (info in infos.values) {
+                if (info.state == DragonState.SPAWNING) {
+                    info.spawnCountdownTicks--
+                    if (info.spawnCountdownTicks <= -40) {
+                        info.state = DragonState.IDLE
+                        info.spawnCountdownTicks = 0
+                        info.spawnTimestampMs = 0L
+                    }
+                }
+            }
+        }
 
         on<TickEvent.End> {
             val inP5 = DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5
@@ -268,19 +301,9 @@ object WitherDragons : Module(
                     playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 1.3f)
                 }
             }
-            if (particleSpawnCooldown > 0) particleSpawnCooldown--
 
             val level = mc.level
             for (info in infos.values) {
-                if (info.state == DragonState.SPAWNING) {
-                    info.spawnCountdownTicks--
-                    if (info.spawnCountdownTicks <= -40) {
-                        // Grace window expired without dragon entity/chat confirmation; return to IDLE.
-                        info.state = DragonState.IDLE
-                        info.spawnCountdownTicks = 0
-                        info.spawnTimestampMs = 0L
-                    }
-                }
                 if (info.state == DragonState.ALIVE && level != null && info.entityId != -1) {
                     val ent = level.getEntity(info.entityId) as? EnderDragon
                     if (ent != null) {
@@ -295,6 +318,22 @@ object WitherDragons : Module(
 
             updateTargetDragon()
             updateLastBreathDraw()
+        }
+
+        on<EntityEvent.SetItemSlot> {
+            if (!sendIceSprayed || !DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P5) return@on
+            val stand = entity as? net.minecraft.world.entity.decoration.ArmorStand ?: return@on
+            if (!stack.`is`(net.minecraft.world.item.Items.PACKED_ICE)) return@on
+            val level = mc.level ?: return@on
+            for (info in infos.values) {
+                if (info.state != DragonState.ALIVE || info.iceSprayed || info.entityId == -1) continue
+                val dragon = level.getEntity(info.entityId) ?: continue
+                if (stand.distanceToSqr(dragon) <= 64.0) {
+                    info.iceSprayed = true
+                    modMessage("${info.dragon.colorCode}${info.dragon.displayName} §bIce Sprayed!")
+                    break
+                }
+            }
         }
 
         on<EntityEvent.Join> {
@@ -371,23 +410,22 @@ object WitherDragons : Module(
 
         onReceive<ClientboundLevelParticlesPacket> {
             if (!DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P5) return@onReceive
-            if (particle.type != ParticleTypes.ENCHANT && particle.type != ParticleTypes.FLAME) return@onReceive
-            if (count < 15 || y !in 12.0..28.0) return@onReceive
+            if (particle.type != ParticleTypes.FLAME) return@onReceive
+            if (count < 18 || y !in 16.0..23.0) return@onReceive
             val px = x
             val py = y
             val pz = z
             mc.execute {
-                if (particleSpawnCooldown > 0) return@execute
                 val pos = Vec3(px, py, pz)
                 val d = nearestDragon(pos, maxDistSq = 28.0 * 28.0) ?: return@execute
                 val info = infos[d] ?: return@execute
+                // Per-dragon state guard allows simultaneous dual-dragon split spawns without blocking the second dragon.
                 if (info.state == DragonState.IDLE) {
                     info.state = DragonState.SPAWNING
                     info.spawnCountdownTicks = SPAWN_TICKS
                     info.spawnTimestampMs = System.currentTimeMillis()
                     info.iceSprayed = false
                     info.myArrows = 0
-                    particleSpawnCooldown = 20
                     updateTargetDragon()
                 }
             }
@@ -619,6 +657,5 @@ object WitherDragons : Module(
         lbDinged = false
         wasInP5 = false
         lastHitDragon = null
-        particleSpawnCooldown = 0
     }
 }

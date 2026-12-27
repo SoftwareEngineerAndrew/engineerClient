@@ -27,7 +27,7 @@ object TermSounds {
     fun install() {
         // melody alert repeats while lined-up pane clickable
         var melodyTicks = 0
-        listen({ Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks || Terminals.researchRisingPitch || Terminals.researchClickGauge }, { melodyTicks = 0; totalClicks = 0 }) {
+        listen({ Terminals.enabled && (Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks || Terminals.researchRisingPitch || Terminals.researchClickGauge) }, { melodyTicks = 0; totalClicks = 0 }) {
             on<TickEvent.End> {
                 val m = TerminalUtils.currentTerm as? MelodyHandler
                 if (m == null || !Terminals.melodyAlert || !m.alerting()) { melodyTicks = 0; return@on }

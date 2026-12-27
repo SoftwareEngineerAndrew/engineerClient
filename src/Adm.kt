@@ -181,8 +181,10 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("HighlightLook install failed", it) }
         runCatching { com.engineerclient.misc.Witherborn.register() }
             .onFailure { adm.ec.AdmMod.logger.warn("Witherborn register failed", it) }
-        runCatching { com.engineerclient.misc.I4Complete }
-            .onFailure { adm.ec.AdmMod.logger.warn("I4Complete init failed", it) }
+        runCatching { com.engineerclient.misc.Zpew.register() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Zpew register failed", it) }
+        runCatching { com.engineerclient.misc.I4Complete.register() }
+            .onFailure { adm.ec.AdmMod.logger.warn("I4Complete register failed", it) }
         runCatching { adm.ec.features.dungeon.DungeonWaypoints.loadWaypoints() }
             .onFailure { adm.ec.AdmMod.logger.warn("DungeonWaypoints load failed", it) }
         val hadEcConfig = java.nio.file.Files.isRegularFile(Settings.configDir.resolve("adm/ec-modules.json"))
@@ -253,6 +255,20 @@ object Adm : ClientModInitializer {
                     .then(buildScaleCommand())
                     .then(buildApiCommand())
                     .then(buildEwpCommand("ewp"))
+                    .then(
+                        literal("chathide")
+                            .executes { com.engineerclient.chat.ChatHider.listRules(); 1 }
+                            .then(literal("list").executes { com.engineerclient.chat.ChatHider.listRules(); 1 })
+                            .then(literal("reload").executes { com.engineerclient.chat.ChatHider.reload(); 1 })
+                            .then(literal("add").then(argument("regex", StringArgumentType.greedyString()).executes { ctx ->
+                                com.engineerclient.chat.ChatHider.addRule(StringArgumentType.getString(ctx, "regex"))
+                                1
+                            }))
+                            .then(literal("remove").then(argument("index", IntegerArgumentType.integer(1)).executes { ctx ->
+                                com.engineerclient.chat.ChatHider.removeRule(IntegerArgumentType.getInteger(ctx, "index"))
+                                1
+                            }))
+                    )
                     .then(
                         literal("perf")
                             .executes {

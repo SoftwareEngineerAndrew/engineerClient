@@ -7,6 +7,7 @@ import net.minecraft.world.entity.Entity
 
 object Mimic {
     val enabled: Boolean get() = adm.ec.features.dungeon.Mimic.enabled
+    val chestHighlightOn: Boolean get() = adm.ec.features.dungeon.Mimic.enabled && adm.ec.features.dungeon.Mimic.mimicChestHighlight.value
     val settings: MutableList<Setting<*>> get() = adm.ec.features.dungeon.Mimic.settings
     fun <S : Setting<*>> registerSetting(setting: S): S =
         adm.ec.features.dungeon.Mimic.registerSetting(setting)

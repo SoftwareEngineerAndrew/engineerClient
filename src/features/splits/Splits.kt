@@ -44,7 +44,7 @@ object Splits : Feature("splits", on = true) {
     val pad = numVal("pad", "Padding", 3.0, 0.0, 12.0, 1.0, hints = arrayOf("scrub"))
     val gap = numVal("gap", "Column gap", 6.0, 0.0, 24.0, 1.0, hints = arrayOf("scrub"))
     val lineGap = numVal("lineGap", "Line gap", 1.0, 0.0, 8.0, 1.0, hints = arrayOf("scrub"))
-    val shadow = toggleVal("shadow", "Shadow", false)
+    val shadow = toggleVal("shadow", "Shadow", true)
     val bar = toggleVal("bar", "Grade bar", false)
     val background = colourVal("background", "Background", 0x00000000)
     val timeColour = colourVal("timeColour", "Time colour", 0xFFFFFFFF.toInt())
@@ -98,6 +98,7 @@ object Splits : Feature("splits", on = true) {
     private val recorded = HashSet<String>()
     private var lastServer = ""
     private var lastRunVersion = -1
+    private var lastSettingsVersion = -1
     private var lastEndTick = -1
     private var exampleVer = -1
     private var exampleMainCache: Table? = null
@@ -280,7 +281,11 @@ object Splits : Feature("splits", on = true) {
                 subTables = emptyMap()
                 HudEngine.invalidateAll()
             }
-            if (Run.here && Run.reached("open") && lastRunVersion != Run.version) rebuildLive()
+            if (Run.here && Run.reached("open") &&
+                (lastRunVersion != Run.version || lastSettingsVersion != Settings.version || (mainTable == null && !(Run.over && after.value == "hide")))
+            ) {
+                rebuildLive()
+            }
         }
     }
 
@@ -533,6 +538,7 @@ object Splits : Feature("splits", on = true) {
 
     fun rebuildLive(v: View = currentView()) {
         lastRunVersion = Run.version
+        lastSettingsVersion = Settings.version
         if (!Run.here || !Run.reached("open")) {
             mainTable = null
             currentTable = null

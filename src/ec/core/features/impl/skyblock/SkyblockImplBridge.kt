@@ -22,7 +22,7 @@ object PetDisplay {
     val settings: MutableList<Setting<*>> get() = adm.ec.features.player.PetDisplay.settings
     fun <S : Setting<*>> registerSetting(setting: S): S =
         adm.ec.features.player.PetDisplay.registerSetting(setting)
-    @JvmStatic fun countText(stack: net.minecraft.world.item.ItemStack, text: String): String =
+    @JvmStatic fun countText(stack: net.minecraft.world.item.ItemStack, text: String?): String? =
         adm.ec.features.player.PetDisplay.countText(stack, text)
 }
 

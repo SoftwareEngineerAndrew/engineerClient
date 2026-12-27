@@ -558,12 +558,16 @@ public final class HudKeys {
             }
          }
       }
-      T[KT_HB_ITEMS] = items;
+      long abilityCdKey = adm.ec.features.player.ItemAbilityCooldown.hotbarCacheKey();
+      if (abilityCdKey != 0L) {
+         cd = mixLong(cd, abilityCdKey);
+      }
+      T[KT_HB_ITEMS] = mix(items, HudVersions.settings);
       T[KT_HB_IN_PLACE] = inPlace;
       T[KT_HB_POP] = pop;
       T[KT_HB_COOLDOWN] = cd;
       T[KT_HB_MODELS] = anyDynamic ? modelTerm(mc, camera, inv, false) : 0L;
-      hotbarFrameVariant = cooling || anyDynamic || anyPop;
+      hotbarFrameVariant = cooling || anyDynamic || anyPop || abilityCdKey != 0L;
    }
 
    // Model identity of every slot whose model can change without a stack change (bow pull, compass, clock, keybind / selected

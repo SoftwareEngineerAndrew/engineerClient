@@ -189,7 +189,9 @@ object Performance : Feature("performance") {
 
     fun chat(msg: String) {
         Minecraft.getInstance().execute {
-            Minecraft.getInstance().gui.chatListener().handleSystemMessage(Component.literal("§b[ADM Perf] §f$msg"), false)
+            adm.ec.events.EventDispatcher.withLocalSystemMessage {
+                Minecraft.getInstance().gui.chatListener().handleSystemMessage(Component.literal("§b[ADM Perf] §f$msg"), false)
+            }
         }
     }
 
@@ -297,7 +299,9 @@ object Performance : Feature("performance") {
         if (conn == null || mc.player == null || mc.isLocalServer) return
 
         val now = System.currentTimeMillis()
-        if (now - lastVanillaProbeMs >= VANILLA_PROBE_MS) {
+        val isHypixel = adm.line.Log.isHypixelHost(mc.currentServer?.ip)
+        // Stop probing vanilla PingRequest once Hypixel drops 2 consecutive probes so we don't send wasted packets every 2s.
+        if (!(isHypixel && vanillaMissed >= 2) && now - lastVanillaProbeMs >= VANILLA_PROBE_MS) {
             if (lastVanillaProbeMs > 0L && lastVanillaPongMs < lastVanillaProbeMs) {
                 vanillaMissed++
             }
@@ -305,7 +309,7 @@ object Performance : Feature("performance") {
             runCatching { conn.send(ServerboundPingRequestPacket(Util.getMillis())) }
         }
         // Fallback for proxies that drop vanilla PingRequest: use Hypixel Mod API ping (rate-limited, 5s interval).
-        if (vanillaMissed >= 2 && now - lastHypixelProbeMs >= HYPIXEL_PROBE_MS && adm.line.Log.isHypixelHost(mc.currentServer?.ip)) {
+        if (vanillaMissed >= 2 && now - lastHypixelProbeMs >= HYPIXEL_PROBE_MS && isHypixel) {
             lastHypixelProbeMs = now
             hypixelPingSentMs = now
             runCatching { HypixelModAPI.getInstance().sendPacket(ServerboundPingPacket()) }

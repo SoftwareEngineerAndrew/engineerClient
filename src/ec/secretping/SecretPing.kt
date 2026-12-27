@@ -1,5 +1,6 @@
 package com.engineerclient.secretping
 
+import adm.ec.settings.RenderableSetting.Companion.red
 import adm.ec.settings.RenderableSetting.Companion.withDependency
 import com.engineerclient.early.EarlyClick
 import com.engineerclient.early.Sent
@@ -76,7 +77,7 @@ object SecretPing : Module(
     key = null,
 ) {
     private val earlySpawns by BooleanSetting("Early Secret Spawns", true, desc = "An ender chest or a skeleton skull where a chest or essence is about to come. You can't click it until the real one is there.")
-    private val earlyClicks by BooleanSetting("§cClick Spawns Early", false, desc = "§cBan risk: a click on an early chest or essence is held and lands as it spawns.").withDependency { earlySpawns }
+    private val earlyClicks by BooleanSetting("§cClick Spawns Early", false, desc = "§cBan risk: a click on an early chest or essence is held and lands as it spawns.").red().withDependency { earlySpawns }
     private val earlyPickup by BooleanSetting("Early Item Pickup", true, desc = "Secret items fly to you as Hypixel takes them, not a ping later.")
     private val interact by BooleanSetting("50 Ping Interact", true, desc = "Chests, levers and essence look and sound clicked after 50 ms, whatever your ping.")
     private val boomSound by BooleanSetting("0 Ping Superboom Sound", true, desc = "Superboom TNT booms as you click. Silent if Sounds mutes it.")

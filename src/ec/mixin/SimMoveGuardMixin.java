@@ -31,17 +31,27 @@ public class SimMoveGuardMixin {
 
     private boolean ec$simServer() {
         if (this.player == null) return false;
-        return SimServer.INSTANCE.getServer() != null && this.player.level().getServer() == SimServer.INSTANCE.getServer();
+        net.minecraft.server.MinecraftServer srv = this.player.level().getServer();
+        return srv != null && srv == SimServer.INSTANCE.getServer();
+    }
+
+    private boolean ec$simServerOnThread() {
+        if (this.player == null) return false;
+        net.minecraft.server.MinecraftServer srv = this.player.level().getServer();
+        return srv != null && srv == SimServer.INSTANCE.getServer() && srv.isSameThread();
     }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"))
     private void ec$allowSecondMove(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
-        if (ec$simServer()) this.receivedPositionThisTick = false;
+        if (ec$simServerOnThread()) this.receivedPositionThisTick = false;
     }
 
     @Inject(method = "handleAcceptTeleportPacket", at = @At("HEAD"), cancellable = true)
     private void ec$dropStaleAccept(ServerboundAcceptTeleportationPacket packet, CallbackInfo ci) {
-        if (ec$simServer() && packet.id() == this.awaitingTeleport && this.awaitingPositionFromClient == null) ci.cancel();
+        if (ec$simServerOnThread() && packet.id() == this.awaitingTeleport && this.awaitingPositionFromClient == null) {
+            com.engineerclient.p3sim.Sim.leavePacket(this.player);
+            ci.cancel();
+        }
     }
 
     @WrapOperation(method = "handlePlayerPositionChange", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;noCollision(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Z"))

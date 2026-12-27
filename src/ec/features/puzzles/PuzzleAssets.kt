@@ -353,8 +353,18 @@ class PuzzleTimerTracker {
  * Handles fail-reminder alerts/commands for the `Draft` & `Draft Mode` settings.
  */
 object DraftReminder {
+    private const val COOLDOWN_MS = 3_000L
+    @Volatile private var lastRemindAtMs = 0L
+
+    internal fun resetForTest() {
+        lastRemindAtMs = 0L
+    }
+
     fun onPuzzleFailed(enabled: Boolean, mode: DraftMode, puzzleName: String) {
         if (!enabled) return
+        val now = System.currentTimeMillis()
+        if (now - lastRemindAtMs < COOLDOWN_MS) return
+        lastRemindAtMs = now
         val msg = "Puzzle failed ($puzzleName) — use Architect's First Draft!"
         when (mode) {
             DraftMode.CHAT -> modMessage("§c$msg")

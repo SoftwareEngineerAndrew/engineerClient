@@ -274,9 +274,12 @@ object BrWaypoints2 : Module(
     private var lastRebuildSig = Long.MIN_VALUE
     private var lastMovingMini = false
 
-    // Highlight.settings missing on adm.ec.core bridge (Highlight is not a Module)
-    private val hlColour: ColorSetting? = null
-    private val hlStyle: SelectorSetting<*>? = null
+    private val hlColour: ColorSetting? by lazy {
+        adm.ec.features.impl.dungeon.Highlight.settings.firstOrNull { it is ColorSetting && it.name.contains("Color", ignoreCase = true) } as? ColorSetting
+    }
+    private val hlStyle: SelectorSetting<*>? by lazy {
+        adm.ec.features.impl.dungeon.Highlight.settings.firstOrNull { it is SelectorSetting<*> && it.name.contains("Style", ignoreCase = true) } as? SelectorSetting<*>
+    }
 
     private val greyed = HashMap<String, String>()
     private val fills = HashMap<Long, Color>()

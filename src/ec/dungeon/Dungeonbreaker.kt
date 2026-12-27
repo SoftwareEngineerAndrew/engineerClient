@@ -1,6 +1,7 @@
 package com.engineerclient.dungeon
 
 import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.RenderableSetting.Companion.red
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.events.SetSlotEvent
 import adm.ec.events.core.on
@@ -49,7 +50,7 @@ object Dungeonbreaker : Module(
     private val torchGuard by BooleanSetting("Torch Guard", true, desc = "Stops the Dungeon Breaker from hitting torches and the blocks they hang on.")
     private val secretGuard by BooleanSetting("Stop Breaking Secrets", true, desc = "Stops the Dungeon Breaker from hitting chests, levers, skulls other than the redstone key, and the blocks levers hang on.")
     private val chargesGuard by BooleanSetting("No Charges Guard", false, desc = "Stops the Dungeon Breaker from hitting blocks when it has no charges left.")
-    private val alphaZpdb by BooleanSetting("Alpha ZPDB", false, desc = "Zero ping: blocks break the moment you hit them. Only on alpha.hypixel.net.")
+    private val alphaZpdb by BooleanSetting("Alpha ZPDB", false, desc = "Zero ping: blocks break the moment you hit them. Only on alpha.hypixel.net. Server-visible / ban-risk.").red()
     private val chargesDisplay by BooleanSetting("Charges Display", true, desc = "Shows the charges left in your Dungeon Breaker.")
 
     private val chargesRegex = Regex("Charges: (\\d+)/(\\d+)⸕")

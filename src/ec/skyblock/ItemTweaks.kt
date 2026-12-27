@@ -1,5 +1,6 @@
 package com.engineerclient.skyblock
 
+import adm.ec.settings.RenderableSetting.Companion.red
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.SelectorSetting
 import adm.ec.features.Category
@@ -34,18 +35,19 @@ object ItemTweaks : Module(
     toggled = true,
 ) {
     private val removeGearScore by BooleanSetting("Remove Gear Score", false, desc = "Drops the Gear Score line from dungeon item tooltips.")
-    private val noPearlCooldown by BooleanSetting("Disable Ender Pearl Cooldown", false, desc = "Ender pearls never show or wait on the vanilla cooldown.")
+    private val noPearlCooldown by BooleanSetting("Disable Ender Pearl Cooldown", false, desc = "Ender pearls never show or wait on the vanilla cooldown on SkyBlock. Server-visible packet behavior.").red()
     private val itemQuality by BooleanSetting("Item Quality", true, desc = "Adds a dungeon item's stat boost and floor to its tooltip.")
     private val oldPlayerHead by BooleanSetting("Old Player Head Size", true, desc = "Draws player heads in slots and in hand at their smaller 1.8 size.")
     private val hideVanillaEnchants by BooleanSetting("Hide Vanilla Enchants", true, desc = "Drops the vanilla enchantment lines above SkyBlock lore.")
     private val noHotbarScroll by BooleanSetting("Disable Hotbar Scroll", false, desc = "The scroll wheel no longer changes your hotbar slot.")
     private val oldMasterStars by BooleanSetting("Old Master Stars", false, desc = "Master stars as red stars instead of a number.")
     private val hideCooldowns by BooleanSetting("Hide Item Cooldowns", false, desc = "No cooldown overlay on any item.")
-    private val shovelPath by BooleanSetting("No Shovel Paths", true, desc = "Shovels don't make dirt paths in dungeons.")
+    private val shovelPath by BooleanSetting("No Shovel Paths", true, desc = "Shovels don't make dirt paths in SkyBlock dungeons (allows AOTV on grass blocks).")
     private val qualityStyle by SelectorSetting("Item Quality Style", QualityStyle.FRACTION, desc = "Stat boost out of 50, or as a percent of the best.")
     private val termEnchantTag by BooleanSetting("Terminator Enchant Tag", true, desc = "Adds a colored Duplex / Soul Eater / Fatal Tempo / Rend / Inferno / Swarm tooltip and corner badge to SkyBlock bows in inventory and hotbar.")
 
     private val TERM_ULT_PATTERNS = listOf(
+        "ultimate_reiterate" to ("Duplex" to "§c"),
         "ultimate_duplex" to ("Duplex" to "§c"),
         "ultimate_soul_eater" to ("Soul Eater" to "§d"),
         "ultimate_fatal_tempo" to ("Fatal Tempo" to "§6"),
@@ -54,6 +56,7 @@ object ItemTweaks : Module(
         "ultimate_swarm" to ("Swarm" to "§a"),
     )
     private val TERM_ULT_BADGES = mapOf(
+        "ultimate_reiterate" to "§cDP",
         "ultimate_duplex" to "§cDP",
         "ultimate_soul_eater" to "§dSE",
         "ultimate_fatal_tempo" to "§6FT",
@@ -286,7 +289,7 @@ object ItemTweaks : Module(
         }
     }
 
-    fun noPearlCooldown(): Boolean = enabled && noPearlCooldown
+    fun noPearlCooldown(): Boolean = enabled && noPearlCooldown && LocationUtils.isInSkyblock
 
     @JvmStatic
     fun hidesCooldowns(): Boolean = enabled && hideCooldowns
@@ -305,5 +308,5 @@ object ItemTweaks : Module(
     // dungeons: shovel (AOTV etc) right-click on grass makes no client path; click still sent
     @JvmStatic
     fun noShovelPath(stack: net.minecraft.world.item.ItemStack): Boolean =
-        enabled && shovelPath && adm.ec.skyblock.DungeonUtils.inDungeons && stack.`is`(net.minecraft.tags.ItemTags.SHOVELS)
+        enabled && shovelPath && LocationUtils.isInSkyblock && adm.ec.skyblock.DungeonUtils.inDungeons && stack.`is`(net.minecraft.tags.ItemTags.SHOVELS)
 }

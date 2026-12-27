@@ -264,8 +264,21 @@ object EventDispatcher {
     private var lastIsland: Island = Island.Unknown
     private var lastScore: Int = -1
     private val sendingChat = ThreadLocal.withInitial { false }
+    @PublishedApi internal val localSystemMessage = ThreadLocal.withInitial { false }
     private val busBridge = object : Feature("ec_event_bus_bridge", true) {}
     @Volatile var beforeTick: ((Long) -> Unit)? = null
+
+    fun isPostingLocalSystemMessage(): Boolean = localSystemMessage.get()
+
+    inline fun <T> withLocalSystemMessage(block: () -> T): T {
+        val prev = localSystemMessage.get()
+        localSystemMessage.set(true)
+        return try {
+            block()
+        } finally {
+            localSystemMessage.set(prev)
+        }
+    }
 
     fun install() {
         if (installed) return
@@ -346,6 +359,7 @@ object EventDispatcher {
             }
         }
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay ->
+            if (localSystemMessage.get()) return@register true
             val wantBase = EventBus.hasListeners(MessageEvent::class.java)
             val wantChat = !overlay && EventBus.hasListeners(MessageEvent.Chat::class.java)
             if (!wantBase && !wantChat) return@register true
@@ -354,6 +368,7 @@ object EventDispatcher {
             !(baseCancelled || chatCancelled)
         }
         ClientReceiveMessageEvents.MODIFY_GAME.register { message, overlay ->
+            if (localSystemMessage.get()) return@register message
             if (!overlay && EventBus.hasListeners(MessageEvent.ModifyChat::class.java)) {
                 val ev = EventBus.post(MessageEvent.ModifyChat(message, false))
                 if (ev.isCancelled) message else ev.mutableComponent

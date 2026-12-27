@@ -111,6 +111,18 @@ object ItemAbilityCooldown : Module(
 
     private val active = ConcurrentHashMap<String, CooldownEntry>()
 
+    @JvmStatic
+    fun hotbarCacheKey(): Long {
+        if (!enabled || (!showBackground.value && !showText.value) || active.isEmpty()) return 0L
+        val now = System.currentTimeMillis()
+        var any = false
+        for (e in active.values) {
+            if (e.endMs > now) { any = true; break }
+        }
+        if (!any) return 0L
+        return (now / 100L) * 31L + active.size
+    }
+
     private val LORE_COOLDOWN_RE = Regex("""Cooldown:\s*(\d+(?:\.\d+)?)s""", RegexOption.IGNORE_CASE)
     private val CHAT_ON_COOLDOWN_RE = Regex("""^This ability is on cooldown for (\d+(?:\.\d+)?)s\.$""", RegexOption.IGNORE_CASE)
     private val CHAT_ITEM_COOLDOWN_RE = Regex("""^Your (.+?) is currently on cooldown for (\d+(?:\.\d+)?) more seconds?\.$""", RegexOption.IGNORE_CASE)

@@ -106,10 +106,19 @@ object EarlyClick {
     }
 
     private fun send(h: Held) {
+        if (mc.gui.screen() != null) return
+        val player = mc.player ?: return
         val level = mc.level ?: return
         val connection = mc.connection ?: return
+        val eye = player.eyePosition
+        val reach = player.blockInteractionRange()
+        val delta = h.hit.location.subtract(eye)
+        val distSq = delta.lengthSqr()
+        if (distSq > reach * reach) return
+        if (distSq > 1e-6 && delta.normalize().dot(player.lookAngle) < 0.3) return
         level.getBlockStatePredictionHandler().startPredicting().use {
             connection.send(ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, h.hit, it.currentSequence()))
         }
+        player.swing(InteractionHand.MAIN_HAND, player.mainHandItem.interactAnimation, true)
     }
 }

@@ -225,7 +225,14 @@ object ChatCommands : Module(
     }
 
     private fun runDelayed(command: String) {
-        val ticks = ((delay.toLong() + 49L) / 50L).toInt()
+        val now = System.currentTimeMillis()
+        var waitMs = 0L
+        while (true) {
+            val prev = lastReplyMs.get()
+            waitMs = (delay.toLong().coerceAtLeast(150L) - (now - prev)).coerceAtLeast(0L)
+            if (lastReplyMs.compareAndSet(prev, now + waitMs)) break
+        }
+        val ticks = ((waitMs + 49L) / 50L).toInt().coerceAtLeast(1)
         schedule(ticks) { sendCommand(command) }
     }
 

@@ -15,16 +15,18 @@ import adm.ec.settings.impl.StringSetting
 import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.Color
 import adm.ec.utils.Colors
+import adm.ec.utils.ServerUtils
 import adm.ec.utils.alert
-import adm.ec.utils.modMessage
 import adm.ec.utils.noControlCodes
 import adm.ec.utils.render.BoxStyle
 import adm.ec.utils.render.WorldDrawState
 import adm.ec.utils.render.drawText
 import adm.ec.utils.render.renderBoundingBox
+import adm.ec.utils.render.textDim
 import adm.ec.utils.toFixed
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -33,16 +35,15 @@ import net.minecraft.world.phys.Vec3
 object LividSolver : Module(
     name = "Livid Solver",
     category = Category.BOSS,
-    description = "Identifies the real Livid in F5/M5 using the ceiling wool color.",
+    description = "Identifies the real Livid in F5/M5 using the ceiling wool color, tracks invulnerability timer, and alerts when to Ice Spray.",
 ) {
-    // Exact 7 settings
     private val timerPrefix by StringSetting("Timer Prefix", "§eLivid: ", length = 32, desc = "Prefix displayed before Livid timer text.")
     private val highlightColor by ColorSetting("Highlight Color", Colors.MINECRAFT_GREEN, allowAlpha = true, desc = "Box highlight color for the real Livid.")
     private val tracer by BooleanSetting("Tracer", true, desc = "Draws a tracer line to the real Livid.")
     private val tracerColor by ColorSetting("Tracer Color", Colors.MINECRAFT_GREEN, allowAlpha = true, desc = "Color of the tracer line.").withDependency { tracer }
-    private val hpText by BooleanSetting("HP Text", true, desc = "Shows remaining HP above the real Livid.")
-    private val hideWrongLivids by BooleanSetting("Hide Wrong Livids", false, desc = "Flags decoy Livids to be hidden.")
-    private val iceSprayAlert by BooleanSetting("Ice Spray Alert", true, desc = "Alerts when the real Livid is Ice Sprayed.")
+    private val hpText by BooleanSetting("HP Text", true, desc = "Shows remaining SkyBlock HP above the real Livid.")
+    private val hideWrongLivids by BooleanSetting("Hide Wrong Livids", false, desc = "Hides decoy Livids.")
+    private val iceSprayAlert by BooleanSetting("Ice Spray Alert", true, desc = "Alerts when Livid's invulnerability ends so you can Ice Spray.")
 
     private enum class LividType(val entityName: String, val block: Block, val colorCode: String, val color: Color) {
         VENDETTA("Vendetta Livid", Blocks.WOOL.white(), "§f", Colors.WHITE),
@@ -56,13 +57,31 @@ object LividSolver : Module(
         HOCKEY("Hockey Livid", Blocks.WOOL.red(), "§c", Colors.MINECRAFT_RED),
     }
 
-    private val WOOL_POS = BlockPos(5, 108, 42)
+    // Verified F5/M5 ceiling wool position: (5, 108, 43)
+    internal val WOOL_POS = BlockPos(5, 108, 43)
+    private const val INVULN_TICKS = 340
+    private val LIVID_START_RE = Regex("""^\[BOSS] Livid: Welcome, you've arrived right on time\..*""")
+    private val HP_TAG_RE = Regex("""(\d+(?:\.\d+)?[kKmMbB]?)\s*❤""")
+
     private var currentLivid: LividType? = null
     private var realEntityId: Int = -1
+    private var realHpLabel: String = ""
+    private var invulnTicks: Int = 0
     private var bossStartMs: Long = 0L
     private var iceSprayAlerted = false
 
-    private val ICE_SPRAY_RE = Regex("""(?i)ice\s*spray(?:ed)?""")
+    private val invulnHud by HUD("Livid Invuln Timer", desc = "Countdown until Livid becomes vulnerable.", toggleable = true, x = 400, y = 200, scale = 1.5f) { example ->
+        val text = if (example) {
+            "${timerPrefix}§a12.40s"
+        } else if (DungeonUtils.inBoss && DungeonUtils.isFloor(5) && invulnTicks > 0) {
+            val adj = (invulnTicks - ServerUtils.pingTicks).coerceAtLeast(0)
+            val col = if (adj <= 20) "§c" else if (adj <= 60) "§e" else "§a"
+            "$timerPrefix$col${(adj / 20.0).toFixed(2)}s"
+        } else {
+            ""
+        }
+        if (text.isEmpty()) 0 to 0 else textDim(text, 0, 0, Colors.WHITE)
+    }
 
     init {
         on<LevelEvent.Load> { resetState() }
@@ -74,9 +93,21 @@ object LividSolver : Module(
             matchBlock(updated.block)
         }
 
+        on<TickEvent.Server> {
+            if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(5)) return@on
+            if (invulnTicks > 0) {
+                invulnTicks--
+                val pingAdj = ServerUtils.pingTicks.coerceIn(0, 20)
+                if (iceSprayAlert && !iceSprayAlerted && invulnTicks <= pingAdj) {
+                    iceSprayAlerted = true
+                    alert("§bIce Spray Livid!", "§fVulnerable now!", playSound = true)
+                }
+            }
+        }
+
         on<TickEvent.End> {
             if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(5)) {
-                if (currentLivid != null) resetState()
+                if (currentLivid != null || invulnTicks > 0) resetState()
                 return@on
             }
             val level = mc.level ?: return@on
@@ -90,16 +121,21 @@ object LividSolver : Module(
                 p.name.string.noControlCodes.equals(target.entityName, ignoreCase = true)
             }
             realEntityId = found?.id ?: -1
+
+            if (found != null && hpText) {
+                realHpLabel = findSkyblockHp(level, found)
+            } else {
+                realHpLabel = ""
+            }
         }
 
         on<MessageEvent.Chat> {
             if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(5)) return@on
-            if (!iceSprayAlert || iceSprayAlerted) return@on
-            val clean = text.noControlCodes
-            if (ICE_SPRAY_RE.containsMatchIn(clean) && clean.contains("Livid", ignoreCase = true)) {
-                iceSprayAlerted = true
-                alert("§bLivid Ice Sprayed!", "§fDPS now!", playSound = true)
-                modMessage("§bReal Livid has been Ice Sprayed!")
+            val clean = text.noControlCodes.trim()
+            if (LIVID_START_RE.matches(clean)) {
+                invulnTicks = INVULN_TICKS
+                bossStartMs = System.currentTimeMillis()
+                iceSprayAlerted = false
             }
         }
 
@@ -113,11 +149,16 @@ object LividSolver : Module(
             val box = entity.boundingBox.inflate(0.1)
             renderBoundingBox(box, highlightColor, BoxStyle.FILLED_OUTLINE, lineWidth = 2.5f, depth = false)
 
-            val elapsed = if (bossStartMs > 0L) (System.currentTimeMillis() - bossStartMs) / 1000.0 else 0.0
             val labelLines = ArrayList<String>(2)
-            labelLines += "$timerPrefix${target.colorCode}${elapsed.toFixed(1)}s"
-            if (hpText) {
-                labelLines += "${target.colorCode}${entity.health.toInt()}/${entity.maxHealth.toInt()} HP"
+            if (invulnTicks > 0) {
+                val adj = (invulnTicks - ServerUtils.pingTicks).coerceAtLeast(0)
+                labelLines += "$timerPrefix${target.colorCode}${(adj / 20.0).toFixed(2)}s"
+            } else {
+                val elapsed = if (bossStartMs > 0L) (System.currentTimeMillis() - bossStartMs) / 1000.0 else 0.0
+                labelLines += "$timerPrefix${target.colorCode}${elapsed.toFixed(1)}s"
+            }
+            if (hpText && realHpLabel.isNotEmpty()) {
+                labelLines += "${target.colorCode}$realHpLabel"
             }
             var yOff = entity.boundingBox.maxY + 0.55
             for (line in labelLines.asReversed()) {
@@ -134,6 +175,26 @@ object LividSolver : Module(
         }
     }
 
+    private fun findSkyblockHp(level: net.minecraft.client.multiplayer.ClientLevel, livid: Player): String {
+        val near = level.getEntity(livid.id + 1) as? ArmorStand
+        near?.customName?.string?.noControlCodes?.let { n ->
+            HP_TAG_RE.find(n)?.let { return "${it.groupValues[1]}❤" }
+        }
+        var bestDist = 9.0
+        var best = ""
+        for (e in level.entitiesForRendering()) {
+            if (e !is ArmorStand || e.isRemoved) continue
+            val d = e.distanceToSqr(livid)
+            if (d > bestDist) continue
+            val n = e.customName?.string?.noControlCodes ?: continue
+            if (!n.contains("Livid", ignoreCase = true)) continue
+            val m = HP_TAG_RE.find(n) ?: continue
+            bestDist = d
+            best = "${m.groupValues[1]}❤"
+        }
+        return best
+    }
+
     fun shouldHide(entity: Entity): Boolean {
         if (!enabled || !hideWrongLivids) return false
         if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(5)) return false
@@ -147,13 +208,14 @@ object LividSolver : Module(
         val matched = LividType.entries.firstOrNull { it.block == block } ?: return
         if (currentLivid != matched) {
             currentLivid = matched
-            iceSprayAlerted = false
         }
     }
 
     private fun resetState() {
         currentLivid = null
         realEntityId = -1
+        realHpLabel = ""
+        invulnTicks = 0
         bossStartMs = 0L
         iceSprayAlerted = false
     }

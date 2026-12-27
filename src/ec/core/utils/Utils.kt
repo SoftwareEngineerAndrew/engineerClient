@@ -40,7 +40,9 @@ fun modMessage(message: Any?, prefix: String = "§8[§6EC§8] §f", chatStyle: B
     val comp = if (message is Component) message else Component.literal(if (chatStyle) "$prefix$text" else text)
     mc.execute {
         if (mc.player == null) return@execute
-        mc.gui.chatListener().handleSystemMessage(comp, false)
+        adm.ec.events.EventDispatcher.withLocalSystemMessage {
+            mc.gui.chatListener().handleSystemMessage(comp, false)
+        }
     }
 }
 
@@ -408,24 +410,31 @@ object ServerUtils {
 // --- Zero-alloc caches ---
 
 class FormatCache(
-    private val scale: Int = 100,
+    capacity: Int = 4,
     private val formatter: (Double) -> String,
 ) {
-    private var lastKey: Long = Long.MIN_VALUE
-    private var lastValue: String = ""
+    private val size = capacity.coerceIn(1, 64)
+    private val keys = LongArray(size) { Long.MIN_VALUE }
+    private val values = arrayOfNulls<String>(size)
+    private var cursor = 0
 
     operator fun invoke(value: Double): String {
-        val key = Math.round(value * scale)
-        if (key != lastKey) {
-            lastKey = key
-            lastValue = formatter(value)
+        val bits = java.lang.Double.doubleToRawLongBits(if (value == 0.0) 0.0 else value)
+        for (i in 0 until size) {
+            val v = values[i]
+            if (v != null && keys[i] == bits) return v
         }
-        return lastValue
+        val formatted = formatter(value)
+        keys[cursor] = bits
+        values[cursor] = formatted
+        cursor = (cursor + 1) % size
+        return formatted
     }
 
     fun clear() {
-        lastKey = Long.MIN_VALUE
-        lastValue = ""
+        keys.fill(Long.MIN_VALUE)
+        values.fill(null)
+        cursor = 0
     }
 }
 

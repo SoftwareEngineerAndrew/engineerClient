@@ -29,6 +29,13 @@ public class TerminalGuiMixin {
         }
     }
 
+    // AbstractRecipeBookScreen (InventoryScreen, CraftingScreen, etc.) overrides extractRenderState and calls
+    // super.extractContents without calling super.extractRenderState, so SlotPlan.beginFrame must also run here.
+    @Inject(method = "extractContents", at = @At("HEAD"))
+    private void ec$slotPlanBeginContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+        SlotPlan.beginFrame((AbstractContainerScreen<?>) (Object) this);
+    }
+
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void ec$termMouseClicked(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
         AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;

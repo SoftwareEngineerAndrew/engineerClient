@@ -12,9 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 public class LavaAsWaterFogMixin {
     @ModifyReturnValue(method = "getFogType", at = @At("RETURN"))
     private FogType ec$lavaAsWater(FogType type) {
-        if (type != FogType.LAVA) return type;
-        if (Visibility.lavaAsWater()) return FogType.WATER;
-        if (Visibility.hidesLavaFog()) return FogType.NONE;
-        return type;
+        return Visibility.resolveLavaFogType(type);
     }
 }

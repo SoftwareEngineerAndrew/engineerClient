@@ -89,28 +89,34 @@ object SecretClicked : Module(
             adm.ec.events.core.EventBus.post(SecretPickupEvent.Interact(imm, state))
         }
 
-        on<SecretPickupEvent> {
+        on<SecretPickupEvent.Interact> {
             if (!DungeonUtils.inDungeons) return@on
-            when (this) {
-                is SecretPickupEvent.Interact -> recordSecretClick(blockPos.immutable(), locked = false)
-                is SecretPickupEvent.Item -> {
-                    if (itemBoxes.value) {
-                        val e = entity
-                        if (e != null) {
-                            recordSecretClick(e.blockPosition().immutable(), locked = false)
-                        }
-                    }
-                    playChime()
+            recordSecretClick(blockPos.immutable(), locked = false)
+        }
+
+        on<SecretPickupEvent.Item> {
+            if (!DungeonUtils.inDungeons) return@on
+            val chimeAllowed = (entity as? net.minecraft.world.entity.item.ItemEntity)?.let {
+                !com.engineerclient.misc.InstantChime.alreadyChimed(it)
+            } ?: true
+            if (itemBoxes.value) {
+                val e = entity
+                if (e != null) {
+                    recordSecretClick(e.blockPosition().immutable(), locked = false, chime = chimeAllowed)
+                    return@on
                 }
-                is SecretPickupEvent.Bat -> {
-                    playChime()
-                    if (announceBat.value && batMessage.value.isNotBlank()) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastBatAnnounceAt > 3000L) {
-                            lastBatAnnounceAt = now
-                            sendCommand("pc ${batMessage.value}")
-                        }
-                    }
+            }
+            if (chimeAllowed) playChime()
+        }
+
+        on<SecretPickupEvent.Bat> {
+            if (!DungeonUtils.inDungeons) return@on
+            playChime()
+            if (announceBat.value && batMessage.value.isNotBlank()) {
+                val now = System.currentTimeMillis()
+                if (now - lastBatAnnounceAt > 3000L) {
+                    lastBatAnnounceAt = now
+                    sendCommand("pc ${batMessage.value}")
                 }
             }
         }
@@ -155,7 +161,7 @@ object SecretClicked : Module(
         }
     }
 
-    private fun recordSecretClick(pos: BlockPos, locked: Boolean) {
+    private fun recordSecretClick(pos: BlockPos, locked: Boolean, chime: Boolean = true) {
         val now = System.currentTimeMillis()
         lastClickedPos = pos
         lastClickedAt = now
@@ -166,7 +172,7 @@ object SecretClicked : Module(
             active.removeAll { it.pos == pos }
             active.add(HighlightEntry(pos, locked, now, blockBox(pos)))
         }
-        playChime()
+        if (chime) playChime()
     }
 
     fun playChime() {

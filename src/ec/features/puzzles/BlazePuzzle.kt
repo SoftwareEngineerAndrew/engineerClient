@@ -32,7 +32,7 @@ object BlazePuzzle {
     data class BlazeEntry(val stand: ArmorStand, val hp: Long)
 
     private var entries: List<BlazeEntry> = emptyList()
-    private var descending = false // true = shoot highest first (top chest), false = lowest first (bottom chest)
+    private var descending = false // false = shoot lowest HP first (Higher Blaze / top chest), true = shoot highest HP first (Lower Blaze / bottom chest)
     private var variantResolved = false
     private var topChestFound = false
     private var bottomChestFound = false
@@ -93,11 +93,14 @@ object BlazePuzzle {
         bottomChestFound: Boolean,
         avgBlazeY: Double?,
     ): Boolean = when {
-        topChestFound -> true
-        bottomChestFound -> false
-        avgBlazeY != null && avgBlazeY > 70.0 -> true
-        avgBlazeY != null && avgBlazeY < 68.0 -> false
-        else -> roomName?.contains("Higher", ignoreCase = true) == true
+        // Hypixel Higher Or Lower rule:
+        // Higher Blaze (top chest) -> shoot lowest HP to highest HP (descending = false)
+        // Lower Blaze (bottom chest) -> shoot highest HP to lowest HP (descending = true)
+        topChestFound -> false
+        bottomChestFound -> true
+        avgBlazeY != null && avgBlazeY > 70.0 -> false
+        avgBlazeY != null && avgBlazeY < 68.0 -> true
+        else -> roomName?.contains("Lower", ignoreCase = true) == true
     }
 
     private fun isChestOrBars(block: net.minecraft.world.level.block.Block): Boolean =
@@ -160,6 +163,7 @@ object BlazePuzzle {
         if (found.isEmpty()) {
             if (entries.isNotEmpty() && !completed) {
                 completed = true
+                PuzzleSolvers.onPuzzleComplete("Higher Or Lower")
                 if (sendComplete && !sentComplete) {
                     sentComplete = true
                     Alert.sendCommand("pc Blaze done!")
@@ -181,12 +185,82 @@ object BlazePuzzle {
         val target = entries.firstOrNull()?.stand ?: return false
         if (target.isRemoved) return false
         if (entity === target) return false
+        if (entity is net.minecraft.world.entity.monster.Blaze) {
+            if (entity.id + 1 == target.id) return false
+            return entity.distanceToSqr(target) > 4.0
+        }
         val distSq = entity.distanceToSqr(target)
         return entity is ArmorStand && entity.customName?.string?.contains("Blaze", ignoreCase = true) == true && distSq > 1.5
     }
 
+    private fun blazeBox(level: net.minecraft.world.level.Level, stand: ArmorStand): AABB {
+        val mob = level.getEntity(stand.id - 1) as? net.minecraft.world.entity.monster.Blaze
+        if (mob != null && !mob.isRemoved) return mob.boundingBox.inflate(0.35)
+        return AABB(stand.x - 0.55, stand.y - 2.0, stand.z - 0.55, stand.x + 0.55, stand.y + 0.1, stand.z + 0.55)
+    }
+
+    internal fun firstHitIndexAlongRay(
+        origin: Vec3,
+        velocity: Vec3,
+        boxes: List<AABB>,
+        maxTicks: Int = 60,
+        blockClip: ((Vec3, Vec3) -> Vec3?)? = null,
+    ): Int {
+        var pos = origin
+        var vel = velocity
+        for (step in 0 until maxTicks) {
+            val next = pos.add(vel)
+            val wallEnd = blockClip?.invoke(pos, next) ?: next
+            var bestIdx = -1
+            var bestDistSq = Double.MAX_VALUE
+            for (i in boxes.indices) {
+                val hit = boxes[i].clip(pos, wallEnd)
+                if (hit.isPresent) {
+                    val d = pos.distanceToSqr(hit.get())
+                    if (d < bestDistSq) {
+                        bestDistSq = d
+                        bestIdx = i
+                    }
+                }
+            }
+            if (bestIdx >= 0) return bestIdx
+            if (wallEnd !== next) return -1
+            pos = next
+            vel = Vec3(vel.x * 0.99, vel.y * 0.99 - 0.05, vel.z * 0.99)
+        }
+        return -1
+    }
+
+    fun blocksArrowShot(mc: Minecraft, speed: Double = 3.0, tripleShot: Boolean = false): Boolean {
+        if (!isInRoom() || entries.size < 2) return false
+        val player = mc.player ?: return false
+        val level = mc.level ?: return false
+        val live = entries.filter { !it.stand.isRemoved }
+        if (live.size < 2) return false
+        val boxes = live.map { blazeBox(level, it.stand) }
+        val origin = Vec3(player.x, player.eyeY - 0.1, player.z)
+        val yawOffsets = if (tripleShot) floatArrayOf(0f, -5f, 5f) else floatArrayOf(0f)
+        val clipFn: (Vec3, Vec3) -> Vec3? = { a, b ->
+            val res = level.clip(
+                net.minecraft.world.level.ClipContext(
+                    a, b,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    player,
+                ),
+            )
+            if (res.type == net.minecraft.world.phys.HitResult.Type.BLOCK) res.location else null
+        }
+        for (dyaw in yawOffsets) {
+            val dir = Vec3.directionFromRotation(player.xRot, player.yRot + dyaw)
+            val hitIdx = firstHitIndexAlongRay(origin, dir.scale(speed), boxes, 60, clipFn)
+            if (hitIdx > 0) return true
+        }
+        return false
+    }
+
     fun blocksWrongShot(mc: Minecraft): Boolean {
-        if (!isInRoom() || entries.isEmpty()) return false
+        if (!isInRoom() || entries.size < 2) return false
         val target = entries.firstOrNull()?.stand ?: return false
         if (target.isRemoved) return false
         val hit = mc.hitResult as? EntityHitResult ?: return false

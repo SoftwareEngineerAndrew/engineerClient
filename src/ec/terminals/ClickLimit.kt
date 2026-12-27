@@ -150,14 +150,14 @@ object ClickLimit {
 
     // true = block click. Game thread.
     fun blocks(): Boolean {
-        if (!Terminals.clickLimit || isTermSimScreen()) return false
+        if (!Terminals.enabled || !Terminals.clickLimit || isTermSimScreen()) return false
         if (!pinged && ServerUtils.serverTicks == 0L) return false
         return synchronized(this) { window.full(ServerUtils.serverTicks.toInt()) }
     }
 
     @JvmStatic
     fun tap(packet: Packet<*>) {
-        if (!(Terminals.clickLimit || Terminals.researchClickGauge) || !P3Terminals.inF7Boss()) return
+        if (!Terminals.enabled || !(Terminals.clickLimit || Terminals.researchClickGauge) || !P3Terminals.inF7Boss()) return
         EngineerClient.safely("click limit tap") { read(packet, System.nanoTime(), false) }
     }
 
@@ -192,10 +192,10 @@ object ClickLimit {
         lastBlockedNs = 0L; lastBlockedSoundNs = 0L
     }
 
-    fun install() = listen({ Terminals.clickLimit || Terminals.researchClickGauge }, ::reset) {
+    fun install() = listen({ Terminals.enabled && (Terminals.clickLimit || Terminals.researchClickGauge) }, ::reset) {
         // Every outgoing click with terminal open counts, any sender.
         onSend<ServerboundContainerClickPacket> {
-            if (!(Terminals.clickLimit || Terminals.researchClickGauge) || TerminalUtils.currentTerm == null || EngineerClient.mc.gui.screen() is TermSimGUI) return@onSend
+            if (!Terminals.enabled || !(Terminals.clickLimit || Terminals.researchClickGauge) || TerminalUtils.currentTerm == null || EngineerClient.mc.gui.screen() is TermSimGUI) return@onSend
             synchronized(this@ClickLimit) { window.sent(ServerUtils.serverTicks.toInt()) }
         }
         on<LevelEvent.Load> { reset() }

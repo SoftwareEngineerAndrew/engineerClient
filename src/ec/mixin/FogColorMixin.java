@@ -17,7 +17,8 @@ public class FogColorMixin {
 
     @Inject(method = "computeFogColor", at = @At("TAIL"))
     private void ec$blackSky(Camera camera, float partialTick, ClientLevel level, int renderDistance, float darkenAmount, Vector4f dest, CallbackInfo ci) {
-        if (!Visibility.INSTANCE.blackSkyActive() || camera.getFluidInCamera() != FogType.NONE) return;
+        FogType fluid = camera.getFluidInCamera();
+        if (!Visibility.INSTANCE.blackSkyActive() || (fluid != FogType.NONE && !(fluid == FogType.LAVA && Visibility.hidesLavaFog()))) return;
         dest.set(0f, 0f, 0f, 1f);
     }
 }

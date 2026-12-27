@@ -45,12 +45,19 @@ internal object M4State {
     // Entity ID -> Thorn kind for active spirit mobs in the arena.
     val spiritMobs = ConcurrentHashMap<Int, Int>()
 
-    // Arena center from BearTrail measurements (5.5, 69, 5.5).
+    // Real F4/M4 arena bounding box: x in [-36, 47], y in [66, 110], z in [-36, 47]
     const val ARENA_CENTER_X = 5.5
     const val ARENA_CENTER_Z = 5.5
-    const val ARENA_INNER_RADIUS_SQ = 26.0 * 26.0
+    const val ARENA_MIN_X = -36.0
+    const val ARENA_MAX_X = 47.0
+    const val ARENA_MIN_Y = 66.0
+    const val ARENA_MAX_Y = 110.0
+    const val ARENA_MIN_Z = -36.0
+    const val ARENA_MAX_Z = 47.0
 
-    private val MISS_RE = Regex("""(?i)(?:spirit bow.*miss|arrow.*missed|missed the shot|nothing happened)""")
+    private val MISS_RE = Regex(
+        """(?i)(?:spirit bow.*miss|arrow.*missed|missed the shot|nothing happened|keep dodging them thorn|has no thumbs|really can't aim|can't hit|missed thorn)""",
+    )
     private val SPIRIT_TAG_RE = Regex("""(?i)(spirit\s+(?:cow|sheep|chicken|bat|wolf|rabbit|bear)|[✧✯]?[\d,]+[✧✯]?|❤)""")
 
     fun serverTick(): Int = Core.serverTick
@@ -95,7 +102,7 @@ internal object M4State {
                     if (thornEntityId == -1 && ent is Ghast) {
                         thornEntityId = ent.id
                     }
-                    if (bearEntityId == -1 && ent is PolarBear && isInsideArena(ent)) {
+                    if (bearEntityId == -1 && isSpiritBear(ent)) {
                         bearEntityId = ent.id
                         bearSpawnedTick = now
                         Thorn.bearAppeared()
@@ -132,6 +139,10 @@ internal object M4State {
             if (clean.startsWith("[BOSS] Thorn:", ignoreCase = true)) {
                 Thorn.line(serverTick())
             }
+            if (clean.contains("A Spirit Bear has appeared!", ignoreCase = true)) {
+                bearSpawnedTick = serverTick()
+                Thorn.bearAppeared()
+            }
             if (clean.contains("Spirit Bow", ignoreCase = true) && clean.contains("dropped", ignoreCase = true)) {
                 Thorn.bowDropped()
                 bearEntityId = -1
@@ -146,9 +157,9 @@ internal object M4State {
 
         on<EntityEvent.Join> {
             if (!inF4Boss) return@on
-            when (entity) {
-                is Ghast -> thornEntityId = entity.id
-                is PolarBear -> if (isInsideArena(entity)) {
+            when {
+                entity is Ghast -> thornEntityId = entity.id
+                isSpiritBear(entity) -> {
                     bearEntityId = entity.id
                     bearSpawnedTick = serverTick()
                     Thorn.bearAppeared()
@@ -187,7 +198,13 @@ internal object M4State {
             val dust = particle as? DustParticleOptions ?: return@onReceive
             val r = dust.color.x()
             if (kotlin.math.abs(r - BearTrail.DUST) < 0.03f) {
-                BearTrail.particle(x, y, z, serverTick())
+                val px = x
+                val py = y
+                val pz = z
+                val tick = serverTick()
+                AdmMod.mc.execute {
+                    if (inF4Boss) BearTrail.particle(px, py, pz, tick)
+                }
             }
         }
 
@@ -209,14 +226,20 @@ internal object M4State {
         else -> -1
     }
 
-    fun isInsideArena(entity: Entity): Boolean {
-        val dx = entity.x - ARENA_CENTER_X
-        val dz = entity.z - ARENA_CENTER_Z
-        return dx * dx + dz * dz <= ARENA_INNER_RADIUS_SQ
-    }
+    fun isInsideArena(entity: Entity): Boolean =
+        entity.x in ARENA_MIN_X..ARENA_MAX_X &&
+            entity.y in ARENA_MIN_Y..ARENA_MAX_Y &&
+            entity.z in ARENA_MIN_Z..ARENA_MAX_Z
 
     fun isSpiritAnimal(entity: Entity): Boolean = kindOf(entity) >= 0 && isInsideArena(entity)
-    fun isSpiritBear(entity: Entity): Boolean = entity is PolarBear && isInsideArena(entity)
+    fun isSpiritBear(entity: Entity): Boolean {
+        if (!isInsideArena(entity)) return false
+        if (entity is PolarBear) return true
+        if (entity is Player) {
+            return entity.name.string.noControlCodes.equals("Spirit Bear", ignoreCase = true)
+        }
+        return false
+    }
     fun isThorn(entity: Entity): Boolean = entity is Ghast
 
     fun isCrowd(entity: Entity): Boolean {

@@ -12,11 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class TermTitleMixin {
     @Inject(method = "setTitle", at = @At("HEAD"), cancellable = true)
     private void ec$title(Component title, CallbackInfo ci) {
-        if (TermTitles.intercept(title)) ci.cancel();
+        if (title != null && TermTitles.intercept(title)) ci.cancel();
     }
 
     @Inject(method = "setSubtitle", at = @At("HEAD"), cancellable = true)
     private void ec$subtitle(Component subtitle, CallbackInfo ci) {
-        if (TermTitles.intercept(subtitle)) ci.cancel();
+        if (subtitle != null && TermTitles.intercept(subtitle)) ci.cancel();
     }
 }

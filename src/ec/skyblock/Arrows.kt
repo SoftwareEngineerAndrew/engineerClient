@@ -1,5 +1,6 @@
 package com.engineerclient.skyblock
 
+import adm.ec.settings.RenderableSetting.Companion.red
 import adm.ec.settings.RenderableSetting.Companion.withDependency
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
@@ -12,7 +13,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.sounds.SoundEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
-import adm.ec.events.ContainerContentEvent
+import adm.ec.events.ContainerContentsEvent
 import adm.ec.events.SetSlotEvent
 import adm.ec.events.TickEvent
 import adm.ec.events.core.SubscribeWhile
@@ -45,7 +46,7 @@ object Arrows : Module(
     key = null,
     toggled = true,
 ) {
-    private val noPullback by BooleanSetting("No Shortbow Pullback", false, desc = "No bow pullback on shortbows.")
+    private val noPullback by BooleanSetting("No Shortbow Pullback", false, desc = "No bow pullback on shortbows on SkyBlock. Server-visible packet behavior.").red()
 
     private val quiverDropdown by DropdownSetting("Quiver", desc = "Quiver Display and Arrow Swap Title.")
     private val quiverDisplay by BooleanSetting("Quiver Display", false, desc = "Displays the number of arrows in your quiver.").withDependency { quiverDropdown }
@@ -221,10 +222,10 @@ object Arrows : Module(
 
         // warp/join sends full inventory at once, not per slot. Applied (client thread): the old network-thread hook marked the
         // count dirty BEFORE the items landed, so a tick between could count the old inventory and clear the flag (L08)
-        on<ContainerContentEvent> {
+        on<ContainerContentsEvent> {
             poisonChanged()
-            if (containerId != 0 || (!quiverDisplay && lowArrows <= 0)) return@on
-            readQuiver(items.getOrNull(quiverSlot()) ?: return@on)
+            if (menu.containerId != 0 || (!quiverDisplay && lowArrows <= 0)) return@on
+            readQuiver(menu.slots.getOrNull(quiverSlot())?.item ?: return@on)
         }
 
         SubscribeWhile.add(ArrowHitboxes, ArrowHitboxes::start, ArrowHitboxes::stop) { enabled && hitboxes }
@@ -261,8 +262,9 @@ object Arrows : Module(
     }
 
     fun clears(item: ItemStack?): Boolean {
-        if (!enabled || !noPullback || item == null || item.isEmpty || !item.`is`(Items.BOW)) return false
+        if (!enabled || !noPullback || !adm.ec.skyblock.LocationUtils.isInSkyblock || item == null || item.isEmpty || !item.`is`(Items.BOW)) return false
         val id = item.itemId
+        if (id.isEmpty()) return item.lore.any { "Shortbow: Instantly shoots!" in it.string }
         known[id]?.let { return it }
         return item.lore.any { "Shortbow: Instantly shoots!" in it.string }.also { known[id] = it }
     }

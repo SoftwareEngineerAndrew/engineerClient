@@ -73,8 +73,8 @@ object Core {
                 serverType = l.type
                 val wasHere = Run.here
                 val entering = l.mode == "dungeon"
-                if (entering) resetSegmentTables()
                 if (entering && srv != Run.server) {
+                    resetSegmentTables()
                     Dungeon.reset()
                     Pose.reset()
                     DungeonState.reset()
@@ -95,6 +95,7 @@ object Core {
                         RunClock.behind = true
                         Run.changed()
                     } else if (entering && Run.over) {
+                        resetSegmentTables()
                         Dungeon.reset()
                         Pose.reset()
                         DungeonState.reset()

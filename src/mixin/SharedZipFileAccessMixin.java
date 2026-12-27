@@ -36,11 +36,12 @@ public class SharedZipFileAccessMixin implements FastZipHolder {
 
     @Inject(method = "close", at = @At("TAIL"))
     private void adm$closeFastZip(CallbackInfo ci) {
-        FastZip z = this.adm$fastZip;
-        if (z != null) {
+        FastZip z;
+        synchronized (this) {
+            z = this.adm$fastZip;
             this.adm$fastZip = null;
             this.adm$tried = false;
-            z.close();
         }
+        if (z != null) z.close();
     }
 }

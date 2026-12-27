@@ -283,23 +283,25 @@ object Visibility : Module(
     private const val STACK_RANGE = 100
     private val stacks = LinkedHashMap<String, Pair<Component, Int>>()
 
-    private val hoppityFind = Regex("^§D§LHOPPITY'S HUNT §7You found (.+) §.\\(.+\\)!$", RegexOption.IGNORE_CASE)
-    private val hoppityResult = Regex("^(§.§.)(DUPLICATE|NEW) RABBIT! (.+)")
+    private val hoppityFind = Regex("""^HOPPITY'S HUNT You found (.+) \((.+)\)!$""", RegexOption.IGNORE_CASE)
+    private val hoppityResult = Regex("""^(DUPLICATE|NEW) RABBIT! (.+)$""", RegexOption.IGNORE_CASE)
     private var pendingRabbit = ""
 
     // Plain text check first so other chat lines never build styled text.
     private fun joinHoppity(plain: String, component: Component): Boolean {
-        val find = plain.contains("HOPPITY'S HUNT", ignoreCase = true)
-        if (!find && !plain.contains("RABBIT! ")) return false
-        if (plain == "HOPPITY'S HUNT You found a Hitman Egg!") return true
-        val styled = component.string
-        if (find) hoppityFind.find(styled)?.let {
+        val trimmed = plain.trim()
+        val find = trimmed.startsWith("HOPPITY'S HUNT", ignoreCase = true)
+        if (!find && !trimmed.contains("RABBIT! ", ignoreCase = true)) return false
+        if (trimmed.equals("HOPPITY'S HUNT You found a Hitman Egg!", ignoreCase = true)) return true
+        if (find) hoppityFind.find(trimmed)?.let {
             pendingRabbit = it.groupValues[1]
             return true
         }
-        val result = hoppityResult.find(styled) ?: return false
-        val (style, status, chocolate) = result.destructured
-        val joined = Component.literal("$style$status $pendingRabbit $chocolate")
+        val result = hoppityResult.find(trimmed) ?: return false
+        val status = result.groupValues[1].uppercase()
+        val chocolate = result.groupValues[2]
+        val style = if (status == "NEW") "§a§l" else "§c§l"
+        val joined = Component.literal("$style$status §f$pendingRabbit §6$chocolate")
         mc.execute { mc.gui.hud.chat.addClientSystemMessage(joined) }
         pendingRabbit = ""
         return true
@@ -543,6 +545,12 @@ object Visibility : Module(
     }
     @JvmStatic fun lavaAsWater() = on(LAVA)
     @JvmStatic fun hidesLavaFog() = extraFlags and EXTRA_NO_LAVA_FOG != 0 && !on(LAVA)
+    @JvmStatic fun resolveLavaFogType(type: FogType): FogType {
+        if (type != FogType.LAVA) return type
+        if (lavaAsWater()) return FogType.WATER
+        if (hidesLavaFog()) return FogType.ATMOSPHERIC
+        return type
+    }
     private var lavaShown = false
     @JvmStatic fun drawsWaterOverlay() = !on(WATER)
     @JvmStatic fun drawsInWallOverlay() = !on(IN_WALL)
@@ -657,7 +665,7 @@ object Visibility : Module(
                 out.textOver(label.level, (17 - mc.font.width(label.level)).toFloat(), 9f, 1f, -1)
             }
         }
-    }
+    }.also { com.engineerclient.gui.SlotPlan.register(it) }
 
     private class BookLabel(val name: String, val level: String)
     private val NO_LABEL = BookLabel("", "")

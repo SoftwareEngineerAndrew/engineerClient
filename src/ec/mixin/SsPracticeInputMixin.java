@@ -30,6 +30,6 @@ public class SsPracticeInputMixin {
 
     @Inject(method = "continueAttack(Z)V", at = @At("HEAD"), cancellable = true)
     private void ec$ssNoMining(boolean attacking, CallbackInfo ci) {
-        if (SimonSaysPractice.blocksContinueAttack()) ci.cancel();
+        if (attacking && SimonSaysPractice.blocksContinueAttack()) ci.cancel();
     }
 }

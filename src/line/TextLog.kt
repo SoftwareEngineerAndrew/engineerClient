@@ -304,7 +304,7 @@ object TextLog {
 
     fun systemChat(p: ClientboundSystemChatPacket): Boolean {
         if (!Rooms.on) return false
-        val reg = Values.registries ?: return false
+        val reg = Values.registries ?: (if (Encoder.live) Encoder.mc.connection?.registryAccess()?.also { Values.registries = it } else null) ?: return false
         rawTap?.invoke(p)
         val c = p.content()
         val wire = encodeCompWire(c, reg)

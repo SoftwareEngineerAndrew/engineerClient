@@ -4,11 +4,11 @@ import adm.ec.events.BlockInteractEvent
 import adm.ec.events.EntityInteractEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
-import adm.ec.events.PacketEvent
 import adm.ec.events.RenderExtractEvent
 import adm.ec.events.RoomEnterEvent
 import adm.ec.events.TickEvent
 import adm.ec.events.core.on
+import adm.ec.events.core.onReceive
 import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.settings.RenderableSetting.Companion.withDependency
@@ -20,6 +20,8 @@ import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.SelectorSetting
 import adm.ec.utils.Color
 import adm.ec.utils.Colors
+import adm.ec.utils.itemId
+import adm.ec.utils.loreString
 import adm.ec.utils.render.BoxStyle
 import adm.kit.WorldRender
 import adm.line.Core
@@ -177,19 +179,18 @@ object PuzzleSolvers : Module(
             if (weirdosSolver.value) ThreeWeirdosPuzzle.onTick(mc)
             if (boulderSolver.value) BoulderPuzzle.onTick(mc)
         }
-        on<PacketEvent.Receive> {
-            if (!enabled || !Core.inDungeon) return@on
-            when (val p = packet) {
-                is ClientboundPlayerPositionPacket -> if (tpMazeSolver.value) TpMazePuzzle.onTeleportPacket(p)
-                is ClientboundSoundPacket -> if (beamsSolver.value) CreeperBeamsPuzzle.onSound(p)
-            }
+        onReceive<ClientboundPlayerPositionPacket> {
+            if (enabled && Core.inDungeon && tpMazeSolver.value) TpMazePuzzle.onTeleportPacket(this)
+        }
+        onReceive<ClientboundSoundPacket> {
+            if (enabled && Core.inDungeon && beamsSolver.value) CreeperBeamsPuzzle.onSound(this)
         }
         on<MessageEvent> {
             if (!enabled || !Core.inDungeon || overlay) return@on
             val clean = TextPlain.strip(text)
             if (weirdosSolver.value) ThreeWeirdosPuzzle.onChat(clean, mc)
             if (quizSolver.value) QuizPuzzle.onChat(clean, quizSplits.value)
-            if (draft.value && clean.contains("PUZZLE FAIL", ignoreCase = true)) {
+            if (draft.value && isHypixelPuzzleFailLine(clean)) {
                 DraftReminder.onPuzzleFailed(true, draftMode.value, RoomFrame.currentRoom()?.kind?.name ?: "Puzzle")
             }
         }
@@ -288,10 +289,79 @@ object PuzzleSolvers : Module(
         enabled && IceFillPuzzle.blocksEtherwarp(mc, blockEtherwarpPackedIce.value, blockBreakingEtherwarps.value)
 
     fun blocksBlockInteract(pos: BlockPos): Boolean {
-        if (beamsSolver.value && beamsBlockWrongHits.value && CreeperBeamsPuzzle.blocksWrongHit(mc, beamsTuning())) return true
+        if (beamsSolver.value && beamsBlockWrongHits.value && CreeperBeamsPuzzle.blocksWrongPos(mc, pos, beamsTuning())) return true
         if (weirdosSolver.value && weirdosBlockWrongClicks.value && ThreeWeirdosPuzzle.blocksWrongClick(pos)) return true
         if (quizSolver.value && quizBlockWrongClicks.value && QuizPuzzle.blocksWrongClick(pos)) return true
         return false
+    }
+
+    fun blocksDig(pos: BlockPos): Boolean {
+        if (!enabled || !Core.inDungeon) return false
+        return beamsSolver.value && beamsBlockWrongHits.value && CreeperBeamsPuzzle.blocksWrongPos(mc, pos, beamsTuning())
+    }
+
+    private fun isHeldShortbow(): Pair<Boolean, Boolean> {
+        val stack = mc.player?.mainHandItem ?: return false to false
+        if (stack.isEmpty) return false to false
+        val id = stack.itemId.uppercase()
+        val isTerm = id == "TERMINATOR"
+        if (isTerm || id == "JUJU_SHORTBOW" || id == "ITEM_SPIRIT_BOW" || id == "SPIRIT_SHORTBOW" ||
+            id == "MOSQUITO_BOW" || id == "ARTISANAL_SHORTBOW" || id == "DRAGON_SHORTBOW"
+        ) {
+            return true to isTerm
+        }
+        if (stack.`is`(net.minecraft.world.item.Items.BOW)) {
+            val hasShortbow = stack.loreString.any { it.contains("Shortbow", ignoreCase = true) }
+            if (hasShortbow) return true to false
+        }
+        return false to false
+    }
+
+    fun blocksArrowUse(): Boolean {
+        if (!enabled || !Core.inDungeon) return false
+        if (blazeSolver.value && blazeBlockWrongShots.value && BlazePuzzle.isInRoom()) {
+            val (shortbow, isTerm) = isHeldShortbow()
+            if (shortbow && BlazePuzzle.blocksArrowShot(mc, speed = 3.0, tripleShot = isTerm)) return true
+        }
+        return false
+    }
+
+    fun blocksArrowAttack(): Boolean {
+        if (!enabled || !Core.inDungeon) return false
+        if (blazeSolver.value && blazeBlockWrongShots.value && BlazePuzzle.isInRoom()) {
+            if (BlazePuzzle.blocksWrongShot(mc)) return true
+            val (shortbow, isTerm) = isHeldShortbow()
+            if (shortbow && BlazePuzzle.blocksArrowShot(mc, speed = 3.0, tripleShot = isTerm)) return true
+        }
+        if (icePathBlockWrongHits.value && IcePathPuzzle.isInRoom()) {
+            val hit = mc.hitResult as? net.minecraft.world.phys.EntityHitResult
+            val playerPos = mc.player?.blockPosition()
+            if (hit != null && playerPos != null && IcePathPuzzle.blocksWrongHit(hit.entity, playerPos)) return true
+        }
+        if (beamsSolver.value && beamsBlockWrongHits.value && CreeperBeamsPuzzle.blocksWrongHit(mc, beamsTuning())) {
+            return true
+        }
+        return false
+    }
+
+    fun blocksArrowRelease(): Boolean {
+        if (!enabled || !Core.inDungeon) return false
+        if (blazeSolver.value && blazeBlockWrongShots.value && BlazePuzzle.isInRoom()) {
+            val player = mc.player ?: return false
+            val stack = player.useItem
+            if (stack.`is`(net.minecraft.world.item.Items.BOW)) {
+                val power = net.minecraft.world.item.BowItem.getPowerForTime(player.ticksUsingItem)
+                val speed = (power * 3.0).coerceAtLeast(0.3)
+                if (BlazePuzzle.blocksArrowShot(mc, speed = speed, tripleShot = false)) return true
+            }
+        }
+        return false
+    }
+
+    internal fun isHypixelPuzzleFailLine(clean: String): Boolean {
+        val trimmed = clean.trim()
+        if (trimmed.startsWith("[EC]", ignoreCase = true) || trimmed.startsWith("[ADM", ignoreCase = true)) return false
+        return trimmed.startsWith("PUZZLE FAIL!", ignoreCase = true)
     }
 
     fun onPuzzleComplete(name: String) {
