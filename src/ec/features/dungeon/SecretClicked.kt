@@ -9,6 +9,7 @@ import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.ActionSetting
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
 import adm.ec.settings.impl.DropdownSetting
@@ -18,13 +19,11 @@ import adm.ec.settings.impl.StringSetting
 import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.Color
 import adm.ec.utils.noControlCodes
-import adm.ec.utils.playSoundAtPlayer
+import adm.ec.utils.playSoundSettings
 import adm.ec.utils.sendCommand
 import adm.ec.utils.render.BoxStyle
 import adm.ec.utils.render.renderBoundingBox
 import net.minecraft.core.BlockPos
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.SkullBlockEntity
 import net.minecraft.world.phys.AABB
@@ -46,8 +45,20 @@ object SecretClicked : Module(
     private val boxInBoss = +BooleanSetting("Box In Boss", false, desc = "Allows rendering secret boxes during the boss fight.").withDependency { clickedGroup.value && secretBoxes.value }
     private val itemBoxes = +BooleanSetting("Item Boxes", true, desc = "Shows a brief box when picking up an item secret.").withDependency { clickedGroup.value && secretBoxes.value }
     private val secretChime = +BooleanSetting("Secret Chime", true, desc = "Plays a chime sound when clicking a secret.").withDependency { clickedGroup.value }
+    private val chimeSound = +StringSetting("Chime Sound", "entity.experience_orb.pickup", length = 128, desc = "Sound event ID played when collecting a secret.").withDependency { clickedGroup.value && secretChime.value }
+    private val chimeVolume = +NumberSetting("Chime Volume", 1.0, 0.0..4.0, 0.05, desc = "Volume for the secret chime sound.").withDependency { clickedGroup.value && secretChime.value }
+    private val chimePitch = +NumberSetting("Chime Pitch", 1.35, 0.5..2.0, 0.05, desc = "Pitch for the secret chime sound.").withDependency { clickedGroup.value && secretChime.value }
+    private val playChimeSound = +ActionSetting("Play Chime Sound", desc = "Test the secret chime sound.") {
+        playSoundSettings(chimeSoundSettings())
+    }.withDependency { clickedGroup.value && secretChime.value }
     private val chimeInBoss = +BooleanSetting("Chime In Boss", false, desc = "Allows secret chimes during the boss fight.").withDependency { clickedGroup.value && secretChime.value }
     private val lockedSound = +BooleanSetting("Locked Sound", true, desc = "Plays a distinct alert sound when clicking a locked chest.").withDependency { clickedGroup.value }
+    private val lockedSoundId = +StringSetting("Locked Chest Sound", "entity.villager.no", length = 128, desc = "Sound event ID played when clicking a locked chest.").withDependency { clickedGroup.value && lockedSound.value }
+    private val lockedSoundVolume = +NumberSetting("Locked Chest Volume", 1.0, 0.0..4.0, 0.05, desc = "Volume for the locked chest sound.").withDependency { clickedGroup.value && lockedSound.value }
+    private val lockedSoundPitch = +NumberSetting("Locked Chest Pitch", 1.0, 0.5..2.0, 0.05, desc = "Pitch for the locked chest sound.").withDependency { clickedGroup.value && lockedSound.value }
+    private val playLockedSound = +ActionSetting("Play Locked Sound", desc = "Test the locked chest sound.") {
+        playSoundSettings(lockedSoundSettings())
+    }.withDependency { clickedGroup.value && lockedSound.value }
     private val announceBat = +BooleanSetting("Announce Bat Killed", true, desc = "Sends a party chat message when a secret bat is killed.").withDependency { clickedGroup.value }
     private val batMessage = +StringSetting("Bat Message", "Bat Killed!", length = 64, desc = "Party chat message sent when a secret bat dies.").withDependency { clickedGroup.value && announceBat.value }
 
@@ -63,10 +74,13 @@ object SecretClicked : Module(
     private var lastClickedAt = 0L
     private var lastBatAnnounceAt = 0L
 
-    private val chimeEvent by lazy { SoundEvent.createVariableRangeEvent(Identifier.parse("minecraft:entity.experience_orb.pickup")) }
-    private val lockedEvent by lazy { SoundEvent.createVariableRangeEvent(Identifier.parse("minecraft:block.note_block.bass")) }
-
     fun isChimeEnabled(): Boolean = enabled && secretChime.value
+
+    fun chimeSoundSettings(): Triple<String, Float, Float> =
+        Triple(chimeSound.value, chimeVolume.value.toFloat(), chimePitch.value.toFloat())
+
+    fun lockedSoundSettings(): Triple<String, Float, Float> =
+        Triple(lockedSoundId.value, lockedSoundVolume.value.toFloat(), lockedSoundPitch.value.toFloat())
 
     init {
         on<LevelEvent.Load> {
@@ -133,7 +147,7 @@ object SecretClicked : Module(
                     else active.add(HighlightEntry(recentPos, true, now, blockBox(recentPos)))
                 }
                 if (lockedSound.value) {
-                    playSoundAtPlayer(lockedEvent, 1f, 0.7f)
+                    playSoundSettings(lockedSoundSettings())
                 }
             }
         }
@@ -178,7 +192,7 @@ object SecretClicked : Module(
     fun playChime() {
         if (!enabled || !secretChime.value) return
         if (DungeonUtils.inBoss && !chimeInBoss.value) return
-        playSoundAtPlayer(chimeEvent, 0.8f, 1.35f)
+        playSoundSettings(chimeSoundSettings())
     }
 
     private fun blockBox(pos: BlockPos): AABB = AABB(

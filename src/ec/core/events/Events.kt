@@ -488,6 +488,7 @@ object EventDispatcher {
             }
             if (!DungeonUtils.inBoss) {
                 adm.ec.AdmMod.mc.player?.let { p ->
+                    adm.ec.features.map.DungeonMap.updatePlayerCell(p.x, p.z)
                     adm.ec.features.map.DungeonMapItemTracker.updateIfDue(p.tickCount)
                 }
             }

@@ -54,6 +54,8 @@ object DoorHighlight : Module(
     private val openableDoorColor = +ColorSetting("Openable Door Color", Color(85, 255, 85, 0.85f), allowAlpha = true, desc = "Color for a Wither or Blood door when you hold its key.")
     private val witherColor = +ColorSetting("Wither Color", Color(40, 40, 40, 0.85f), allowAlpha = true, desc = "Color for locked Wither doors.")
     private val bloodColor = +ColorSetting("Blood Color", Color(255, 64, 64, 0.85f), allowAlpha = true, desc = "Color for locked Blood doors.")
+    private val highlightFairyPath = +BooleanSetting("Highlight Fairy Path", true, desc = "Highlights the doorway leading into Fairy room while you are in the room before it, and hides Fairy's exit door until you enter Fairy.")
+    private val fairyDoorColor = +ColorSetting("Fairy Door Color", Color(242, 127, 165, 0.85f), allowAlpha = true, desc = "Color for the doorway leading into Fairy room.").withDependency { highlightFairyPath.value }
     private val predictedDoors = +BooleanSetting("Predicted Doors", false, desc = "Includes doors inferred from the dungeon room grid.")
     private val onlyCurrentRoom = +BooleanSetting("Only Current Room", true, desc = "Only highlights doors directly connected to the room you are currently standing in.")
     private val highlightCurrentRoomDoors = +BooleanSetting("Current Room Doors", true, desc = "Always highlights every door connected to the room you are standing in.")
@@ -74,7 +76,31 @@ object DoorHighlight : Module(
         val opened: Boolean,
         val predicted: Boolean,
         val inCurrentRoom: Boolean = false,
+        val leadsToFairy: Boolean = false,
     )
+
+    internal fun isFairyExitWhileOutsideFairy(
+        roomA: adm.ec.skyblock.DungeonRoom?,
+        roomB: adm.ec.skyblock.DungeonRoom?,
+        currentRoom: adm.ec.skyblock.DungeonRoom?,
+    ): Boolean {
+        if (currentRoom?.type == RoomType.FAIRY) return false
+        val aFairy = roomA?.type == RoomType.FAIRY
+        val bFairy = roomB?.type == RoomType.FAIRY
+        if (aFairy == bFairy) return false
+        val other = if (aFairy) roomB else roomA
+        return currentRoom == null || other !== currentRoom
+    }
+
+    internal fun isFairyEntryFromCurrent(
+        roomA: adm.ec.skyblock.DungeonRoom?,
+        roomB: adm.ec.skyblock.DungeonRoom?,
+        currentRoom: adm.ec.skyblock.DungeonRoom?,
+    ): Boolean {
+        if (currentRoom == null || currentRoom.type == RoomType.FAIRY) return false
+        return (roomA === currentRoom && roomB?.type == RoomType.FAIRY) ||
+            (roomB === currentRoom && roomA?.type == RoomType.FAIRY)
+    }
 
     private var trackedKeyEntity: Entity? = null
     private var trackedKeyKind: String = ""
@@ -191,17 +217,19 @@ object DoorHighlight : Module(
 
             for (d in doors) {
                 val openable = !d.opened && ((d.type == DoorType.WITHER && hasWitherKey) || (d.type == DoorType.BLOOD && hasBloodKey))
-                if (doorTracer.value && !d.opened && (alwaysShowTracer.value || openable) && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD)) {
+                val isFairyEntry = d.leadsToFairy && highlightFairyPath.value
+                if (doorTracer.value && !d.opened && (alwaysShowTracer.value || openable) && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD || isFairyEntry)) {
                     val distSq = cam.distanceToSqr(d.x + 0.5, d.y + 2.0, d.z + 0.5)
                     if (distSq < tracerDistSq) {
                         tracerDistSq = distSq
                         tracerTarget = d
                     }
                 }
-                if (!shouldRenderDoorBox(d.inCurrentRoom, d.opened, d.predicted, d.type, runOpen)) continue
+                if (!isFairyEntry && !shouldRenderDoorBox(d.inCurrentRoom, d.opened, d.predicted, d.type, runOpen)) continue
 
                 val color = when {
                     openable -> openableDoorColor.value
+                    isFairyEntry -> fairyDoorColor.value
                     !d.opened && d.type == DoorType.WITHER -> witherColor.value
                     !d.opened && d.type == DoorType.BLOOD -> bloodColor.value
                     d.opened && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD) -> normalDoorColor.value
@@ -321,6 +349,8 @@ object DoorHighlight : Module(
             val nj = if (isEast) j else j + 1
             val roomA = DungeonScan.tiles.getOrNull(j * 6 + i)?.room
             val roomB = if (ni in 0..5 && nj in 0..5) DungeonScan.tiles.getOrNull(nj * 6 + ni)?.room else null
+            if (highlightFairyPath.value && isFairyExitWhileOutsideFairy(roomA, roomB, currentRoom)) continue
+            val fairyEntry = highlightFairyPath.value && isFairyEntryFromCurrent(roomA, roomB, currentRoom)
             val inCurrent = (currentRoom != null && (roomA === currentRoom || roomB === currentRoom)) ||
                 (curCellI in 0..5 && curCellJ in 0..5 && ((i == curCellI && j == curCellJ) || (ni == curCellI && nj == curCellJ)))
 
@@ -355,7 +385,7 @@ object DoorHighlight : Module(
                 }
             }
             if (seen.add(key)) {
-                out.add(TrackedDoor(ix.toDouble(), 69.0, iz.toDouble(), type, opened = opened, predicted = !visibleOnMap && !adjExplored, inCurrentRoom = inCurrent))
+                out.add(TrackedDoor(ix.toDouble(), 69.0, iz.toDouble(), type, opened = opened, predicted = !visibleOnMap && !adjExplored, inCurrentRoom = inCurrent, leadsToFairy = fairyEntry))
             }
         }
 
@@ -364,11 +394,13 @@ object DoorHighlight : Module(
             for (d: DungeonDoor in DungeonScan.doors) {
                 val roomA = DungeonScan.tiles.getOrNull(d.originTileIndex)?.room
                 val roomB = DungeonScan.tiles.getOrNull(d.destinationTileIndex)?.room
+                if (highlightFairyPath.value && isFairyExitWhileOutsideFairy(roomA, roomB, currentRoom)) continue
+                val fairyEntry = highlightFairyPath.value && isFairyEntryFromCurrent(roomA, roomB, currentRoom)
                 val inCurrent = currentRoom != null && (roomA === currentRoom || roomB === currentRoom)
-                if (!predictedDoors.value && !inCurrent) continue
+                if (!predictedDoors.value && !inCurrent && !fairyEntry) continue
                 val key = doorKey(d.x, d.z)
                 if (seen.add(key)) {
-                    out.add(TrackedDoor(d.x.toDouble(), 69.0, d.z.toDouble(), d.type, d.opened || key in openedDoorKeys, predicted = !inCurrent, inCurrentRoom = inCurrent))
+                    out.add(TrackedDoor(d.x.toDouble(), 69.0, d.z.toDouble(), d.type, d.opened || key in openedDoorKeys, predicted = !inCurrent && !fairyEntry, inCurrentRoom = inCurrent, leadsToFairy = fairyEntry))
                 }
             }
         }

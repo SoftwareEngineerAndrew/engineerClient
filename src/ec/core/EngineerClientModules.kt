@@ -31,7 +31,6 @@ object EngineerClientModules {
             com.engineerclient.dungeon.DungeonQueue,
             com.engineerclient.dungeon.ExplosiveShot,
             com.engineerclient.dungeon.LagWarning,
-            com.engineerclient.dungeon.MaskWarning,
             com.engineerclient.dungeon.MiniWarning,
             com.engineerclient.dungeon.PositionalMessages,
             com.engineerclient.dungeon.Refill,

@@ -26,7 +26,7 @@ object Highlight : Feature("highlight") {
 
     init {
         WorldRender.register(this) { ctx ->
-            if (!Encoder.live || !Core.inDungeon) return@register
+            if (!Encoder.live || !Core.inDungeon || ecOn("highlight")) return@register
             val level = Minecraft.getInstance().level ?: return@register
             for (e in level.entitiesForRendering()) {
                 if (bats && e is Bat) {

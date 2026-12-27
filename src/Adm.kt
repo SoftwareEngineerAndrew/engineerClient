@@ -167,6 +167,8 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("PartyChat install failed", it) }
         runCatching { com.engineerclient.misc.MasksUsed.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("MasksUsed install failed", it) }
+        runCatching { com.engineerclient.dungeon.MaskWarning.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("MaskWarning install failed", it) }
         runCatching { com.engineerclient.misc.MelodyChat.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("MelodyChat install failed", it) }
         runCatching { com.engineerclient.misc.LcmMeleeWarning.install() }

@@ -1,18 +1,18 @@
 package com.engineerclient.dungeon
 
+import adm.ec.settings.RenderableSetting.Companion.withDependency
 import adm.ec.settings.impl.BooleanSetting
+import adm.ec.settings.impl.DropdownSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.events.MessageEvent
 import adm.ec.events.core.on
 import adm.ec.events.core.onReceive
 import adm.ec.events.core.onSend
-import adm.ec.features.Category
-import adm.ec.features.Module
 import adm.ec.features.impl.dungeon.InvincibilityTimer
-import adm.ec.features.impl.skyblock.PetDisplay
 import adm.ec.skyblock.DungeonClass
 import adm.ec.skyblock.DungeonUtils
 import adm.ec.skyblock.M7Phases
+import com.engineerclient.EngineerClient.mc
 import com.engineerclient.misc.Witherborn
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
@@ -57,17 +57,14 @@ internal fun beamReach(p: LocalPlayer): Double {
     return eye.distanceTo(p.level().clip(ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p)).location)
 }
 
-object MaskWarning : Module(
-    name = "Mask Warning",
-    category = Category.DUNGEON,
-    description = "Warns you when you hit a wither in a DPS phase with a mask or Phoenix on. Not during terminals.",
-    key = null,
-) {
-    private val masks by BooleanSetting("Masks", true, desc = "Bonzo's Mask and Spirit Mask.")
-    private val phoenix by BooleanSetting("Phoenix", true, desc = "The Phoenix pet.")
-    private val title by BooleanSetting("Title", true, desc = "A title naming what to take off.")
-    private val repeat by NumberSetting("Repeat", 1f, 0.2..5.0, 0.1f, desc = "Shortest time between warnings.", unit = "s")
-    private val sound = SoundOption(this, "block.note_block.pling", 0.5f)
+object MaskWarning {
+    private val dropdown = DropdownSetting("DPS Mask Warning", false, desc = "Warns you when you hit an F7/M7 wither during DPS while wearing a mask or Phoenix pet. Not during terminals.")
+    private val warnOn = BooleanSetting("Warn On Wither DPS", false, desc = "Turns on DPS Mask/Phoenix warnings inside Invincibility Timer.").withDependency { dropdown.value }
+    private val masks = BooleanSetting("Warn Masks", true, desc = "Warn when Bonzo's Mask or Spirit Mask is equipped.").withDependency { dropdown.value && warnOn.value }
+    private val phoenix = BooleanSetting("Warn Phoenix", true, desc = "Warn when Phoenix pet is equipped.").withDependency { dropdown.value && warnOn.value }
+    private val title = BooleanSetting("Warn Title", true, desc = "Show a title naming what to take off.").withDependency { dropdown.value && warnOn.value }
+    private val repeat = NumberSetting("Warn Repeat", 1f, 0.2..5.0, 0.1f, desc = "Shortest time between warnings.", unit = "s").withDependency { dropdown.value && warnOn.value }
+    private var sound: SoundOption? = null
 
     private const val ARROW_RANGE = 100.0
     // Arrow lands after you may have turned; Terminator arrows spread.
@@ -76,8 +73,20 @@ object MaskWarning : Module(
     private const val ABILITY_REACH = 12.0
 
     private var warnedAt = 0L
+    private var installed = false
 
-    init {
+    fun install() {
+        if (installed) return
+        installed = true
+        val target = adm.ec.features.dungeon.InvincibilityTimer
+        target.registerSetting(dropdown)
+        target.registerSetting(warnOn)
+        target.registerSetting(masks)
+        target.registerSetting(phoenix)
+        target.registerSetting(title)
+        target.registerSetting(repeat)
+        sound = SoundOption(target::registerSetting, "block.note_block.pling", 0.5f, prefix = "DPS Mask ", shown = { dropdown.value && warnOn.value })
+
         onSend<ServerboundAttackPacket> {
             val id = entityId
             hit { it.id == id }
@@ -112,17 +121,18 @@ object MaskWarning : Module(
     }
 
     private inline fun hit(byYou: (WitherBoss) -> Boolean) {
+        if (!adm.ec.features.dungeon.InvincibilityTimer.enabled || !warnOn.value) return
         val now = System.currentTimeMillis()
-        if (now - warnedAt < repeat * 1000) return
-        val phase = DungeonUtils.getF7Phase()
+        if (now - warnedAt < repeat.value * 1000) return
+        val phase = F7Boss.phase.takeIf { it != M7Phases.Unknown } ?: DungeonUtils.getF7Phase()
         if (phase == M7Phases.Unknown || mc.player == null) return
-        val mask = masks && adm.ec.features.dungeon.InvincibilityTimer.wearingMask()
-        val pet = phoenix && adm.ec.features.player.PetDisplay.lastPetSetting.value.contains("Phoenix", ignoreCase = true)
+        val mask = masks.value && adm.ec.features.dungeon.InvincibilityTimer.wearingMask()
+        val pet = phoenix.value && adm.ec.features.player.PetDisplay.lastPetSetting.value.contains("Phoenix", ignoreCase = true)
         if (!mask && !pet) return
         val level = mc.level ?: return
         if (level.entitiesForRendering().none { it is WitherBoss && it.isAlive && Witherborn.isBoss(it) && takesDamage(phase, it.isPowered, F7Boss.coreOpen) && byYou(it) }) return
         warnedAt = now
-        if (title) showTitle(if (mask && pet) "&cMask and Phoenix on!" else if (mask) "&cMask on!" else "&cPhoenix on!", 1.0)
-        sound.play()
+        if (title.value) showTitle(if (mask && pet) "&cMask and Phoenix on!" else if (mask) "&cMask on!" else "&cPhoenix on!", 1.0)
+        sound?.play()
     }
 }

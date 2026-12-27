@@ -12,7 +12,22 @@ enum class RoomTextOption(val displayName: String) {
     BOTH("Both"),
 }
 
+enum class CheckmarkStyle(val displayName: String) {
+    ADM("ADM"),
+    ALT("Alt (Large)"),
+    TEXT("Text"),
+}
+
+enum class PlayerNameMode(val displayName: String) {
+    HOLD_LEAP("Hold Leap"),
+    ALWAYS("Always"),
+    NEVER("Never"),
+}
+
 enum class PointerStyle(val displayName: String) {
+    ADM("ADM"),
+    VANILLA("Vanilla"),
+    LEGACY("1.8 Vanilla"),
     ARROW("Arrow"),
     TRIANGLE("Triangle"),
     DOT("Dot"),

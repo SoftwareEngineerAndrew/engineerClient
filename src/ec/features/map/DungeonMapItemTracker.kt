@@ -250,10 +250,10 @@ object DungeonMapItemTracker {
     fun trackedTeammate(name: String): TrackedTeammate? = trackedByName[name.lowercase()]
 
     fun updateIfDue(tickCount: Int) {
-        if (tickCount == lastTick || tickCount % 4 != 0) return
+        if (tickCount == lastTick) return
         lastTick = tickCount
         if (!DungeonUtils.inDungeons) return
-        DungeonListener.syncPuzzlesFromScore()
+        if (tickCount % 4 == 0) DungeonListener.syncPuzzlesFromScore()
         val data = findMapData() ?: return
         val colors = data.colors
         if (colors.size >= 128 * 128) {
@@ -367,6 +367,7 @@ object DungeonMapItemTracker {
         if (changed) {
             version++
             syncToDungeonScan()
+            runCatching { io.github.aeterna.gui.HudVersions.dataChanged() }
         }
         return true
     }

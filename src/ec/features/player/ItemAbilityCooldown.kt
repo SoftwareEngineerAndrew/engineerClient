@@ -68,7 +68,7 @@ object ItemAbilityCooldown : Module(
 
     internal val KNOWN_ABILITIES: Map<String, AbilitySpec> = mapOf(
         "ICE_SPRAY_WAND" to AbilitySpec("ICE_SPRAY_WAND", 5.0, "Ice Spray"),
-        "GYROKINETIC_WAND" to AbilitySpec("GYROKINETIC_WAND", 10.0, "Gravity Storm"),
+        "GYROKINETIC_WAND" to AbilitySpec("GYROKINETIC_WAND", 30.0, "Gravity Storm", mageCdr = true, triggerOnLeftClick = true),
         "FIRE_VEIL_WAND" to AbilitySpec("FIRE_VEIL_WAND", 5.0, "Fire Veil"),
         "RAGNAROCK_AXE" to AbilitySpec("RAGNAROCK_AXE", 20.0, "Ragnarock"),
         "WITHER_CLOAK" to AbilitySpec("WITHER_CLOAK", 10.0, "Creeper Veil"),
@@ -129,7 +129,25 @@ object ItemAbilityCooldown : Module(
     private val CHAT_USED_RE = Regex("""^Used (.+?)!$""", RegexOption.IGNORE_CASE)
     private val CHAT_READY_RE = Regex("""^(.+?) is (?:now available|ready to use)!$""", RegexOption.IGNORE_CASE)
 
-    internal fun parseLoreCooldownSeconds(loreLines: List<String>): Double? {
+    internal fun parseLoreCooldownSeconds(loreLines: List<String>, abilityName: String = ""): Double? {
+        if (abilityName.isNotEmpty()) {
+            var inSection = false
+            for (raw in loreLines) {
+                val clean = raw.noControlCodes.trim()
+                if (clean.contains(abilityName, ignoreCase = true) &&
+                    (clean.contains("Ability", ignoreCase = true) || clean.contains("LEFT CLICK", ignoreCase = true) || clean.contains("RIGHT CLICK", ignoreCase = true))
+                ) {
+                    inSection = true
+                    continue
+                }
+                if (inSection) {
+                    LORE_COOLDOWN_RE.find(clean)?.groupValues?.get(1)?.toDoubleOrNull()?.let { sec ->
+                        if (sec > 0.0) return sec
+                    }
+                    if (clean.startsWith("Ability:", ignoreCase = true)) break
+                }
+            }
+        }
         for (raw in loreLines) {
             val clean = raw.noControlCodes
             LORE_COOLDOWN_RE.find(clean)?.groupValues?.get(1)?.toDoubleOrNull()?.let { sec ->
@@ -142,7 +160,7 @@ object ItemAbilityCooldown : Module(
     internal fun resolveSpec(itemId: String, loreLines: List<String>): AbilitySpec? {
         val key = itemId.trim().uppercase()
         val known = if (key.isNotEmpty()) KNOWN_ABILITIES[key] else null
-        val loreCd = parseLoreCooldownSeconds(loreLines)
+        val loreCd = parseLoreCooldownSeconds(loreLines, known?.abilityName.orEmpty())
         return when {
             known != null && loreCd != null -> known.copy(baseSeconds = loreCd)
             known != null -> known
@@ -229,9 +247,12 @@ object ItemAbilityCooldown : Module(
                 return true
             }
         }
+        if (clean.contains("Cells Alignment", ignoreCase = true) || clean.contains("You aligned", ignoreCase = true)) {
+            return false
+        }
         CHAT_ON_COOLDOWN_RE.matchEntire(clean)?.let { m ->
             val sec = m.groupValues[1].toDoubleOrNull() ?: return false
-            if (heldItemId.isNotEmpty()) {
+            if (heldItemId.isNotEmpty() && !(heldItemId.equals("GYROKINETIC_WAND", ignoreCase = true) && sec <= 10.0)) {
                 syncRemaining(heldItemId, sec, nowMs)
                 return true
             }
@@ -282,6 +303,7 @@ object ItemAbilityCooldown : Module(
         val id = stack.itemId
         if (id.isEmpty()) return
         val spec = resolveSpec(id, runCatching { stack.loreString }.getOrDefault(emptyList())) ?: return
+        if (spec.triggerOnLeftClick) return
         val now = System.currentTimeMillis()
         if (remainingSeconds(spec.itemId, now) <= 0.15) {
             startCooldown(spec.itemId, effectiveCooldownSeconds(spec.baseSeconds, spec.mageCdr), now)
@@ -377,6 +399,7 @@ object ItemAbilityCooldown : Module(
         val id = stack.itemId
         if (id.isEmpty()) return
         val spec = resolveSpec(id, runCatching { stack.loreString }.getOrDefault(emptyList())) ?: return
+        if (spec.triggerOnLeftClick) return
         val now = System.currentTimeMillis()
         val entry = entryFor(spec.itemId, now)
         if (entry == null) {
@@ -401,6 +424,7 @@ object ItemAbilityCooldown : Module(
         val id = stack.itemId
         if (id.isEmpty()) return
         val spec = resolveSpec(id, runCatching { stack.loreString }.getOrDefault(emptyList())) ?: return
+        if (spec.triggerOnLeftClick) return
         val now = System.currentTimeMillis()
         val entry = entryFor(spec.itemId, now) ?: return
         val rem = ((entry.endMs - now).coerceAtLeast(0L)) / 1000.0

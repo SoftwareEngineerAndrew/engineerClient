@@ -5,9 +5,9 @@ import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 
-// UI sound > MC volume cap 1: played at 1, then ×gain after cap (SoundGainMixin).
+// Master sound > MC volume cap 1: played at 1, then ×gain after cap (SoundGainMixin).
 class LoudSound(event: SoundEvent, pitch: Float, val gain: Float) : SimpleSoundInstance(
-    event.location(), SoundSource.UI, 1f, pitch, SoundInstance.createUnseededRandom(),
+    event.location(), SoundSource.MASTER, 1f, pitch, SoundInstance.createUnseededRandom(),
     false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
 ) {
     companion object {

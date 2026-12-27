@@ -355,7 +355,7 @@ object ModuleManager {
                 "Wither Dragons", "Relics", "Terminal GUIs", "Terminal Section",
                 "Devices", "Tick Timers", "EE Highlight", "Recore",
                 "Melody Message", "Storm Last Breath", "Boss Dead",
-                "Invincibility Timer", "Mask Warning", "Livid Solver",
+                "Invincibility Timer", "Livid Solver",
                 "Terracotta Timer", "Agro Sphere", "Explosive Shot", "ADS",
             ),
             "M4" to listOf(

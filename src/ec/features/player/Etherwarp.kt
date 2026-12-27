@@ -70,7 +70,7 @@ object Etherwarp : Module(
         .withDependency { sounds }
     val etherwarpSound by StringSetting("Etherwarp Sound", "entity.experience_orb.pickup", length = 128, desc = "Sound event ID played on Etherwarp.")
         .withDependency { sounds && customSounds }
-    val etherwarpSoundVolume by NumberSetting("Etherwarp Sound Volume", 1.0, 0.0..2.0, 0.05, desc = "Volume for the custom Etherwarp sound.")
+    val etherwarpSoundVolume by NumberSetting("Etherwarp Sound Volume", 1.0, 0.0..4.0, 0.05, desc = "Volume for the custom Etherwarp sound.")
         .withDependency { sounds && customSounds }
     val etherwarpSoundPitch by NumberSetting("Etherwarp Sound Pitch", 1.0, 0.5..2.0, 0.05, desc = "Pitch for the custom Etherwarp sound.")
         .withDependency { sounds && customSounds }

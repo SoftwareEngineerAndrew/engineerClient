@@ -26,7 +26,7 @@ internal class SoundOption(register: (adm.ec.settings.Setting<*>) -> Unit, defau
     private val on = BooleanSetting("${prefix}Sound", start, desc = "Play a sound with it.").withDependency { shown() }
     private val id = StringSetting("${prefix}Sound Id", default, 64, desc = "Sound id, as /playsound takes it.", placeholder = "").withDependency { shown() && on.value }
     private val pitch = NumberSetting("${prefix}Sound Pitch", pitch, 0.1..2.0, 0.01f, desc = "Pitch.").withDependency { shown() && on.value }
-    private val volume = NumberSetting("${prefix}Sound Volume", 1f, 0.1..1.0, 0.01f, desc = "Volume.").withDependency { shown() && on.value }
+    private val volume = NumberSetting("${prefix}Sound Volume", 1f, 0.0..4.0, 0.05f, desc = "Volume.").withDependency { shown() && on.value }
 
     init {
         register(on)

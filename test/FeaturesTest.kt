@@ -4269,4 +4269,102 @@ class FeaturesTest {
             if (com.engineerclient.dungeon.ClearInfo.enabled != prevEnabled) com.engineerclient.dungeon.ClearInfo.toggle()
         }
     }
+
+    @Test
+    fun userBatchGyroEtherSoundChimeMapMasksPrinceHighlightAndFairyDoor() {
+        // 1. GyroWand tracks Gravity Storm (30s left-click) and ignores Cells Alignment (10s right-click).
+        val gyro = adm.ec.features.player.GyroWand
+        val iac = adm.ec.features.player.ItemAbilityCooldown
+        try {
+            gyro.resetForTest()
+            iac.clearAllForTest()
+            val gyroSpec = iac.KNOWN_ABILITIES.getValue("GYROKINETIC_WAND")
+            assertEquals(30.0, gyroSpec.baseSeconds, 1e-6)
+            assertTrue(gyroSpec.triggerOnLeftClick)
+            val lore = listOf(
+                "§6Ability: Gravity Storm §e§lLEFT CLICK",
+                "§8Cooldown: §a30s",
+                "§6Ability: Cells Alignment §e§lRIGHT CLICK",
+                "§8Cooldown: §a10s",
+            )
+            assertEquals(30.0, iac.parseLoreCooldownSeconds(lore, "Gravity Storm"))
+            assertFalse(gyro.handleChatLine("You aligned 3 nearby players!", holdingGyro = true, nowMs = 1_000L))
+            assertEquals(0L, gyro.remainingCooldownMs(1_000L))
+            assertFalse(gyro.handleChatLine("This ability is on cooldown for 8.5s.", holdingGyro = true, nowMs = 1_000L))
+            assertEquals(0L, gyro.remainingCooldownMs(1_000L))
+            assertTrue(gyro.handleChatLine("Used Gravity Storm!", holdingGyro = true, nowMs = 1_000L))
+            assertTrue(gyro.remainingCooldownMs(1_000L) >= 14_000L)
+            assertFalse(iac.handleChatLine("You aligned 2 nearby players!", heldItemId = "GYROKINETIC_WAND", nowMs = 2_000L))
+        } finally {
+            gyro.resetForTest()
+            iac.clearAllForTest()
+        }
+
+        // 2. LoudSound uses MASTER source (not UI) and Etherwarp volume slider goes up to 4.0.
+        assertTrue(com.engineerclient.misc.LoudSound.isLoud(2.5f))
+        val testEvent = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.Identifier.parse("minecraft:entity.experience_orb.pickup"))
+        val loud = com.engineerclient.misc.LoudSound(testEvent, 1.0f, 2.5f)
+        assertEquals(net.minecraft.sounds.SoundSource.MASTER, loud.source)
+        val ewVol = adm.ec.features.player.Etherwarp.settings.first { it.name == "Etherwarp Sound Volume" } as adm.ec.settings.impl.NumberSetting<*>
+        assertEquals(4.0, ewVol.max, 1e-6)
+
+        // 3. SecretClicked exposes customizable chime & locked chest sound settings.
+        val sc = adm.ec.features.dungeon.SecretClicked
+        val scNames = sc.settings.map { it.name }
+        for (req in listOf("Chime Sound", "Chime Volume", "Chime Pitch", "Play Chime Sound", "Locked Chest Sound", "Locked Chest Volume", "Locked Chest Pitch")) {
+            assertTrue(req in scNames, "Missing SecretClicked setting: $req")
+        }
+        val cs = sc.chimeSoundSettings()
+        assertEquals("entity.experience_orb.pickup", cs.first)
+        assertTrue(cs.second > 0f)
+
+        // 4. DungeonMap restores classic customizations while keeping no unopened-room reveal option + instant walked-into cell.
+        val dm = adm.ec.features.map.DungeonMap
+        val dmNames = dm.settings.map { it.name }
+        for (req in listOf("LCM Style", "Room Size", "Door Width", "Checkmark Scale", "Checkmark Style", "Show Question Marks", "Outline Width", "Custom Map Padding", "Map Padding", "Prince Crowns", "Own Marker Color", "Player Names")) {
+            assertTrue(req in dmNames, "Missing DungeonMap setting: $req")
+        }
+        assertFalse(dmNames.any { it.equals("Legit Map", true) || it.equals("Disable Prediction", true) })
+        try {
+            dm.reset()
+            assertTrue(dm.updatePlayerCell(-185.0, -185.0))
+            assertTrue(dm.isCellWalkedInto(0))
+            assertFalse(dm.updatePlayerCell(-185.0, -185.0))
+        } finally {
+            dm.reset()
+        }
+
+        // 5. MaskWarning settings are consolidated inside Invincibility Timer under "DPS Mask Warning".
+        com.engineerclient.dungeon.MaskWarning.install()
+        assertTrue(adm.ec.features.dungeon.InvincibilityTimer.settings.any { it.name == "DPS Mask Warning" })
+        assertTrue(adm.ec.features.dungeon.InvincibilityTimer.settings.any { it.name == "Warn On Wither DPS" })
+        assertEquals(null, adm.ec.features.ModuleManager.getModuleByName("Mask Warning"))
+
+        // 6. SecretWaypoints exposes Prince crypt color settings and identifies Prince crypt blocks.
+        com.engineerclient.dungeon.SecretWaypoints.install()
+        val swNames = adm.ec.features.dungeon.SecretClicked.settings.map { it.name }
+        assertTrue("Prince Crypt Color" in swNames)
+        assertTrue("Prince Color" in swNames)
+        assertTrue(com.engineerclient.dungeon.SecretWaypoints.isPrinceCryptBlock("minecraft:gold_block"))
+        assertTrue(com.engineerclient.dungeon.SecretWaypoints.isPrinceCryptBlock("minecraft:obsidian"))
+        assertTrue(com.engineerclient.dungeon.SecretWaypoints.isPrinceCryptBlock("minecraft:polished_andesite"))
+        assertTrue(com.engineerclient.dungeon.SecretWaypoints.isPrinceCryptBlock("minecraft:sea_lantern"))
+        assertFalse(com.engineerclient.dungeon.SecretWaypoints.isPrinceCryptBlock("minecraft:stone_bricks"))
+
+        // 7. HighlightLook rejects dead/dying tags (0 HP) so they never linger and box nearby non-starred mobs.
+        val hl = com.engineerclient.misc.HighlightLook
+        assertTrue(hl.isDeadTagName("§6✯ §cZombie Soldier §e0§c❤"))
+        assertTrue(hl.isDeadTagName("§6✯ Skeleton §e0/500k\uE010"))
+        assertFalse(hl.isDeadTagName("§6✯ Zombie Soldier §a500k§c❤"))
+
+        // 8. DoorHighlight hides Fairy's exit door while outside Fairy and highlights entry path into Fairy.
+        val dh = adm.ec.features.dungeon.DoorHighlight
+        val beforeFairy = adm.ec.skyblock.DungeonRoom("Before", adm.ec.skyblock.RoomData("Before", adm.ec.skyblock.RoomType.NORMAL))
+        val fairy = adm.ec.skyblock.DungeonRoom("Fairy", adm.ec.skyblock.RoomData("Fairy", adm.ec.skyblock.RoomType.FAIRY))
+        val blood = adm.ec.skyblock.DungeonRoom("Blood", adm.ec.skyblock.RoomData("Blood", adm.ec.skyblock.RoomType.BLOOD))
+        assertTrue(dh.isFairyEntryFromCurrent(beforeFairy, fairy, beforeFairy))
+        assertFalse(dh.isFairyExitWhileOutsideFairy(beforeFairy, fairy, beforeFairy))
+        assertTrue(dh.isFairyExitWhileOutsideFairy(fairy, blood, beforeFairy))
+        assertFalse(dh.isFairyExitWhileOutsideFairy(fairy, blood, fairy))
+    }
 }

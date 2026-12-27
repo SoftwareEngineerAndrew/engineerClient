@@ -89,6 +89,8 @@ object HighlightLook {
 
     private val found = HashMap<Int, Pair<Entity, Kind>>()
     private val claimedTags = it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Kind>()
+    // Tags whose claimed mob was removed/died: prevents lingering floating nametag from re-claiming a nearby non-starred mob.
+    private val retiredTags = IntOpenHashSet()
     // mob -> tag; unload frees tag so pair rematches on reload.
     private val tagOf = HashMap<Int, Int>()
     private val pending = HashMap<Int, Pair<ArmorStand, Kind>>()
@@ -104,6 +106,23 @@ object HighlightLook {
     private val batch = BoxBatch()
     // boxes follow mobs (interpolated every frame): instanced unit cube, one record per box per frame (World Overlays)
     private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.MOB_HIGHLIGHT, "mobs")
+
+    private val DEAD_TAG_RE = Regex("""\b0(?:/\d+[kKmMbB]?)?[❤\uE010]\s*$""")
+
+    internal fun isDeadTagName(raw: String): Boolean {
+        val clean = raw.noControlCodes.trim()
+        return clean.endsWith(" 0❤") || clean.endsWith(" 0\uE010") || clean.endsWith("/0❤") || DEAD_TAG_RE.containsMatchIn(clean)
+    }
+
+    private fun hasNonStarredOwnTag(level: ClientLevel, mob: Entity): Boolean {
+        for (off in intArrayOf(1, 3)) {
+            val stand = level.getEntity(mob.id + off) as? ArmorStand ?: continue
+            val name = stand.customName ?: continue
+            if (abs(stand.x - mob.x) >= 1.0 || abs(stand.z - mob.z) >= 1.0) continue
+            if (kinds[stand, name] == null) return true
+        }
+        return false
+    }
 
     internal fun kindOf(name: String): Kind? {
         val clean = name.noControlCodes
@@ -178,12 +197,19 @@ object HighlightLook {
     private fun under(tag: Entity, m: Entity?): Boolean =
         m is LivingEntity && m !is ArmorStand && m.isAlive && (m !is Player || m !== mc.player && !isDecoy(m) && DungeonUtils.dungeonTeammates.none { it.name == m.name.string }) && abs(m.x - tag.x) < 1.5 && abs(m.z - tag.z) < 1.5 && tag.y - m.y in -1.0..4.5
 
-    // Mobs come in packs: nearest mob/nearby id often a neighbour; prefer direct id offset, then nearest matching entity.
+    // Mobs come in packs: nearest mob/nearby id often a neighbour; prefer direct id offset, then tight fallback rejecting mobs with non-starred own tags.
     private fun mobUnder(level: ClientLevel, tag: ArmorStand, offset: Int, kind: Kind = Kind.STAR): Entity? {
         val own = level.getEntity(tag.id - offset)
-        if (own != null && under(tag, own)) return own
+        if (own != null && under(tag, own) && !hasNonStarredOwnTag(level, own)) return own
         if (own is LivingEntity && own !is ArmorStand) return null
-        val candidates = level.getEntities(tag, tag.boundingBox.inflate(1.5, 4.5, 1.5)) { under(tag, it) && unclaimed(it) }
+        val candidates = level.getEntities(tag, tag.boundingBox.inflate(0.75, 3.2, 0.75)) {
+            under(tag, it) && unclaimed(it) &&
+                abs(it.x - tag.x) < 0.75 && abs(it.z - tag.z) < 0.75 &&
+                (tag.y - it.y) in -0.5..3.2 &&
+                !hasNonStarredOwnTag(level, it) &&
+                !(it is LivingEntity && it.isDeadOrDying) &&
+                !(kind != Kind.BAT && it is Bat)
+        }
         if (kind == Kind.MINI || kind == Kind.ASSASSIN) {
             candidates.filterIsInstance<Player>().minByOrNull { it.distanceToSqr(tag) }?.let { return it }
         }
@@ -214,8 +240,10 @@ object HighlightLook {
         if (e.id in found) return
         when (e) {
             is ArmorStand -> {
-                if (claimedTags.containsKey(e.id)) return
-                val kind = e.customName?.let { kinds[e, it] }
+                if (claimedTags.containsKey(e.id) || e.id in retiredTags) return
+                val rawName = e.customName
+                if (rawName == null || isDeadTagName(rawName.string)) { pending.remove(e.id); return }
+                val kind = kinds[e, rawName]
                 if (kind == null) { pending.remove(e.id); return }
                 val mob = mc.level?.let { mobUnder(it, e, offsetOf(e, kind), kind) }
                 if (mob == null) {
@@ -243,9 +271,10 @@ object HighlightLook {
         io.github.aeterna.RenderStateCache.onEcTagInputsChanged(tag)
     }
 
-    // Unload only; on death tag still floats briefly.
+    // Unload only; on death tag still floats briefly — retire it so it can never re-claim a nearby non-starred mob.
     private fun unclaim(id: Int, mob: Entity) {
         val tag = tagOf.remove(id) ?: return
+        retiredTags.add(tag)
         if (mob is LivingEntity && mob.isDeadOrDying) return
         claimedTags.remove(tag)
         mc.level?.getEntity(tag)?.let(io.github.aeterna.RenderStateCache::onEcTagInputsChanged)
@@ -256,7 +285,7 @@ object HighlightLook {
         val it = pending.values.iterator()
         while (it.hasNext()) {
             val (tag, kind) = it.next()
-            if (tag.isRemoved) { it.remove(); continue }
+            if (tag.isRemoved || tag.id in retiredTags || tag.customName?.let { n -> isDeadTagName(n.string) } == true) { it.remove(); continue }
             if (tag.id in missed) continue
             val mob = mobUnder(level, tag, offsetOf(tag, kind), kind) ?: continue
             claim(tag, mob, kind)
@@ -269,7 +298,15 @@ object HighlightLook {
                 if (ticks - e.intValue > SEED_TICKS) { found.remove(e.intKey); s.remove() }
             }
         }
-        found.entries.removeIf { (id, v) -> (!v.first.isAlive || v.first.isRemoved).also { if (it) { unclaim(id, v.first); seeded.remove(id) } } }
+        found.entries.removeIf { (id, v) ->
+            val tagId = tagOf[id]
+            val tagDead = if (tagId != null) {
+                val t = level.getEntity(tagId) as? ArmorStand
+                val tn = t?.customName
+                t != null && tn != null && (isDeadTagName(tn.string) || kinds[t, tn] == null)
+            } else false
+            (!v.first.isAlive || v.first.isRemoved || tagDead).also { if (it) { unclaim(id, v.first); seeded.remove(id) } }
+        }
     }
 
     // Adds settings to ADM Highlight. Must run before SplitsLook.install (re-reads ADM config).
@@ -305,7 +342,7 @@ object HighlightLook {
         on<EntityEvent.SetItemSlot>(gate = GateState.DUNGEON) { if (entity is Player && active()) consider(entity) }
         on<EntityEvent.Remove>(gate = GateState.DUNGEON) {
             val id = entity.id
-            if (entity is ArmorStand) { claimedTags.remove(id); pending.remove(id) }
+            if (entity is ArmorStand) { claimedTags.remove(id); pending.remove(id); retiredTags.remove(id) }
             else if (found.remove(id) != null) { unclaim(id, entity); seeded.remove(id) }
         }
 
@@ -456,7 +493,7 @@ object HighlightLook {
     private fun reset() {
         // leaving the dungeon area with tags still loaded: each one's name / hide inputs change (Health Only, Hidden)
         mc.level?.let { level -> claimedTags.keys.forEach { id -> level.getEntity(id)?.let(io.github.aeterna.RenderStateCache::onEcTagInputsChanged) } }
-        found.clear(); claimedTags.clear(); pending.clear(); tagOf.clear(); seeded.clear(); missed.clear()
+        found.clear(); claimedTags.clear(); retiredTags.clear(); pending.clear(); tagOf.clear(); seeded.clear(); missed.clear()
         seenArea = 0L
         MobSpawnSpots.clear()
     }

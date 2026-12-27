@@ -48,10 +48,28 @@ object Alert {
     }
 
     fun sound(event: SoundEvent, volume: Float = 1f, pitch: Float = 1f) {
-        if (!Encoder.live) return
+        if (!Encoder.live || volume <= 0f) return
         val mc = runCatching { Minecraft.getInstance() }.getOrNull() ?: return
         mc.execute {
-            mc.player?.playSound(event, volume, pitch)
+            val inst = if (com.engineerclient.misc.LoudSound.isLoud(volume)) {
+                com.engineerclient.misc.LoudSound(event, pitch, volume)
+            } else {
+                net.minecraft.client.resources.sounds.SimpleSoundInstance(
+                    event.location(),
+                    net.minecraft.sounds.SoundSource.MASTER,
+                    volume.coerceIn(0f, 1f),
+                    pitch,
+                    net.minecraft.client.resources.sounds.SoundInstance.createUnseededRandom(),
+                    false,
+                    0,
+                    net.minecraft.client.resources.sounds.SoundInstance.Attenuation.NONE,
+                    0.0,
+                    0.0,
+                    0.0,
+                    true,
+                )
+            }
+            mc.soundManager.play(inst)
         }
     }
 }
