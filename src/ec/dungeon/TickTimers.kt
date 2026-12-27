@@ -46,6 +46,7 @@ import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.FormatCache
 import adm.ec.utils.toFixed
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
@@ -115,25 +116,26 @@ object TickTimers : Module(
     }.withStateHash { EngineerHudCache.serverTickWhile(!combine && stormRuns()) }.withActiveWhen { !combine && stormOn }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown && !combine && stormOn }
     private val purplePadHud by HUD("Purple Pad", "Counts down to the pad read to be on Purple's pad for, so he's crushed on arrival.", true, 10, 160, 1.5f) { example ->
         if (example) timer("Purple Pad", 30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer("Purple Pad", it, PAD_TOTAL) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.serverTickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
     private val padTickHud by HUD("Pad Ticks", "Counts down to Storm's next pad tick; pads are read every 1 s through his phase.", true, 10, 250, 1.5f) { example ->
         padTick(if (example) 13 else padTicks() ?: return@HUD 0 to 0)
-    }.withStateHash { EngineerHudCache.serverTickWhile(padTicks() != null) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(padTicks() != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
-        if (example) timer("Giga", 54, gigaTotal()) else act(gigaStrike(), gigaTotal())?.let { timer("Giga", it, gigaTotal()) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.serverTickWhile(act(gigaStrike(), gigaTotal()) != null) }.withDependency { stormDropdown }
-    private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", true, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
+        if (example) timer("Lightning", 54, gigaTotal(), forcePrefix = true) else act(gigaStrike(), gigaTotal())?.let { timer("Lightning", it, gigaTotal(), forcePrefix = true) } ?: (0 to 0)
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(gigaStrike(), gigaTotal()) != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
+    private val lightningWarningTitle by BooleanSetting("Lightning Warning Title", true, desc = "Shows a warning title and thunder sound when Storm casts Giga Lightning.").withDependency { stormDropdown }
+    private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", false, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val gigaSecond: Boolean by BooleanSetting("Giga Second Strike", false, desc = "Counts down to the second strike, 0.5 s after the first.").withDependency { stormDropdown && gigaHud.enabled }
     private val stuckHud by HUD("Storm Stuck", "Counts down to the pillar exploding, 1 s after Storm is crushed.", true, 10, 220, 1.5f) { example ->
         if (example) timer("Stuck", 12, PILLAR_BREAK) else act(breakAt, PILLAR_BREAK)?.let { timer("Stuck", it, PILLAR_BREAK) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.serverTickWhile(act(breakAt, PILLAR_BREAK) != null) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(breakAt, PILLAR_BREAK) != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
     private val crushTitle by BooleanSetting("Crush Title", false, desc = "\"Storm crushed!\" title when Storm is crushed.").withDependency { stormDropdown }
     private val crushSound by BooleanSetting("Sound On Crush", false, desc = "Plays a sound when Storm is crushed.").withDependency { stormDropdown }
     private val crushSoundSettings = createSoundSettings("Crush Sound", "entity.generic.explode") { stormDropdown && crushSound }
     private val stormDeathHud by HUD("Storm Death Time", "At \"Storm is enraged!\", how long Storm took to die, in chat and here for 2 s.", true, 10, 145, 1.5f) { example ->
         if (!example && (!enabled || stormShownUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§5" + fmt(if (example) 31 * 20 + 7 else stormDiedTicks))
-    }.withStateHash { if (stormShownUntil > serverTicks) stormDiedTicks + 1L else 0L }.withDependency { stormDropdown }
+    }.withStateHash { if (stormShownUntil > serverTicks) stormDiedTicks + 1L else 0L }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
 
     private val termsDropdown by DropdownSetting("Terminals", desc = "Term Start and Section Time.")
     private val termStartOn by BooleanSetting("Term Start Timer", true, desc = "Counts down the 3 s from Storm's death until terminals can be done.").withDependency { termsDropdown }
@@ -410,13 +412,13 @@ object TickTimers : Module(
     private fun time(ticks: Int): String = tickSeconds(ticks.toDouble())
 
     // centred in longest time width -> editor example + live share box
-    private fun GuiGraphicsExtractor.timer(label: String, left: Int, total: Int): Pair<Int, Int> =
-        centred(label, colour(left, total) + time(left), time(total))
+    private fun GuiGraphicsExtractor.timer(label: String, left: Int, total: Int, forcePrefix: Boolean = false): Pair<Int, Int> =
+        centred(label, colour(left, total) + time(left), time(total), forcePrefix)
 
-    private fun tag(label: String) = if (labels) "§7$label " else ""
+    private fun tag(label: String, forcePrefix: Boolean = false) = if (labels || forcePrefix) "§e$label " else ""
 
-    private fun GuiGraphicsExtractor.centred(label: String, s: String, widest: String): Pair<Int, Int> {
-        val t = tag(label)
+    private fun GuiGraphicsExtractor.centred(label: String, s: String, widest: String, forcePrefix: Boolean = false): Pair<Int, Int> {
+        val t = tag(label, forcePrefix)
         val x = mc.font.width(t)
         val box = maxOf(mc.font.width(widest), mc.font.width(s))
         if (t.isNotEmpty()) text(t, 0, 0, Colors.WHITE, shadow = true)
@@ -472,7 +474,14 @@ object TickTimers : Module(
                     EngineerClient.chat("§aStorm died at: §e" + String.format(java.util.Locale.ROOT, "%.2f", stormDiedTicks / 20.0) + "s§a.")
                 }
             }
-            message in STORM_LIGHTNING -> if (stormStart != null && lightningAt == null) lightningAt = serverTicks
+            message in STORM_LIGHTNING -> {
+                if (stormStart != null && lightningAt == null) lightningAt = serverTicks
+                if (gigaAt == null) gigaAt = serverTicks + GIGA_TOTAL
+                if (lightningWarningTitle) {
+                    setTitle("§e§lLIGHTNING!", "§7Get under a pillar!", fadeIn = 2, stay = 45, fadeOut = 8)
+                    playSoundAtPlayer(SoundEvents.LIGHTNING_BOLT_THUNDER, 0.8f, 1.0f)
+                }
+            }
             message in STORM_CRUSHED -> if (stormStart != null) crushes++
             message == GOLDOR_START -> { phase = 3; goldorTicks = 0 }
             message == CORE_OPEN -> { phase = 4; coreOpen = true }
@@ -541,10 +550,12 @@ object TickTimers : Module(
     internal fun resetForTest() = reset()
     internal fun handleChatForTest(raw: String) = chat(raw.noControlCodes)
     internal fun handleGigaTitleForTest(rawTitle: String) {
-        if (stormStart == null || !gigaHud.enabled) return
+        if (!inStormContext() || !gigaHud.enabled) return
         val n = rawTitle.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return
         gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
     }
+    private fun inStormContext(): Boolean =
+        stormStart != null || phase == 2 || DungeonUtils.getF7Phase() == adm.ec.skyblock.M7Phases.P2
     internal fun stormDiedTicksForTest(): Int = stormDiedTicks
     internal fun gigaTicksLeftForTest(): Int? = act(gigaStrike(), gigaTotal())
 
@@ -584,7 +595,14 @@ object TickTimers : Module(
         onSend<ServerboundUseItemOnPacket> { if (tacHud.enabled && holdingTac()) tacUsedAt = System.currentTimeMillis() }
 
         onReceive<ClientboundSetTitleTextPacket> {
-            if (stormStart == null || !gigaHud.enabled) return@onReceive
+            if (!inStormContext() || !gigaHud.enabled) return@onReceive
+            val n = text.string.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return@onReceive
+            gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
+            if (hideGigaTitle) it.cancel()
+        }
+
+        onReceive<ClientboundSetSubtitleTextPacket> {
+            if (!inStormContext() || !gigaHud.enabled) return@onReceive
             val n = text.string.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return@onReceive
             gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
             if (hideGigaTitle) it.cancel()

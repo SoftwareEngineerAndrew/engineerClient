@@ -2,6 +2,8 @@ package com.engineerclient.mixin;
 
 import adm.ec.features.player.PlayerDisplay;
 import com.engineerclient.render.Visibility;
+import com.engineerclient.skyblock.ItemTweaks;
+import net.minecraft.world.item.ItemStack;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.client.DeltaTracker;
@@ -86,5 +88,10 @@ public class HudOverlayMixin {
     @ModifyVariable(method = "setOverlayMessage", at = @At("HEAD"), argsOnly = true)
     private Component ec$playerDisplayActionBar(Component message) {
         return PlayerDisplay.INSTANCE.filterOverlayMessage(message);
+    }
+
+    @Inject(method = "extractSlot", at = @At("TAIL"))
+    private void ec$hotbarBowBadge(GuiGraphicsExtractor graphics, int x, int y, DeltaTracker delta, Player player, ItemStack stack, int seed, CallbackInfo ci) {
+        ItemTweaks.drawHotbarBadge(graphics, stack, x, y);
     }
 }

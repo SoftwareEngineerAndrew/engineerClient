@@ -142,6 +142,21 @@ object P3Terminals {
         return s
     }
 
+    internal fun resolveLiveSection(
+        chat: Int,
+        doneBound: Int,
+        inP3: Boolean,
+        progressRunning: Boolean,
+        progressSection: Int,
+        doorSec: Int,
+        coreOpened: Boolean,
+    ): Int {
+        if (coreOpened) return 0
+        if (chat == 0 && doneBound == 0 && !inP3) return 0
+        val base = maxOf(chat, doneBound, if (progressRunning) progressSection else 0, if (inP3) 1 else 0)
+        return maxOf(base, doorSec).coerceIn(1, 4)
+    }
+
     // section whose terminals open now, 0 when not running. On Hypixel chat count backed by world -> missed line / mid-P3 world reload can't hold it back
     fun liveSection(): Int {
         val chat = TermInfo.liveSection()
@@ -149,7 +164,8 @@ object P3Terminals {
         val level = mc.level ?: return 0
         var doneBound = 0
         for (i in all.indices) if (done[i]) doneBound = maxOf(doneBound, all[i].section)
-        return if (TermInfo.coreOpened || chat == 0 && doneBound == 0) 0 else maxOf(chat, doneBound, doorSection(level))
+        val inP3 = DungeonUtils.getF7Phase() == M7Phases.P3 || com.engineerclient.dungeon.F7Boss.phase == M7Phases.P3 || P3Progress.running
+        return resolveLiveSection(chat, doneBound, inP3, P3Progress.running, P3Progress.section, doorSection(level), TermInfo.coreOpened)
     }
 
     private val STANDS = EntityTypeTest.forClass<Entity, ArmorStand>(ArmorStand::class.java)
@@ -168,7 +184,7 @@ object P3Terminals {
     private fun findStands() {
         val level = mc.level
         tracking = level != null && inFight() && (P3Sim.inSim ||
-            !TermInfo.coreOpened && (TermInfo.liveSection() != 0 || DungeonUtils.getF7Phase() == M7Phases.P3))
+            !TermInfo.coreOpened && (TermInfo.liveSection() != 0 || P3Progress.running || DungeonUtils.getF7Phase() == M7Phases.P3 || com.engineerclient.dungeon.F7Boss.phase == M7Phases.P3))
         if (!tracking) { for (s in stands) s.clear(); return }
         for (i in all.indices) {
             stands[i].clear()

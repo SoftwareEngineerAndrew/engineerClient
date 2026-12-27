@@ -3,11 +3,14 @@ package com.engineerclient.dungeon
 import adm.ec.settings.RenderableSetting.Companion.withDependency
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.DropdownSetting
+import adm.ec.events.CheckmarkUpdateEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.RoomEnterEvent
+import adm.ec.events.TickEvent
 import adm.ec.events.core.SubscribeWhile
 import adm.ec.events.core.on
 import adm.ec.features.impl.dungeon.SecretClicked
+import adm.ec.skyblock.DungeonRoom
 import adm.ec.skyblock.MapCheckmark
 import adm.ec.utils.Colors
 import adm.ec.utils.render.textDim
@@ -32,6 +35,7 @@ object SecretCounter {
         }
         textDim("$color$found/$max", 0, 0, Colors.WHITE)
     }.withStateHash {
+        syncCurrentRoomCheckmark(DungeonUtils.currentRoom)
         val c = count
         if (c == null || !show.value || !DungeonUtils.inClear) 0L else EngineerHudCache.mix(c.first + 1L, c.second)
     }.withActiveWhen { show.value }.withPhase(adm.kit.HudPhase.CLEAR).withDependency { dropdown.value }
@@ -41,6 +45,18 @@ object SecretCounter {
     private var count: Pair<Int, Int>? = null
 
     private fun on() = SecretClicked.enabled && show.value && DungeonUtils.inDungeons
+
+    internal fun syncCurrentRoomCheckmark(room: DungeonRoom?) {
+        if (room == null) return
+        val max = (room.data?.maxSecrets ?: 0).takeIf { it > 0 } ?: count?.second ?: return
+        if (room.checkmark == MapCheckmark.GREEN && max > 0) {
+            if (room.foundSecrets < max) room.foundSecrets = max
+            count = max to max
+        }
+    }
+
+    internal fun getCountForTest(): Pair<Int, Int>? = count
+    internal fun setCountForTest(v: Pair<Int, Int>?) { count = v }
 
     fun install() {
         SecretClicked.registerSetting(dropdown)
@@ -52,7 +68,15 @@ object SecretCounter {
             val r = room
             val max = r?.data?.maxSecrets ?: 0
             count = if (r == null || max <= 0) null
-            else (if (r.checkmark == MapCheckmark.GREEN) max else r.foundSecrets ?: 0) to max
+            else (if (r.checkmark == MapCheckmark.GREEN) max else r.foundSecrets) to max
+        }
+        on<CheckmarkUpdateEvent> {
+            if (room === DungeonUtils.currentRoom && checkmark == MapCheckmark.GREEN) {
+                syncCurrentRoomCheckmark(room)
+            }
+        }
+        on<TickEvent.End> {
+            if (on()) syncCurrentRoomCheckmark(DungeonUtils.currentRoom)
         }
         SubscribeWhile.add(this, { count = null }) { SecretClicked.enabled && show.value }
     }
@@ -61,7 +85,16 @@ object SecretCounter {
     fun overlay(c: Component): Component {
         if (!on()) return c
         val m = COUNT.find(c.string.noControlCodes) ?: return c
-        count = m.groupValues[1].toInt() to m.groupValues[2].toInt()
+        val found = m.groupValues[1].toInt()
+        val max = m.groupValues[2].toInt()
+        val cur = DungeonUtils.currentRoom
+        if (cur != null && cur.checkmark == MapCheckmark.GREEN && max > 0) {
+            cur.foundSecrets = max
+            count = max to max
+        } else {
+            if (cur != null && found >= 0) cur.foundSecrets = found
+            count = found to max
+        }
         return without(c, SECRETS)
     }
 

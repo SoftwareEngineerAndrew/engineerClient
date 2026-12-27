@@ -1,5 +1,6 @@
 package adm.ec.utils.network.hypixelapi
 
+import adm.ec.AdmMod
 import adm.ec.features.impl.render.ClickGUIModule
 import adm.ec.utils.network.WebUtils
 import com.engineerclient.skyblock.pv.PvItems
@@ -7,22 +8,67 @@ import com.engineerclient.skyblock.pv.PvReader
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.stream.JsonReader
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.launch
 import java.io.Reader
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 object HypixelData {
+    /** Optional built-in shared Cloudflare Worker URL (never put an API key here). */
+    const val DEFAULT_PROXY_URL: String = ""
+    const val UPDATE_MANIFEST_URL: String =
+        "https://github.com/SoftwareEngineerAndrew/engineerClient/releases/download/release-26.3/update.json"
+
     @Volatile var apiBaseUrl: String = ""
+    @Volatile var discoveredProxyUrl: String = ""
     @Volatile var apiKey: String = ""
+    @Volatile private var discoveryStarted: Boolean = false
     private val cache = ConcurrentHashMap<String, Pair<Long, JsonObject>>()
 
     fun effectiveProxyUrl(): String =
-        apiBaseUrl.trim().ifEmpty { ClickGUIModule.hypixelApiUrl.trim() }
+        apiBaseUrl.trim()
+            .ifEmpty { ClickGUIModule.hypixelApiUrl.trim() }
+            .ifEmpty { discoveredProxyUrl.trim() }
+            .ifEmpty { DEFAULT_PROXY_URL.trim() }
+
+    fun effectiveProxySource(): String = when {
+        apiBaseUrl.trim().isNotEmpty() || ClickGUIModule.hypixelApiUrl.trim().isNotEmpty() -> "override"
+        discoveredProxyUrl.trim().isNotEmpty() -> "shared"
+        DEFAULT_PROXY_URL.trim().isNotEmpty() -> "default"
+        apiKey.trim().isNotEmpty() -> "local-key"
+        else -> "none"
+    }
 
     fun isConfigured(): Boolean =
         effectiveProxyUrl().isNotEmpty() || apiKey.trim().isNotEmpty()
 
-    fun getCached(key: String, maxAgeMs: Long = 60_000L): JsonObject? {
+    /**
+     * Fetches `apiProxyUrl` once asynchronously from the release update manifest so all users
+     * automatically share our hosted proxy worker without rebuilding the mod jar.
+     */
+    fun discoverSharedProxyAsync(manifestUrl: String = UPDATE_MANIFEST_URL) {
+        if (discoveryStarted) return
+        discoveryStarted = true
+        AdmMod.scope.launch {
+            runCatching {
+                val res = WebUtils.fetchJson(manifestUrl).getOrNull() ?: return@launch
+                if (!res.isJsonObject) return@launch
+                val url = res.asJsonObject.get("apiProxyUrl")
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString
+                    ?.trim()
+                    .orEmpty()
+                if (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) {
+                    discoveredProxyUrl = url.trimEnd('/')
+                    RequestUtils.clearCaches()
+                }
+            }
+        }
+    }
+
+    fun getCached(key: String, maxAgeMs: Long = 300_000L): JsonObject? {
         val entry = cache[key] ?: return null
         return if (System.currentTimeMillis() - entry.first <= maxAgeMs) entry.second else null
     }
@@ -48,18 +94,20 @@ object RequestUtils {
         val fetchedAtMs: Long = System.currentTimeMillis(),
     )
 
-    private const val UUID_TTL_MS = 30 * 60 * 1000L
-    private const val SUMMARY_TTL_MS = 5 * 60 * 1000L
-    private const val SECRETS_TTL_MS = 30 * 1000L
+    internal const val UUID_TTL_MS = 30 * 60 * 1000L
+    internal const val SUMMARY_TTL_MS = 5 * 60 * 1000L
+    internal const val SECRETS_TTL_MS = 2 * 60 * 1000L
 
     private val uuidCache = ConcurrentHashMap<String, Pair<Long, ResolvedPlayer>>()
     private val secretCache = ConcurrentHashMap<String, Pair<Long, Int>>()
     private val summaryCache = ConcurrentHashMap<String, PlayerSummary>()
+    private val inFlightSummaries = ConcurrentHashMap<String, Deferred<Result<PlayerSummary>>>()
 
     fun clearCaches() {
         uuidCache.clear()
         secretCache.clear()
         summaryCache.clear()
+        inFlightSummaries.clear()
     }
 
     fun resolveProfileEndpoint(uuid: String): Pair<String, Map<String, String>>? {
@@ -128,6 +176,24 @@ object RequestUtils {
         summaryCache[key]?.let { cached ->
             if (now - cached.fetchedAtMs < SUMMARY_TTL_MS) return Result.success(cached)
         }
+        inFlightSummaries[key]?.let { return it.await() }
+        val deferred = CompletableDeferred<Result<PlayerSummary>>()
+        val existing = inFlightSummaries.putIfAbsent(key, deferred)
+        if (existing != null) return existing.await()
+        try {
+            val result = fetchPlayerSummaryUncached(playerName, key)
+            deferred.complete(result)
+            return result
+        } catch (t: Throwable) {
+            val fail = Result.failure<PlayerSummary>(t)
+            deferred.complete(fail)
+            throw t
+        } finally {
+            inFlightSummaries.remove(key, deferred)
+        }
+    }
+
+    private suspend fun fetchPlayerSummaryUncached(playerName: String, key: String): Result<PlayerSummary> {
         val resolved = resolveUuid(playerName).getOrElse { return Result.failure(it) }
         val reader = fetchProfilesReader(resolved.uuid).getOrElse { return Result.failure(it) }
         return runCatching {

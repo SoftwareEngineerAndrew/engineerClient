@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-@Mixin(Hud.class)
+@Mixin(value = Hud.class, priority = 900)
 public class SecretCounterMixin {
     // action bar packet and chat-to-action-bar both end here; Fabric message events only see the latter
     @ModifyVariable(method = "setOverlayMessage", at = @At("HEAD"), argsOnly = true)

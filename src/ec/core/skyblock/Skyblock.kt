@@ -1303,6 +1303,7 @@ object PartyUtils {
             }
             trackedLeader = leader
             packetInParty = true
+            adm.line.Hypixel.requestPartyInfo(force = true)
             return
         }
 
@@ -1318,9 +1319,11 @@ object PartyUtils {
                 if (self.isNotEmpty() && trackedMembers.none { it.equals(self, ignoreCase = true) }) {
                     trackedMembers.add(self)
                 }
-                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
+                val expectedTotal = (others.size + 1).coerceIn(1, 5)
+                packetMemberCount = maxOf(packetMemberCount, trackedMembers.size, expectedTotal)
             }
-            packetInParty = trackedMembers.size > 1
+            packetInParty = trackedMembers.size > 1 || others.isNotEmpty()
+            adm.line.Hypixel.requestPartyInfo()
             return
         }
 
@@ -1366,6 +1369,7 @@ object PartyUtils {
                 packetMemberCount = maxOf(packetMemberCount, trackedMembers.size)
             }
             packetInParty = true
+            adm.line.Hypixel.requestPartyInfo()
             return
         }
 
@@ -1384,6 +1388,7 @@ object PartyUtils {
                 trackedMembers.removeIf { it.equals(name, ignoreCase = true) }
                 packetMemberCount = trackedMembers.size
             }
+            adm.line.Hypixel.requestPartyInfo()
             if (postEvents) {
                 runCatching { adm.ec.events.PartyEvent.Leave(name).postAndCatch() }
             }
@@ -1405,10 +1410,12 @@ object PartyUtils {
     fun onPartyInfo(inParty: Boolean, leaderName: String?, memberNames: Collection<String>, totalCount: Int = memberNames.size) {
         if (!inParty) {
             reset()
+            adm.ec.features.dungeon.BetterPartyFinder.syncPartySizeFromApi(0)
             return
         }
         packetInParty = true
-        packetMemberCount = totalCount.coerceAtLeast(memberNames.size)
+        val resolvedCount = totalCount.coerceAtLeast(memberNames.size)
+        packetMemberCount = resolvedCount
         if (!leaderName.isNullOrBlank()) trackedLeader = leaderName
         if (memberNames.isNotEmpty()) {
             synchronized(lock) {
@@ -1416,6 +1423,7 @@ object PartyUtils {
                 trackedMembers.addAll(memberNames)
             }
         }
+        adm.ec.features.dungeon.BetterPartyFinder.syncPartySizeFromApi(resolvedCount)
     }
 }
 

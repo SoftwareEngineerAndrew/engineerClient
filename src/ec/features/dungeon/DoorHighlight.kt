@@ -46,6 +46,7 @@ object DoorHighlight : Module(
     private val witherColor = +ColorSetting("Wither Color", Color(40, 40, 40, 0.85f), allowAlpha = true, desc = "Color for locked Wither doors.")
     private val bloodColor = +ColorSetting("Blood Color", Color(255, 64, 64, 0.85f), allowAlpha = true, desc = "Color for locked Blood doors.")
     private val predictedDoors = +BooleanSetting("Predicted Doors", false, desc = "Includes doors inferred from the dungeon room grid.")
+    private val onlyCurrentRoom = +BooleanSetting("Only Current Room", true, desc = "Only highlights doors directly connected to the room you are currently standing in.")
     private val highlightCurrentRoomDoors = +BooleanSetting("Current Room Doors", true, desc = "Always highlights every door connected to the room you are standing in.")
     private val highlightNormalDoors = +BooleanSetting("Highlight Normal Doors", false, desc = "Highlights normal doorways between rooms.")
     private val hideDoneDoors = +BooleanSetting("Hide Done Doors", true, desc = "Hides Wither and Blood doors that have already been opened.")
@@ -74,6 +75,30 @@ object DoorHighlight : Module(
     private val redTerracotta by lazy { Blocks.DYED_TERRACOTTA.red() }
 
     private fun doorKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
+
+    internal fun shouldRenderDoorBox(
+        inCurrentRoom: Boolean,
+        opened: Boolean,
+        predicted: Boolean,
+        type: DoorType,
+        runOpen: Boolean,
+        onlyCurrent: Boolean = onlyCurrentRoom.value,
+        forceCurrentEnabled: Boolean = highlightCurrentRoomDoors.value,
+        hideDone: Boolean = hideDoneDoors.value,
+        allowPredicted: Boolean = predictedDoors.value,
+        allowNormal: Boolean = highlightNormalDoors.value,
+    ): Boolean {
+        if (onlyCurrent && !inCurrentRoom) return false
+        val forceCurrent = forceCurrentEnabled && inCurrentRoom
+        if (!runOpen && !forceCurrent) return false
+        if (!forceCurrent) {
+            if (hideDone && opened && (type == DoorType.WITHER || type == DoorType.BLOOD)) return false
+            if (!allowPredicted && predicted) return false
+            if (type == DoorType.NORMAL && !allowNormal) return false
+            if (type == DoorType.ENTRANCE || type == DoorType.UNKNOWN) return false
+        }
+        return true
+    }
 
     init {
         on<LevelEvent.Load> {
@@ -150,16 +175,16 @@ object DoorHighlight : Module(
             var tracerDistSq = Double.MAX_VALUE
 
             for (d in doors) {
-                val forceCurrent = highlightCurrentRoomDoors.value && d.inCurrentRoom
-                if (!runOpen && !forceCurrent) continue
-                if (!forceCurrent) {
-                    if (hideDoneDoors.value && d.opened && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD)) continue
-                    if (!predictedDoors.value && d.predicted) continue
-                    if (d.type == DoorType.NORMAL && !highlightNormalDoors.value) continue
-                    if (d.type == DoorType.ENTRANCE || d.type == DoorType.UNKNOWN) continue
-                }
-
                 val openable = !d.opened && ((d.type == DoorType.WITHER && hasWitherKey) || (d.type == DoorType.BLOOD && hasBloodKey))
+                if (doorTracer.value && !d.opened && (alwaysShowTracer.value || openable) && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD)) {
+                    val distSq = cam.distanceToSqr(d.x + 0.5, d.y + 2.0, d.z + 0.5)
+                    if (distSq < tracerDistSq) {
+                        tracerDistSq = distSq
+                        tracerTarget = d
+                    }
+                }
+                if (!shouldRenderDoorBox(d.inCurrentRoom, d.opened, d.predicted, d.type, runOpen)) continue
+
                 val color = when {
                     openable -> openableDoorColor.value
                     !d.opened && d.type == DoorType.WITHER -> witherColor.value
@@ -176,14 +201,6 @@ object DoorHighlight : Module(
 
                 if (d.type == DoorType.NORMAL && normalDoorLabels.value) {
                     drawText("§7Door", Vec3(d.x + 0.5, d.y + 4.4, d.z + 0.5), scale = 0.8f, depth = false)
-                }
-
-                if (doorTracer.value && !d.opened && (alwaysShowTracer.value || openable) && (d.type == DoorType.WITHER || d.type == DoorType.BLOOD)) {
-                    val distSq = cam.distanceToSqr(d.x + 0.5, d.y + 2.0, d.z + 0.5)
-                    if (distSq < tracerDistSq) {
-                        tracerDistSq = distSq
-                        tracerTarget = d
-                    }
                 }
             }
 

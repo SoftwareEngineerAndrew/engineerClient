@@ -35,7 +35,9 @@ object DungeonMapItemTracker {
     internal data class RawDecoration(val x: Int, val y: Int, val rot: Int, val isSelfFrame: Boolean)
 
     private const val LIVE_MATCH_RANGE = 28.0
-    private const val LAST_MATCH_RANGE = 36.0
+    private const val LAST_MATCH_RANGE = 48.0
+    private const val REMOTE_POS_DEADBAND = 0.45
+    private const val REMOTE_YAW_DEADBAND = 5.0f
     private const val UNDISCOVERED_GRAY = 85
     private const val UNDISCOVERED_QUESTION_BLACK = 119
 
@@ -196,7 +198,7 @@ object DungeonMapItemTracker {
     fun smoothTrackedTeammates(nowMs: Long = System.currentTimeMillis()) {
         val dt = if (lastSmoothMs == 0L) 16f else (nowMs - lastSmoothMs).coerceIn(1L, 250L).toFloat()
         lastSmoothMs = nowMs
-        val alpha = (1f - kotlin.math.exp(-dt / 90f)).coerceIn(0.08f, 1f)
+        val alpha = (1f - kotlin.math.exp(-dt / 160f)).coerceIn(0.05f, 1f)
         for ((key, target) in targetByName) {
             if (livePositions.containsKey(key)) {
                 trackedByName[key] = target
@@ -212,7 +214,7 @@ object DungeonMapItemTracker {
             var dyaw = target.yaw - cur.yaw
             while (dyaw > 180f) dyaw -= 360f
             while (dyaw < -180f) dyaw += 360f
-            val nyaw = cur.yaw + dyaw * alpha
+            val nyaw = if (kotlin.math.abs(dyaw) < 0.75f) cur.yaw else cur.yaw + dyaw * alpha
             trackedByName[key] = TrackedTeammate(target.name, nx, nz, nyaw)
         }
     }
@@ -363,12 +365,22 @@ object DungeonMapItemTracker {
         for ((name, t) in matched) {
             val key = name.lowercase()
             val prev = targetByName[key]
-            targetByName[key] = t
+            val stabilized = if (prev != null && !livePositions.containsKey(key)) {
+                val dist = hypot(t.worldX - prev.worldX, t.worldZ - prev.worldZ)
+                var dyaw = t.yaw - prev.yaw
+                while (dyaw > 180f) dyaw -= 360f
+                while (dyaw < -180f) dyaw += 360f
+                val tx = if (dist < REMOTE_POS_DEADBAND) prev.worldX else t.worldX
+                val tz = if (dist < REMOTE_POS_DEADBAND) prev.worldZ else t.worldZ
+                val tyaw = if (kotlin.math.abs(dyaw) < REMOTE_YAW_DEADBAND) prev.yaw else t.yaw
+                TrackedTeammate(t.name, tx, tz, tyaw)
+            } else t
+            targetByName[key] = stabilized
             if (!trackedByName.containsKey(key) || livePositions.containsKey(key)) {
-                trackedByName[key] = t
+                trackedByName[key] = stabilized
             }
-            lastKnownPositions[key] = t.worldX to t.worldZ
-            if (prev == null || prev.worldX != t.worldX || prev.worldZ != t.worldZ || prev.yaw != t.yaw) {
+            lastKnownPositions[key] = stabilized.worldX to stabilized.worldZ
+            if (prev == null || prev.worldX != stabilized.worldX || prev.worldZ != stabilized.worldZ || prev.yaw != stabilized.yaw) {
                 changed = true
             }
         }
@@ -436,17 +448,8 @@ object DungeonMapItemTracker {
         val unplacedMates = livingMates.filter { it !in placedMates }
         val freeMarks = remoteMarks.indices.filter { !usedMarks[it] }
 
-        // 2. When total counts match cleanly (no live mismatch), Hypixel lists decorations in party order.
-        if (!liveMismatch && remoteMarks.size == livingMates.size && unplacedMates.size == freeMarks.size) {
-            for (k in unplacedMates.indices) {
-                val m = remoteMarks[freeMarks[k]]
-                val name = unplacedMates[k]
-                result[name] = TrackedTeammate(name, m.first, m.second, m.third)
-            }
-            return result
-        }
-
-        // 3. Otherwise greedily match remaining mates to decorations closest to their last known position.
+        // 2. Greedily match remaining mates to decorations closest to their last known position so teammates never swap
+        //    when someone enters/leaves entity tracking range.
         val remMates = ArrayList(unplacedMates)
         val remMarkIndices = ArrayList(freeMarks)
         while (remMates.isNotEmpty() && remMarkIndices.isNotEmpty()) {
@@ -471,7 +474,7 @@ object DungeonMapItemTracker {
             result[name] = TrackedTeammate(name, mark.first, mark.second, mark.third)
         }
 
-        // 4. Assign any still-unplaced living mate to any unclaimed decoration so nobody vanishes at run start.
+        // 3. Assign any still-unplaced living mate (no prior position yet) to any unclaimed decoration.
         val n = minOf(remMates.size, remMarkIndices.size)
         for (i in 0 until n) {
             val name = remMates[i]

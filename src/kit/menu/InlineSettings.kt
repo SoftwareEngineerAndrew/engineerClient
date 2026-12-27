@@ -87,11 +87,61 @@ object InlineSettings {
 
     fun isExpandable(f: Feature?): Boolean = rowsFor(f).isNotEmpty()
 
+    fun titleOf(row: Row): String = when (row) {
+        is Row.Ec -> row.setting.name
+        is Row.Kit -> row.setting.label
+        is Row.MenuKey -> "Menu Key"
+        is Row.CustomEditor -> row.editor.label
+    }
+
     fun descriptionOf(row: Row): String = when (row) {
         is Row.Ec -> row.setting.description
         is Row.Kit -> row.setting.label
         is Row.MenuKey -> "Keybind that opens the ADM / EngineerClient menu (Backspace/Esc to unbind)."
         is Row.CustomEditor -> "Open ${row.editor.label} editor."
+    }
+
+    fun drawTooltip(c: Canvas, title: String, desc: String, mx: Int, my: Int, screenW: Int, screenH: Int, th: MenuTheme) {
+        if (title.isEmpty() && desc.isEmpty()) return
+        val maxLineW = minOf(220, (screenW - 24).coerceAtLeast(100))
+        val lines = ArrayList<Pair<String, Int>>(6)
+        if (title.isNotEmpty()) lines += title to th.text
+        val cleanDesc = desc.trim()
+        if (cleanDesc.isNotEmpty() && !cleanDesc.equals(title, ignoreCase = true)) {
+            val words = cleanDesc.split(Regex("\\s+"))
+            val cur = StringBuilder()
+            for (word in words) {
+                val cand = if (cur.isEmpty()) word else "$cur $word"
+                if (cur.isNotEmpty() && c.width(cand) > maxLineW) {
+                    lines += cur.toString() to th.muted
+                    cur.clear()
+                    cur.append(word)
+                } else {
+                    if (cur.isNotEmpty()) cur.append(' ')
+                    cur.append(word)
+                }
+            }
+            if (cur.isNotEmpty()) lines += cur.toString() to th.muted
+        }
+        if (lines.isEmpty()) return
+        val padX = 5
+        val padY = 4
+        val lineStep = c.line + 1
+        var boxW = 0
+        for ((ln, _) in lines) boxW = maxOf(boxW, c.width(ln))
+        boxW += padX * 2
+        val boxH = lines.size * lineStep + padY * 2 - 1
+        var tx = mx + 10
+        var ty = my + 10
+        if (tx + boxW + 4 > screenW) tx = (mx - boxW - 8).coerceAtLeast(4)
+        if (ty + boxH + 4 > screenH) ty = (screenH - boxH - 4).coerceAtLeast(4)
+        c.fill(tx, ty, tx + boxW, ty + boxH, 0xF0101018.toInt())
+        c.border(tx, ty, tx + boxW, ty + boxH, th.accent)
+        var ly = ty + padY
+        for ((ln, col) in lines) {
+            c.text(ln, tx + padX, ly, col)
+            ly += lineStep
+        }
     }
 
     fun drawRow(
@@ -159,7 +209,7 @@ object InlineSettings {
             }
             s is Num -> {
                 val valStr = EditorUi.number(s.value)
-                val barW = if (compact) 38 else 72
+                val barW = if (compact) 32 else 72
                 val barX = x + w - pad - barW
                 val barY = y + h / 2 - 1
                 val vw = c.width(valStr)
@@ -216,7 +266,7 @@ object InlineSettings {
             }
             is NumberSetting<*> -> {
                 val valStr = EditorUi.number(s.valueDouble) + s.unit
-                val barW = if (compact) 38 else 72
+                val barW = if (compact) 32 else 72
                 val barX = x + w - pad - barW
                 val barY = y + h / 2 - 1
                 val vw = c.width(valStr)
@@ -329,7 +379,7 @@ object InlineSettings {
                         )
                     }
                     s is Num -> {
-                        val barW = if (compact) 38 else 72
+                        val barW = if (compact) 32 else 72
                         val barX = rowX + rowW - pad - barW
                         if (clickX >= barX - 4) {
                             draggingKitNum = s
@@ -354,7 +404,7 @@ object InlineSettings {
                     is BooleanSetting -> { s.toggle(); changed = true }
                     is HUDSetting -> if (s.toggleable) { s.value.enabled = !s.value.enabled; changed = true }
                     is NumberSetting<*> -> {
-                        val barW = if (compact) 38 else 72
+                        val barW = if (compact) 32 else 72
                         val barX = rowX + rowW - pad - barW
                         if (clickX >= barX - 4) {
                             draggingEcNum = s

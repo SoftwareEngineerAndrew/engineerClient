@@ -85,6 +85,7 @@ object Adm : ClientModInitializer {
         FastLaunch.markInit()
         Settings.load(features)
         MenuSettings.syncApiConfig()
+        runCatching { adm.ec.utils.network.hypixelapi.HypixelData.discoverSharedProxyAsync() }
         Themes.applyTheme()
         runCatching { adm.ec.core.EngineerClientModules.registerAll() }
             .onFailure { adm.ec.AdmMod.logger.warn("EngineerClientModules register failed", it) }
@@ -472,16 +473,16 @@ object Adm : ClientModInitializer {
     private fun buildApiCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("api")
             .executes {
-                val url = MenuSettings.apiProxyUrlSetting.value.ifBlank { "(not set)" }
-                val hasKey = MenuSettings.hypixelApiKeySetting.value.isNotBlank()
-                adm.kit.Alert.chat("API Proxy URL: §b$url §7| Direct key: ${if (hasKey) "§aset" else "§7none"}")
-                adm.kit.Alert.chat("Use §e/adm api url <url>§f, §e/adm api key <key>§f, or §e/adm api clear§f.")
+                val url = adm.ec.utils.network.hypixelapi.HypixelData.effectiveProxyUrl().ifBlank { "(not configured yet)" }
+                val src = adm.ec.utils.network.hypixelapi.HypixelData.effectiveProxySource()
+                adm.kit.Alert.chat("API Proxy: §b$url §7(source: §e$src§7)")
+                adm.kit.Alert.chat("Everyone shares the hosted proxy key with 5m caching. Override with §e/adm api url <url>§f or §e/adm api clear§f.")
                 1
             }
             .then(literal("status").executes {
-                val url = MenuSettings.apiProxyUrlSetting.value.ifBlank { "(not set)" }
-                val hasKey = MenuSettings.hypixelApiKeySetting.value.isNotBlank()
-                adm.kit.Alert.chat("API Proxy URL: §b$url §7| Direct key: ${if (hasKey) "§aset" else "§7none"}")
+                val url = adm.ec.utils.network.hypixelapi.HypixelData.effectiveProxyUrl().ifBlank { "(not configured yet)" }
+                val src = adm.ec.utils.network.hypixelapi.HypixelData.effectiveProxySource()
+                adm.kit.Alert.chat("API Proxy: §b$url §7(source: §e$src§7)")
                 1
             })
             .then(literal("url").then(argument("url", StringArgumentType.greedyString()).executes { ctx ->

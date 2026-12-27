@@ -151,7 +151,9 @@ object BrWaypoints2 : Module(
     private val MOB_NAMES = listOf("Lurker", "Dreadlord", "Souleater", "Zombie", "Skeleton", "Skeletor", "Sniper", "Super Archer", "Spider", "Fels", "Withermancer", "Lost Adventurer", "Angry Archaeologist", "Frozen Adventurer")
     private val starredTag = NameMemo({ n -> val s = n.string; MOB_NAMES.any { it in s } && STARRED.matches(s) }, 4096)
     private val BOSS_NAMES = listOf("Lost Adventurer", "Angry Archaeologist", "Frozen Adventurer")
-    private val STARRED = Regex("^.*✯ .*\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?.?❤$")
+    private val STARRED = Regex("""^.*✯ .*\d{1,3}(?:,\d{3})*(?:\.\d+)?.?[❤\uE010]$""")
+    private val visitedEmptyTicks = HashMap<Box, Int>()
+    private val clearedEmptyBoxes = HashSet<Box>()
 
     private val PURPLE = Color(170, 0, 170, 1f)
     private val GOLD = Color(255, 170, 0, 1f)
@@ -178,6 +180,7 @@ object BrWaypoints2 : Module(
             wasInDungeon = false
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
             boxes.clear(); boxesVer++; lastRebuildSig = Long.MIN_VALUE; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
+            visitedEmptyTicks.clear(); clearedEmptyBoxes.clear()
             shapes = emptyList(); shapesVer++; markers = emptyList(); markersHash = 0L; target = null
             rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null; lastMapPathKey = Long.MIN_VALUE
             beforeFairy = null; witherSeen = false
@@ -293,6 +296,7 @@ object BrWaypoints2 : Module(
         var dead = 0
         for (i in mobs.indices) if (mobs[i].dead) dead++
         h = h * 31L + dead
+        h = h * 31L + clearedEmptyBoxes.size
         h = h * 31L + (myRole.ordinal * 16 + killers.ordinal * 4 + doorKills.ordinal)
         return h
     }
@@ -319,6 +323,7 @@ object BrWaypoints2 : Module(
         shapesVer++
         val here = DungeonUtils.currentRoom?.name
         val next = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box
+            ?: drawn.firstOrNull { !it.done && it.box.room == here }?.box
         lastMovingMini = next != null && next.mini
         nextBox = next
         retarget()
@@ -386,7 +391,7 @@ object BrWaypoints2 : Module(
             val bound = byTag[tag.id]
             if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) return
             if (!classified && !starredTag[tag, tag.name]) return
-            val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: return
+            val mob = level.getEntities(tag, tag.boundingBox.inflate(0.5, 2.0, 0.5).move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: return
             val known = byId[mob.id]
             if (known != null) {
                 // back in view: Hypixel keeps entity id on re-entering range
@@ -419,6 +424,31 @@ object BrWaypoints2 : Module(
             mob.entity = null
             mob.tag = null
         }
+        // If a player walks right up to a live box with zero claimed alive mobs for 20t, mark it cleared so tracers advance.
+        val here = DungeonUtils.currentRoom?.name
+        if (here != null) {
+            val aliveBoxes = HashSet<Box>()
+            var seenInRoom = false
+            for (mob in mobs) {
+                if (mob.room == here) seenInRoom = true
+                val box = cachedClaim(mob) ?: continue
+                if (!mob.dead) aliveBoxes += box
+            }
+            for (box in boxes) {
+                if (box.room != here || box in clearedEmptyBoxes) continue
+                if (box in aliveBoxes) {
+                    visitedEmptyTicks.remove(box)
+                    continue
+                }
+                val c = box.bb.center
+                val distSq = (player.x - c.x) * (player.x - c.x) + (player.z - c.z) * (player.z - c.z)
+                if (distSq <= 14.0 * 14.0 && (seenInRoom || (visitedEmptyTicks[box] ?: 0) >= 20)) {
+                    val t = (visitedEmptyTicks[box] ?: 0) + 1
+                    visitedEmptyTicks[box] = t
+                    if (t >= 20) clearedEmptyBoxes += box
+                }
+            }
+        }
     }
 
     // current room (+ next on rush); w/o All Rooms only rush-path rooms. None if room cleared; box hides once all claimed mobs known dead (shown before any seen). Hidden != deleted.
@@ -432,7 +462,7 @@ object BrWaypoints2 : Module(
             if (!mob.dead) alive += box
         }
         val open = rooms.mapTo(HashSet()) { it.name }
-        return boxes.filter { it.room in open && (it !in claimed || it in alive) }
+        return boxes.filter { it.room in open && it !in clearedEmptyBoxes && (it !in claimed || it in alive) }
     }
 
     private fun shownRooms() = listOfNotNull(DungeonUtils.currentRoom, rushRoom?.takeIf { rushing }?.let { n -> DungeonScan.rooms.firstOrNull { it.name == n } })
@@ -679,18 +709,21 @@ object BrWaypoints2 : Module(
             // every killer kills the miniboss, plan or not; door runner only when it kills
             val bosses = list.filter { it.mini }.takeIf { roles && BrRoles.playing(late) != null }.orEmpty()
             if (plan == null) {
-                for (b in list) if (b !in bosses) out += Drawn(b, PURPLE, "§d" + label(b), false, b !in liveSet)
-                val next = bosses.firstOrNull { it in liveSet }
-                bosses.mapIndexedTo(out) { i, b -> Drawn(b, GREEN, "§a${i + 1}", b === next, b !in liveSet) }
+                val roomLive = list.filter { it in liveSet }
+                val nextLive = if (tracer) roomLive.firstOrNull { !it.mini } ?: roomLive.firstOrNull() else null
+                for (b in list) if (b !in bosses) out += Drawn(b, PURPLE, "§d" + label(b), b === nextLive, b !in liveSet)
+                val nextBoss = bosses.firstOrNull { it in liveSet }
+                bosses.mapIndexedTo(out) { i, b -> Drawn(b, GREEN, "§a${i + 1}", if (nextLive != null) b === nextLive else b === nextBoss, b !in liveSet) }
                 continue
             }
             if (BrRoles.playing(late) == null) continue
             val looks = list.filter { !it.mini }.map { it to BrRoles.look(plan, numbered(it), late) }
             val planned = looks.mapNotNull { (b, l) -> (l as? BrRoles.Look.Mine)?.let { b to it.order } }.sortedBy { it.second }
             val mine = planned + bosses.mapIndexed { i, b -> b to planned.size + i + 1 }
-            val next = mine.firstOrNull { it.first in liveSet }?.first
-            for ((b, order) in mine) out += Drawn(b, GREEN, "§a$order", b === next, b !in liveSet)
-            for ((b, l) in looks) if (l is BrRoles.Look.Stack) out += Drawn(b, GOLD, "§6stack", false, b !in liveSet)
+            val nextMine = mine.firstOrNull { it.first in liveSet }?.first
+            val nextStack = if (nextMine == null && tracer) looks.firstOrNull { it.second is BrRoles.Look.Stack && it.first in liveSet }?.first else null
+            for ((b, order) in mine) out += Drawn(b, GREEN, "§a$order", b === nextMine, b !in liveSet)
+            for ((b, l) in looks) if (l is BrRoles.Look.Stack) out += Drawn(b, GOLD, "§6stack", b === nextStack, b !in liveSet)
             for ((b, l) in looks) if (l == null) out += Drawn(b, PURPLE, "§d" + numbered(b), false, b !in liveSet)
         }
         return out

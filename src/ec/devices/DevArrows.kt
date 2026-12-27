@@ -43,7 +43,7 @@ object DevArrows {
     private var isDeviceComplete = false
     private var optimalAimPositions = 0
 
-    private val targetBox = Array(TARGETS) { AABB(BlockPos(68 - it % 3 * 2, 130 - it / 3 * 2, 50)) }
+    private val targetBox = Array(TARGETS) { AABB(BlockPos(68 - it % 3 * 2, 130 - it / 3 * 2, 50)).inflate(0.006) }
 
     // Pair = 2 adjacent targets one Terminator shot between them hits.
     private fun pairLeft(p: Int) = p / 2 * 3 + p % 2
@@ -60,22 +60,41 @@ object DevArrows {
 
     private val showAims get() = Devices.showAimPositions && !aimsReplaced()
 
-    private val inP3 get() = Devices.arrowsOn && DungeonUtils.getF7Phase() == M7Phases.P3
+    private val inP3 get() = Devices.arrowsOn && (DungeonUtils.getF7Phase() == M7Phases.P3 || (DungeonUtils.getF7Phase() == M7Phases.P2 && isPlayerInRoom))
 
     private val isPlayerInRoom: Boolean
         get() = mc.player?.let { roomBoundingBox.contains(it.position()) } == true
+
+    internal fun applyTargetTransitionForTest(index: Int, oldWasEmerald: Boolean, newIsEmerald: Boolean, newIsBlue: Boolean) {
+        if (index !in 0 until TARGETS) return
+        if (newIsEmerald) {
+            markedPositions[index] = false
+            targetPosition = index
+            drawnVer++
+        } else if (newIsBlue && (oldWasEmerald || targetPosition == index)) {
+            markedPositions[index] = true
+            if (targetPosition == index) targetPosition = -1
+            drawnVer++
+        }
+    }
+
+    internal fun isMarkedForTest(index: Int): Boolean = index in 0 until TARGETS && markedPositions[index]
+    internal fun targetPositionForTest(): Int = targetPosition
 
     fun install() {
         on<BlockUpdateEvent>(gate = adm.ec.events.core.GateState.F7) {
             val i = targetAt(pos)
             if (i < 0 || !inP3) return@on
             val blue = Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE)
-            if (old.block == Blocks.EMERALD_BLOCK && updated.block == blue) {
+            val newIsEmerald = updated.block == Blocks.EMERALD_BLOCK
+            val newIsBlue = updated.block == blue
+            val oldWasEmerald = old.block == Blocks.EMERALD_BLOCK
+            if (newIsBlue && (oldWasEmerald || targetPosition == i)) {
                 markedPositions[i] = true
                 if (targetPosition == i) targetPosition = -1
                 drawnVer++
                 if (showAims) planAims(i)
-            } else if (old.block == blue && updated.block == Blocks.EMERALD_BLOCK) {
+            } else if (newIsEmerald) {
                 markedPositions[i] = false
                 targetPosition = i
                 drawnVer++
@@ -83,20 +102,29 @@ object DevArrows {
             }
         }
 
-        on<RenderExtractEvent>(gate = adm.ec.events.core.GateState.F7_P3) { // gate: returns unless getF7Phase() == P3 (no side effects before)
+        on<RenderExtractEvent>(gate = adm.ec.events.core.GateState.F7) {
             if (!inP3) return@on
-            val depth = Devices.depthCheck
+            // depthCheck setting means "Marked blocks show through walls" -> disable depth test when true.
+            val depth = !Devices.depthCheck
             val aimsShown = showAims
             val key = OverlayKeys.versioned(
                 OverlayKeys.L_DEV_ARROWS, drawnVer, OverlayKeys.pack(Devices.markedColor.rgba, Devices.targetColor.rgba),
                 OverlayKeys.pack(Devices.firstAimColor.rgba, Devices.secondAimColor.rgba), OverlayKeys.pack(Devices.thirdAimColor.rgba, OverlayKeys.bits(depth, aimsShown).toInt()),
             )
             layer.draw(this, key) { boxes ->
-                for (i in 0 until TARGETS) if (markedPositions[i]) boxes.filled(targetBox[i], Devices.markedColor, depth)
-                if (targetPosition >= 0) boxes.filled(targetBox[targetPosition], Devices.targetColor, depth)
+                val markedLine = Devices.markedColor.withAlpha(1f)
+                val targetLine = Devices.targetColor.withAlpha(1f)
+                for (i in 0 until TARGETS) if (markedPositions[i]) {
+                    boxes.filled(targetBox[i], Devices.markedColor, depth)
+                    boxes.outline(targetBox[i], markedLine, depth = depth)
+                }
+                if (targetPosition >= 0) {
+                    boxes.filled(targetBox[targetPosition], Devices.targetColor, depth)
+                    boxes.outline(targetBox[targetPosition], targetLine, depth = depth)
+                }
                 if (aimsShown) for (k in 0 until optimalAimPositions) {
                     val color = when (k) { 0 -> Devices.firstAimColor; 1 -> Devices.secondAimColor; else -> Devices.thirdAimColor }
-                    boxes.filled(pairCube[aims[k]], color, true)
+                    boxes.filled(pairCube[aims[k]], color, depth)
                 }
             }
         }

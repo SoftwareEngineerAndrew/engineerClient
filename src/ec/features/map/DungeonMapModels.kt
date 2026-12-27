@@ -343,13 +343,13 @@ object SampleMapLayout {
         RoomTextOption.BOTH -> if (secrets > 0) "$name ($secrets)" else name
     }
 
-    fun classColor(clazz: String): Int = when (clazz.trim().lowercase()) {
-        "archer" -> 0xFFFFAA00.toInt()
-        "berserk", "berserker" -> 0xFFFF5555.toInt()
-        "healer" -> 0xFFFF55FF.toInt()
-        "mage" -> 0xFF55FFFF.toInt()
-        "tank" -> 0xFF55FF55.toInt()
-        else -> 0xFFFFFFFF.toInt()
+    fun classColor(clazz: String): Int {
+        val dc = adm.ec.skyblock.DungeonClass.fromName(clazz)
+        return if (dc == adm.ec.skyblock.DungeonClass.UNKNOWN || dc == adm.ec.skyblock.DungeonClass.EMPTY) {
+            0xFFFFFFFF.toInt()
+        } else {
+            adm.ec.features.dungeon.ClassColors.colorFor(dc).rgba
+        }
     }
 
     @Suppress("unused")

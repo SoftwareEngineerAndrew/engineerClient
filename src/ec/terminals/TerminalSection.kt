@@ -157,7 +157,7 @@ object TerminalSection : Module(
 
     private val hitboxesDrop by DropdownSetting("Hitboxes", false, desc = "Each terminal's clickable box.")
     val hitboxes by BooleanSetting("Enable Hitboxes", true, desc = "Outlines each P3 terminal's clickable box while terminals run.").withDependency { hitboxesDrop }
-    val showOtherSections by BooleanSetting("Show Other Sections", false, desc = "Also outlines terminals belonging to future P3 sections.").withDependency { hitboxesDrop }
+    val showOtherSections by BooleanSetting("Show Other Sections", true, desc = "Also outlines terminals belonging to future P3 sections.").withDependency { hitboxesDrop }
     val aimColor by ColorSetting("Section Aiming", Color(0, 255, 0, 1f), true, desc = "This section's, crosshair on it.").withDependency { hitboxesDrop }
     val readyColor by ColorSetting("Section In Range", Color(0, 140, 0, 1f), true, desc = "This section's, in reach.").withDependency { hitboxesDrop }
     val farColor by ColorSetting("Section Out Of Range", Color(255, 255, 0, 1f), true, desc = "This section's, out of reach.").withDependency { hitboxesDrop }
@@ -200,5 +200,6 @@ object TerminalSection : Module(
         LastWarning.install()
         TermProgress.install()
         com.engineerclient.practice.TerminalHitboxes.install()
+        adm.ec.events.core.SubscribeWhile.changed()
     }
 }

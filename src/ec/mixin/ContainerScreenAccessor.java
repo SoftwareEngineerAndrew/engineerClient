@@ -23,4 +23,7 @@ public interface ContainerScreenAccessor {
 
     @Accessor("lastQuickMoved")
     void setLastQuickMoved(ItemStack stack);
+
+    @Accessor("hoveredSlot")
+    net.minecraft.world.inventory.Slot ecHoveredSlot();
 }

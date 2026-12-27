@@ -78,6 +78,7 @@ object EngineerClientModules {
             com.engineerclient.skyblock.ItemTweaks,
             com.engineerclient.skyblock.PingMenus,
             com.engineerclient.skyblock.SearchBar,
+            com.engineerclient.skyblock.StoragePreview,
             // Splits
             com.engineerclient.splits.DungeonSplits,
             // Terminals

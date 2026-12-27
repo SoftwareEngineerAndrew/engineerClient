@@ -403,6 +403,9 @@ object LeapMenu : Module(
         }
     }
 
+    /** Full-alpha world highlight color matching the teammate's Leap Menu card color. */
+    fun highlightColorFor(player: DungeonPlayer): Color = cardColor(player).withAlpha(1f)
+
     private fun classOrder(clazz: DungeonClass): Int = when (clazz) {
         DungeonClass.ARCHER -> 0
         DungeonClass.BERSERK -> 1

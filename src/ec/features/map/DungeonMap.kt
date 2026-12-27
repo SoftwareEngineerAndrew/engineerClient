@@ -559,7 +559,7 @@ object DungeonMap : Module(
         val selfName = Core.youName.ifEmpty { self?.gameProfile?.name.orEmpty() }
         val seenNames = HashSet<String>(8)
 
-        val pt = runCatching { mc.deltaTracker.getGameTimeDeltaPartialTick(false) }.getOrDefault(1f)
+        val pt = runCatching { mc.deltaTracker.getGameTimeDeltaPartialTick(true) }.getOrDefault(1f)
         val ptD = pt.toDouble()
         DungeonMapItemTracker.pruneStaleLive()
         DungeonMapItemTracker.smoothTrackedTeammates()
@@ -649,7 +649,7 @@ object DungeonMap : Module(
 
     private fun drawPlayers(g: GuiGraphicsExtractor) {
         val font = mc.font
-        val headPx = (8f * playerHeadScale.value).roundToInt().coerceIn(4, 18)
+        val headPx = ((8f * playerHeadScale.value).roundToInt() and -2).coerceIn(4, 18)
         val borderPx = playerClassColorSize.value.roundToInt().coerceIn(0, 3)
         val nameScale = playerNamesScaling.value.coerceIn(0.25f, 2f)
         val nameCol = playerNameColor.value.withMinimumAlpha()
@@ -668,8 +668,8 @@ object DungeonMap : Module(
                 try {
                     g.pose().translate(mx, mz)
                     val half = headPx * 0.5f
-                    val hx = (-headPx / 2f).roundToInt()
-                    val hz = (-headPx / 2f).roundToInt()
+                    val hx = -headPx / 2
+                    val hz = -headPx / 2
                     if (borderPx > 0) {
                         g.fill(hx - borderPx, hz - borderPx, hx + headPx + borderPx, hz + headPx + borderPx, m.classColorRgba)
                     }

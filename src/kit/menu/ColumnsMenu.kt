@@ -9,15 +9,18 @@ object ColumnsMenu : Menu {
     override val label = "Columns"
 
     // Sized so all 7 columns fit cleanly on a single row at 1920x1080 GUI scale 2 (960px wide).
-    private const val COL_W = 124
+    private const val COL_W = 134
     private const val HDR_H = 16
     private const val ROW_H = 14
     private const val SUB_H = 13
-    private const val GAP = 5
+    private const val GAP = 3
     private const val PAD = 5
     private const val SEARCH_W = 156
     private const val SEARCH_H = 15
     private const val SWITCH_H = 14
+
+    private var hovTitle = ""
+    private var hovDesc = ""
 
     private class ColState(var x: Int, var y: Int, var open: Boolean = true, var scroll: Int = 0)
 
@@ -86,6 +89,8 @@ object ColumnsMenu : Menu {
         ensureLayout(w, h)
         c.fill(0, 0, w, h, th.shade)
 
+        hovTitle = ""
+        hovDesc = ""
         val tabMap = MenuHost.tabs.associateBy { it.name }
         for (name in order) {
             val tab = tabMap[name] ?: continue
@@ -95,6 +100,9 @@ object ColumnsMenu : Menu {
 
         drawSearch(c, w, h, mx, my)
         drawSwitcher(c, w, mx, my)
+        if (hovTitle.isNotEmpty() || hovDesc.isNotEmpty()) {
+            InlineSettings.drawTooltip(c, hovTitle, hovDesc, mx, my, w, h, th)
+        }
     }
 
     private fun visibleEntries(tab: Layout.Tab): List<Layout.Entry> =
@@ -166,6 +174,13 @@ object ColumnsMenu : Menu {
                         c.fill(rowX, cy, rowX + rowW, cy + ROW_H, th.hover)
                     }
                     val label = fit(c, e.name, rowW - 14)
+                    if (f != null && inside(mx, my, rowX, maxOf(cy, bodyTop), rowX + rowW, minOf(cy + ROW_H, bodyBot))) {
+                        val modDesc = adm.ec.features.ModuleManager.moduleForFeature(f)?.description.orEmpty()
+                        if (label != e.name || modDesc.isNotEmpty()) {
+                            hovTitle = e.name
+                            hovDesc = modDesc
+                        }
+                    }
                     val col = if (f == null) th.dim else if (on) th.text else th.muted
                     c.text(label, rowX + PAD, cy + (ROW_H - c.line) / 2 + 1, col)
                     if (expandable) {
@@ -178,6 +193,10 @@ object ColumnsMenu : Menu {
                     for (row in rows) {
                         if (cy + SUB_H > bodyTop && cy < bodyBot) {
                             val hov = inside(mx, my, rowX, maxOf(cy, bodyTop), rowX + rowW, minOf(cy + SUB_H, bodyBot))
+                            if (hov) {
+                                hovTitle = InlineSettings.titleOf(row)
+                                hovDesc = InlineSettings.descriptionOf(row)
+                            }
                             val hi = q.isNotEmpty() && when (row) {
                                 is InlineSettings.Row.Ec -> row.setting.name.contains(q, ignoreCase = true)
                                 is InlineSettings.Row.Kit -> row.setting.label.contains(q, ignoreCase = true)

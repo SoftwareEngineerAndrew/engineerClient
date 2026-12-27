@@ -29,34 +29,53 @@ import java.util.Optional
 object ItemTweaks : Module(
     name = "Item Tweaks",
     category = Category.SKYBLOCK,
-    description = "Small item and tooltip tweaks.",
+    description = "Small item and tooltip tweaks, including Duplex/SE/FT/Rend bow badges and tooltips.",
     key = null,
+    toggled = true,
 ) {
     private val removeGearScore by BooleanSetting("Remove Gear Score", false, desc = "Drops the Gear Score line from dungeon item tooltips.")
     private val noPearlCooldown by BooleanSetting("Disable Ender Pearl Cooldown", false, desc = "Ender pearls never show or wait on the vanilla cooldown.")
     private val itemQuality by BooleanSetting("Item Quality", true, desc = "Adds a dungeon item's stat boost and floor to its tooltip.")
     private val oldPlayerHead by BooleanSetting("Old Player Head Size", true, desc = "Draws player heads in slots and in hand at their smaller 1.8 size.")
     private val hideVanillaEnchants by BooleanSetting("Hide Vanilla Enchants", true, desc = "Drops the vanilla enchantment lines above SkyBlock lore.")
-    private val noHotbarScroll by BooleanSetting("Disable Hotbar Scroll", true, desc = "The scroll wheel no longer changes your hotbar slot.")
+    private val noHotbarScroll by BooleanSetting("Disable Hotbar Scroll", false, desc = "The scroll wheel no longer changes your hotbar slot.")
     private val oldMasterStars by BooleanSetting("Old Master Stars", false, desc = "Master stars as red stars instead of a number.")
     private val hideCooldowns by BooleanSetting("Hide Item Cooldowns", false, desc = "No cooldown overlay on any item.")
     private val shovelPath by BooleanSetting("No Shovel Paths", true, desc = "Shovels don't make dirt paths in dungeons.")
     private val qualityStyle by SelectorSetting("Item Quality Style", QualityStyle.FRACTION, desc = "Stat boost out of 50, or as a percent of the best.")
-    private val termEnchantTag by BooleanSetting("Terminator Enchant Tag", true, desc = "Adds a colored Duplex / Soul Eater / Fatal Tempo badge to Terminator tooltips and slots.")
+    private val termEnchantTag by BooleanSetting("Terminator Enchant Tag", true, desc = "Adds a colored Duplex / Soul Eater / Fatal Tempo / Rend / Inferno / Swarm tooltip and corner badge to SkyBlock bows in inventory and hotbar.")
 
     private val TERM_ULT_PATTERNS = listOf(
         "ultimate_duplex" to ("Duplex" to "§c"),
         "ultimate_soul_eater" to ("Soul Eater" to "§d"),
         "ultimate_fatal_tempo" to ("Fatal Tempo" to "§6"),
         "ultimate_rend" to ("Rend" to "§e"),
+        "ultimate_inferno" to ("Inferno" to "§4"),
+        "ultimate_swarm" to ("Swarm" to "§a"),
     )
     private val TERM_ULT_BADGES = mapOf(
         "ultimate_duplex" to "§cDP",
         "ultimate_soul_eater" to "§dSE",
         "ultimate_fatal_tempo" to "§6FT",
         "ultimate_rend" to "§eRD",
+        "ultimate_inferno" to "§4IF",
+        "ultimate_swarm" to "§aSW",
     )
-    private val TERM_LORE_RE = Regex("""\b(Duplex|Soul Eater|Fatal Tempo|Rend)\s+([IVXLCDM]+|\d+)\b""", RegexOption.IGNORE_CASE)
+    private val BOW_ITEM_IDS = setOf(
+        "TERMINATOR",
+        "JUJU_SHORTBOW",
+        "LAST_BREATH",
+        "ARTISANAL_SHORTBOW",
+        "MOSQUITO_BOW",
+        "SPIRIT_SHORTBOW",
+        "BONEMERANG",
+        "SAVANNA_BOW",
+        "RUNAANS_BOW",
+        "DRAGON_SHORTBOW",
+        "MAGMA_BOW",
+        "VENOMS_TOUCH",
+    )
+    private val TERM_LORE_RE = Regex("""\b(Duplex|Soul Eater|Fatal Tempo|Rend|Inferno|Swarm)\s+([IVXLCDM]+|\d+)\b""", RegexOption.IGNORE_CASE)
 
     init {
         ItemTooltipCallback.EVENT.register { stack, _, _, lines ->
@@ -98,15 +117,25 @@ object ItemTweaks : Module(
         })
     }
 
+    internal fun isBowLike(itemId: String, displayName: String, isVanillaBow: Boolean = false): Boolean {
+        if (isVanillaBow) return true
+        if (itemId.uppercase() in BOW_ITEM_IDS) return true
+        val clean = displayName.noControlCodes
+        return clean.contains("Terminator", ignoreCase = true) ||
+            clean.contains("Shortbow", ignoreCase = true) ||
+            clean.contains("Last Breath", ignoreCase = true) ||
+            clean.contains("Bonemerang", ignoreCase = true) ||
+            clean.contains("Bow", ignoreCase = true)
+    }
+
     internal fun terminatorUltimateFromMeta(
         itemId: String,
         displayName: String,
         enchantLevels: Map<String, Int>,
         loreLines: List<String>,
+        isVanillaBow: Boolean = false,
     ): Pair<String, String>? {
-        val isTerm = itemId.equals("TERMINATOR", ignoreCase = true) ||
-            displayName.noControlCodes.contains("Terminator", ignoreCase = true)
-        if (!isTerm) return null
+        if (!isBowLike(itemId, displayName, isVanillaBow)) return null
         for ((key, info) in TERM_ULT_PATTERNS) {
             val lvl = enchantLevels[key] ?: continue
             if (lvl > 0) {
@@ -124,6 +153,8 @@ object ItemTweaks : Module(
                 "soul eater" -> "ultimate_soul_eater"
                 "fatal tempo" -> "ultimate_fatal_tempo"
                 "rend" -> "ultimate_rend"
+                "inferno" -> "ultimate_inferno"
+                "swarm" -> "ultimate_swarm"
                 else -> continue
             }
             val (label, color) = TERM_ULT_PATTERNS.first { it.first == key }.second
@@ -136,12 +167,29 @@ object ItemTweaks : Module(
         if (stack.isEmpty) return null
         val id = stack.itemId
         val name = stack.hoverName.string
+        val isVanillaBow = stack.`is`(Items.BOW) || stack.`is`(Items.CROSSBOW)
+        if (!isBowLike(id, name, isVanillaBow)) return null
         val enchObj = stack.customData.getCompoundOrEmpty("enchantments")
-        val enchMap = HashMap<String, Int>(4)
+        val enchMap = HashMap<String, Int>(6)
         for ((key, _) in TERM_ULT_PATTERNS) {
             enchObj.getInt(key).ifPresent { enchMap[key] = it }
         }
-        return terminatorUltimateFromMeta(id, name, enchMap, stack.loreString)
+        return terminatorUltimateFromMeta(id, name, enchMap, stack.loreString, isVanillaBow)
+    }
+
+    @JvmStatic
+    fun drawHotbarBadge(graphics: net.minecraft.client.gui.GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
+        if (!enabled || !termEnchantTag || stack.isEmpty) return
+        val (_, badge) = terminatorUltimate(stack) ?: return
+        val font = mc.font
+        graphics.pose().pushMatrix()
+        try {
+            graphics.pose().translate(x + 0.5f, y + 0.5f)
+            graphics.pose().scale(0.55f, 0.55f)
+            graphics.text(font, badge, 0, 0, 0xFFFFFFFF.toInt(), true)
+        } finally {
+            graphics.pose().popMatrix()
+        }
     }
 
     private fun toRoman(n: Int): String = when (n) {

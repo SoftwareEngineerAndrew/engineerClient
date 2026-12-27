@@ -3309,4 +3309,197 @@ class FeaturesTest {
             ms.columnsScale.value = prevScale
         }
     }
+
+    @Test
+    fun sharedApiProxyDiscoveryAndPrecedence() {
+        val hd = adm.ec.utils.network.hypixelapi.HypixelData
+        val prevOverride = hd.apiBaseUrl
+        val prevDiscovered = hd.discoveredProxyUrl
+        val prevKey = hd.apiKey
+        val prevGui = adm.ec.features.impl.render.ClickGUIModule.hypixelApiUrl
+        try {
+            hd.apiBaseUrl = ""
+            adm.ec.features.impl.render.ClickGUIModule.hypixelApiUrl = ""
+            hd.discoveredProxyUrl = "https://shared.example.workers.dev"
+            hd.apiKey = ""
+            assertEquals("https://shared.example.workers.dev", hd.effectiveProxyUrl())
+            assertEquals("shared", hd.effectiveProxySource())
+            assertTrue(hd.isConfigured())
+
+            hd.apiBaseUrl = "https://custom.example.workers.dev"
+            assertEquals("https://custom.example.workers.dev", hd.effectiveProxyUrl())
+            assertEquals("override", hd.effectiveProxySource())
+
+            assertEquals(5 * 60 * 1000L, adm.ec.utils.network.hypixelapi.RequestUtils.SUMMARY_TTL_MS)
+            assertEquals(2 * 60 * 1000L, adm.ec.utils.network.hypixelapi.RequestUtils.SECRETS_TTL_MS)
+        } finally {
+            hd.apiBaseUrl = prevOverride
+            hd.discoveredProxyUrl = prevDiscovered
+            hd.apiKey = prevKey
+            adm.ec.features.impl.render.ClickGUIModule.hypixelApiUrl = prevGui
+        }
+    }
+
+    @Test
+    fun bowUltimateBadgesWorkAcrossAllBows() {
+        val juju = com.engineerclient.skyblock.ItemTweaks.terminatorUltimateFromMeta(
+            itemId = "JUJU_SHORTBOW",
+            displayName = "§dJuju Shortbow",
+            enchantLevels = mapOf("ultimate_soul_eater" to 5),
+            loreLines = emptyList(),
+        )
+        assertNotNull(juju)
+        assertEquals("§d§l[Soul Eater V]", juju.first)
+        assertEquals("§dSE", juju.second)
+
+        val lastBreath = com.engineerclient.skyblock.ItemTweaks.terminatorUltimateFromMeta(
+            itemId = "LAST_BREATH",
+            displayName = "§6Last Breath",
+            enchantLevels = emptyMap(),
+            loreLines = listOf("§d§lDuplex V§9, Power VII"),
+        )
+        assertNotNull(lastBreath)
+        assertEquals("§c§l[Duplex V]", lastBreath.first)
+        assertEquals("§cDP", lastBreath.second)
+
+        assertTrue(com.engineerclient.skyblock.ItemTweaks.enabled, "ItemTweaks should be enabled by default for bow tags")
+    }
+
+    @Test
+    fun betterPartyFinderDupeDetectionAndClearHiding() {
+        val bpf = adm.ec.features.dungeon.BetterPartyFinder
+        val detected = bpf.detectOwnClassFromLore(listOf("Dungeon Class", "Currently Selected: Archer"))
+        assertEquals(adm.ec.skyblock.DungeonClass.ARCHER, detected)
+
+        val listing = bpf.parseListingLines(
+            loreLines = listOf(
+                "Catacombs Level Required: 35",
+                "Members:",
+                " Alice: Archer (38)",
+                " Bob: Mage (39)",
+            ),
+            ownClass = adm.ec.skyblock.DungeonClass.ARCHER,
+            ignoreCata = false,
+            ignoreClass = false,
+            ignoreOwn = false,
+        )
+        assertNotNull(listing)
+        assertFalse(listing.canJoin, "Dupe Archer listing must not be joinable")
+        assertTrue(bpf.resolveListingHighlightArgb(listing.canJoin, showUnjoinable = false) == null)
+        assertNotNull(bpf.resolveListingHighlightArgb(canJoin = true, showUnjoinable = false))
+
+        assertFalse(bpf.shouldShowStatsHud(inDungeons = true), "PF HUD must hide inside dungeons/clear")
+    }
+
+    @Test
+    fun storagePreviewKeyParsingAndHeaderRoundTrip() {
+        val sp = com.engineerclient.skyblock.StoragePreview
+        assertEquals("ec:3" to "Ender Chest #3", sp.parseContainerKey("Ender Chest (Page 3/9)"))
+        assertEquals("bp:12" to "Backpack #12", sp.parseContainerKey("§6Jumbo Backpack§8 (Slot #12)"))
+        assertEquals("ec:2" to "Ender Chest #2", sp.parseStorageIconKey("§aEnder Chest Page 2"))
+        assertEquals("bp:4" to "Backpack #4", sp.parseStorageIconKey("§eBackpack Slot 4"))
+        val raw = sp.encodeRawSnapshot("Backpack #4", 5, emptyList())
+        assertEquals("Backpack #4" to 5, sp.decodeRawSnapshotHeader(raw))
+    }
+
+    @Test
+    fun secretCounterSyncsGreenRoomAndDoorHighlightFiltersCurrentRoom() {
+        val room = adm.ec.skyblock.DungeonRoom(
+            name = "TestRoom",
+            data = adm.ec.skyblock.RoomData(name = "TestRoom", type = adm.ec.skyblock.RoomType.NORMAL, secrets = 3),
+        )
+        room.foundSecrets = 1
+        room.checkmark = adm.ec.skyblock.MapCheckmark.GREEN
+        com.engineerclient.dungeon.SecretCounter.setCountForTest(1 to 3)
+        com.engineerclient.dungeon.SecretCounter.syncCurrentRoomCheckmark(room)
+        assertEquals(3 to 3, com.engineerclient.dungeon.SecretCounter.getCountForTest())
+        assertEquals(3, room.foundSecrets)
+
+        val dh = adm.ec.features.dungeon.DoorHighlight
+        assertFalse(
+            dh.shouldRenderDoorBox(
+                inCurrentRoom = false,
+                opened = false,
+                predicted = false,
+                type = adm.ec.skyblock.DoorType.WITHER,
+                runOpen = true,
+                onlyCurrent = true,
+            ),
+            "Doors outside current room must not render when Only Current Room is enabled",
+        )
+        assertTrue(
+            dh.shouldRenderDoorBox(
+                inCurrentRoom = true,
+                opened = false,
+                predicted = false,
+                type = adm.ec.skyblock.DoorType.WITHER,
+                runOpen = true,
+                onlyCurrent = true,
+            ),
+        )
+    }
+
+    @Test
+    fun mapDecorationsStayStableAndNoPartySwapOnMissingLiveEntity() {
+        val tracker = adm.ec.features.map.DungeonMapItemTracker
+        val decs = listOf(
+            adm.ec.features.map.DungeonMapItemTracker.RawDecoration(-80, -80, 0, false),
+            adm.ec.features.map.DungeonMapItemTracker.RawDecoration(40, 40, 4, false),
+        )
+        val w0 = tracker.decorationToWorld(-80, -80, 0, 12, 12, 16)
+        val w1 = tracker.decorationToWorld(40, 40, 4, 12, 12, 16)
+        val matched = tracker.matchDecorationsToParty(
+            decorations = decs,
+            livingMates = listOf("Alpha", "Beta"),
+            livePositions = emptyMap(),
+            lastKnown = mapOf(
+                "alpha" to (w1.first to w1.second),
+                "beta" to (w0.first to w0.second),
+            ),
+            startX = 12,
+            startZ = 12,
+            roomSize = 16,
+        )
+        assertEquals(w1.first, matched.getValue("Alpha").worldX, 0.01)
+        assertEquals(w0.first, matched.getValue("Beta").worldX, 0.01)
+    }
+
+    @Test
+    fun tickTimersLightningDevArrowsHitboxesAndTeammateHighlight() {
+        com.engineerclient.dungeon.TickTimers.resetForTest()
+        com.engineerclient.dungeon.TickTimers.handleChatForTest(com.engineerclient.dungeon.F7Boss.STORM_START)
+        com.engineerclient.dungeon.TickTimers.handleChatForTest("[BOSS] Storm: ENERGY HEED MY CALL!")
+        assertNotNull(com.engineerclient.dungeon.TickTimers.gigaTicksLeftForTest())
+
+        com.engineerclient.devices.DevArrows.restart()
+        com.engineerclient.devices.DevArrows.applyTargetTransitionForTest(2, oldWasEmerald = false, newIsEmerald = true, newIsBlue = false)
+        assertEquals(2, com.engineerclient.devices.DevArrows.targetPositionForTest())
+        com.engineerclient.devices.DevArrows.applyTargetTransitionForTest(2, oldWasEmerald = false, newIsEmerald = false, newIsBlue = true)
+        assertTrue(com.engineerclient.devices.DevArrows.isMarkedForTest(2))
+        assertEquals(-1, com.engineerclient.devices.DevArrows.targetPositionForTest())
+
+        assertEquals(
+            2,
+            com.engineerclient.terminals.P3Terminals.resolveLiveSection(
+                chat = 0, doneBound = 0, inP3 = true, progressRunning = true, progressSection = 2, doorSec = 1, coreOpened = false,
+            ),
+        )
+        assertEquals(
+            1,
+            com.engineerclient.terminals.P3Terminals.resolveLiveSection(
+                chat = 0, doneBound = 0, inP3 = true, progressRunning = false, progressSection = 1, doorSec = 1, coreOpened = false,
+            ),
+        )
+
+        val mage = adm.ec.skyblock.DungeonPlayer(name = "TestMage", clazz = adm.ec.skyblock.DungeonClass.MAGE)
+        val expectedMage = adm.ec.features.dungeon.LeapMenu.highlightColorFor(mage)
+        assertEquals(
+            expectedMage.rgba,
+            adm.ec.features.dungeon.Highlight.resolveTeammateColor(mage, matchLeap = true).rgba,
+        )
+        assertEquals(
+            adm.ec.features.dungeon.ClassColors.mage.rgba,
+            adm.ec.features.map.SampleMapLayout.classColor("Mage"),
+        )
+    }
 }

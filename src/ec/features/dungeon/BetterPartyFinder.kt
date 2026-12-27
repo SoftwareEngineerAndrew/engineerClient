@@ -46,10 +46,12 @@ object BetterPartyFinder : Module(
     private val showLevelReq = +BooleanSetting("Show Level Req", true, desc = "Displays the required Catacombs level on listing icons.")
     private val showMissingClasses = +BooleanSetting("Show Missing Classes", true, desc = "Highlights missing classes in party listings.")
     private val showMemberCount = +BooleanSetting("Show Member Count", true, desc = "Shows the current member count (e.g. 4/5) on each listing.")
-    private val canJoinHighlight = +BooleanSetting("Can Join Highlight", true, desc = "Highlights listings that match your filter criteria.")
+    private val canJoinHighlight = +BooleanSetting("Can Join Highlight", true, desc = "Highlights joinable non-duplicate parties in green.")
+    private val highlightUnjoinable = +BooleanSetting("Highlight Unjoinable", false, desc = "Also tints unjoinable or duplicate-class parties in red.")
     private val ignoreCataLevel = +BooleanSetting("Ignore Cata Level", false, desc = "Ignores Catacombs level requirement when highlighting joinable parties.")
     private val ignoreClassLevel = +BooleanSetting("Ignore Class Level", false, desc = "Ignores class level requirement when highlighting joinable parties.")
     private val ignoreOwnClass = +BooleanSetting("Ignore Own Class", false, desc = "Ignores duplicate class checks for your own class.")
+    private val persistedOwnClass = +StringSetting("Detected Own Class", "", length = 24, desc = "Saved dungeon class used for duplicate checks inside Party Finder.")
     private val showMissingList = +BooleanSetting("Show Missing List", true, desc = "Appends missing class initials to the party tooltip.")
     private val tooltipCataLevel = +BooleanSetting("Tooltip Cata Level", true, desc = "Shows cached Catacombs level on player tooltips.")
     private val tooltipSecrets = +BooleanSetting("Tooltip Secrets", true, desc = "Shows cached total secrets on player tooltips.")
@@ -101,9 +103,70 @@ object BetterPartyFinder : Module(
     private val CATA_REQ_RE = Regex("""(?:Dungeon|Catacombs)\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val CLASS_REQ_RE = Regex("""Class\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val MEMBER_LINE_RE = Regex("""^\s*(\S+):\s*(Archer|Berserk|Healer|Mage|Tank)\s*\((\d+)\)""", RegexOption.IGNORE_CASE)
+    private val SELECTED_CLASS_RE = Regex("""(?:Currently Selected|Selected Class):\s*(Archer|Berserk|Healer|Mage|Tank)""", RegexOption.IGNORE_CASE)
     private val CORE_CLASSES = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
 
-    private fun currentPartySize(): Int = maxOf(PartyUtils.memberCount, lastPartySize).coerceIn(0, 5)
+    internal fun syncPartySizeFromApi(count: Int) {
+        lastPartySize = count.coerceIn(0, 5)
+    }
+
+    internal fun currentPartySize(): Int {
+        val apiCount = PartyUtils.memberCount
+        return if (PartyUtils.isInParty && apiCount > 0) apiCount.coerceIn(0, 5)
+        else maxOf(apiCount, lastPartySize).coerceIn(0, 5)
+    }
+
+    internal fun shouldShowStatsHud(inDungeons: Boolean = DungeonUtils.inDungeons): Boolean =
+        enabled && statsDisplay.value && !inDungeons && (currentPartySize() > 0 || lastJoinedName.isNotEmpty())
+
+    internal fun effectiveOwnClass(): DungeonClass {
+        val cur = DungeonUtils.currentDungeonPlayer.clazz
+        if (cur in CORE_CLASSES) return cur
+        val last = DungeonUtils.lastKnownClass
+        if (last in CORE_CLASSES) return last
+        val saved = DungeonClass.fromName(persistedOwnClass.value)
+        return if (saved in CORE_CLASSES) saved else DungeonClass.UNKNOWN
+    }
+
+    internal fun detectOwnClassFromLore(lines: List<String>): DungeonClass? {
+        for (line in lines) {
+            SELECTED_CLASS_RE.find(line)?.groupValues?.get(1)?.let { name ->
+                val cls = DungeonClass.fromName(name)
+                if (cls in CORE_CLASSES) return cls
+            }
+        }
+        return null
+    }
+
+    internal fun detectOwnClassFromMenu(screen: AbstractContainerScreen<*>): DungeonClass {
+        val menu = screen.menu ?: return effectiveOwnClass()
+        val start = 45
+        val end = minOf(menu.slots.size, 54)
+        for (idx in start until end) {
+            val stack = menu.getSlot(idx).item
+            if (stack.isEmpty) continue
+            val lines = ArrayList<String>(stack.loreString.size + 1)
+            lines.add(stack.hoverName.string.noControlCodes)
+            for (l in stack.loreString) lines.add(l.noControlCodes)
+            val found = detectOwnClassFromLore(lines)
+            if (found != null) {
+                if (DungeonUtils.lastKnownClass != found || !persistedOwnClass.value.equals(found.name, ignoreCase = true)) {
+                    DungeonUtils.lastKnownClass = found
+                    persistedOwnClass.value = found.name
+                    slotEpochCounter++
+                }
+                return found
+            }
+        }
+        return effectiveOwnClass()
+    }
+
+    internal fun resolveListingHighlightArgb(canJoin: Boolean, showUnjoinable: Boolean = highlightUnjoinable.value): Int? =
+        when {
+            canJoin -> 0x8055FF55.toInt()
+            showUnjoinable -> 0x80FF5555.toInt()
+            else -> null
+        }
 
     private fun isPartyFinderMenu(screen: AbstractContainerScreen<*>): Boolean {
         val title = screen.title.string.noControlCodes
@@ -131,9 +194,8 @@ object BetterPartyFinder : Module(
             bossPhase = BossPhase.ALL,
             enabledWhen = { enabled && statsDisplay.value },
             stateHash = {
-                if (!enabled || !statsDisplay.value) return@HudElement 0L
+                if (!shouldShowStatsHud()) return@HudElement 0L
                 val size = currentPartySize()
-                if (size == 0 && lastJoinedName.isEmpty()) return@HudElement 0L
                 val s = statsCache[lastJoinedName.lowercase()]
                 var h = size.toLong()
                 h = h * 31L + lastJoinedName.hashCode()
@@ -174,16 +236,17 @@ object BetterPartyFinder : Module(
 
             override fun epoch(screen: AbstractContainerScreen<*>): Long {
                 if (!enabled || !isPartyFinderMenu(screen)) return 0L
+                val own = detectOwnClassFromMenu(screen)
                 var e = slotEpochCounter
                 e = e * 31L + (if (canJoinHighlight.value) 1 else 0)
-                e = e * 31L + (if (showLevelReq.value) 2 else 0)
-                e = e * 31L + (if (showMemberCount.value) 4 else 0)
-                e = e * 31L + (if (showMissingClasses.value) 8 else 0)
-                e = e * 31L + (if (ignoreCataLevel.value) 16 else 0)
-                e = e * 31L + (if (ignoreClassLevel.value) 32 else 0)
-                e = e * 31L + (if (ignoreOwnClass.value) 64 else 0)
-                e = e * 31L + DungeonUtils.lastKnownClass.ordinal
-                e = e * 31L + DungeonUtils.currentDungeonPlayer.clazz.ordinal
+                e = e * 31L + (if (highlightUnjoinable.value) 2 else 0)
+                e = e * 31L + (if (showLevelReq.value) 4 else 0)
+                e = e * 31L + (if (showMemberCount.value) 8 else 0)
+                e = e * 31L + (if (showMissingClasses.value) 16 else 0)
+                e = e * 31L + (if (ignoreCataLevel.value) 32 else 0)
+                e = e * 31L + (if (ignoreClassLevel.value) 64 else 0)
+                e = e * 31L + (if (ignoreOwnClass.value) 128 else 0)
+                e = e * 31L + own.ordinal
                 return e
             }
 
@@ -194,11 +257,12 @@ object BetterPartyFinder : Module(
                 out: SlotPlan.Deco,
             ) {
                 if (!enabled || stack.isEmpty || !isPartyFinderMenu(screen)) return
-                val info = parseListing(stack) ?: return
+                val own = detectOwnClassFromMenu(screen)
+                val info = parseListing(stack, own) ?: return
 
                 if (canJoinHighlight.value) {
-                    val fillCol = if (info.canJoin) 0x9055FF55.toInt() else 0x90FF5555.toInt()
-                    out.fill(0, 0, 16, 16, fillCol)
+                    val fillCol = resolveListingHighlightArgb(info.canJoin, highlightUnjoinable.value)
+                    if (fillCol != null) out.fill(0, 0, 16, 16, fillCol)
                 }
                 if (showLevelReq.value && info.cataReq > 0) {
                     out.textOver("${info.cataReq}", 0.5f, 0.5f, 0.6f, 0xFFFFFF55.toInt())
@@ -290,7 +354,7 @@ object BetterPartyFinder : Module(
 
     internal fun parseListingLines(
         loreLines: List<String>,
-        ownClass: DungeonClass = DungeonUtils.currentDungeonPlayer.clazz.takeIf { it in CORE_CLASSES } ?: DungeonUtils.lastKnownClass,
+        ownClass: DungeonClass = effectiveOwnClass(),
         ignoreCata: Boolean = ignoreCataLevel.value,
         ignoreClass: Boolean = ignoreClassLevel.value,
         ignoreOwn: Boolean = ignoreOwnClass.value,
@@ -325,9 +389,9 @@ object BetterPartyFinder : Module(
         return ListingInfo(cataReq, classReq, members, missing, canJoin)
     }
 
-    private fun parseListing(stack: ItemStack): ListingInfo? {
+    private fun parseListing(stack: ItemStack, ownClass: DungeonClass = effectiveOwnClass()): ListingInfo? {
         val lore = stack.loreString.map { it.noControlCodes }
-        return parseListingLines(lore)
+        return parseListingLines(lore, ownClass = ownClass)
     }
 
     private fun fetchAndCheck(playerName: String, kickAllowed: Boolean) {

@@ -172,6 +172,7 @@ object Panel : Menu {
         subScroll = subScroll.coerceIn(0, maxScroll)
         val hasScroll = totalH > viewH
         val rowW = if (hasScroll) rw - 5 else rw
+        var hoveredTitle = ""
         var hoveredDesc = ""
         val q = query.trim()
 
@@ -180,7 +181,10 @@ object Panel : Menu {
             for (row in rowsList) {
                 if (y + SUB_H > listTop && y < listBot) {
                     val hov = inside(mx, my, rx, maxOf(y, listTop), rx + rowW, minOf(y + SUB_H, listBot))
-                    if (hov) hoveredDesc = InlineSettings.descriptionOf(row)
+                    if (hov) {
+                        hoveredTitle = InlineSettings.titleOf(row)
+                        hoveredDesc = InlineSettings.descriptionOf(row)
+                    }
                     val hi = q.isNotEmpty() && when (row) {
                         is InlineSettings.Row.Ec -> row.setting.name.contains(q, ignoreCase = true)
                         is InlineSettings.Row.Kit -> row.setting.label.contains(q, ignoreCase = true)
@@ -202,6 +206,9 @@ object Panel : Menu {
         c.fill(rx, fy, rx + rw, fy + 1, th.border)
         if (hoveredDesc.isNotEmpty()) {
             c.text(fit(c, hoveredDesc, rw - 4), rx + 2, fy + 3, th.dim)
+        }
+        if (hoveredTitle.isNotEmpty() && c.width(hoveredTitle) > rowW / 2 - 8) {
+            InlineSettings.drawTooltip(c, hoveredTitle, hoveredDesc, mx, my, px + pw + 16, py + ph + 16, th)
         }
     }
 
