@@ -80,6 +80,7 @@ object Visibility : Module(
     category = Category.RENDER,
     description = "Screen effects, clutter, menus, sidebar, chat and tab list tweaks.",
     key = null,
+    toggled = true,
 ) {
     private val screenDropdown by DropdownSetting("Screen", desc = "Overlays, fog, light, dark mode, sky and items.")
     private val noVignette by BooleanSetting("No Vignette", false, desc = "No dark screen edges.").withDependency { screenDropdown }
@@ -89,7 +90,7 @@ object Visibility : Module(
     private val hideInventoryEffects by BooleanSetting("Hide Inventory Effects", false, desc = "Hides the potion effects in your inventory screen.").withDependency { screenDropdown }
     private val noFog by BooleanSetting("No Fog", false, desc = "No world fog; water, blindness and darkness fog stay.").withDependency { screenDropdown }
     private val noLavaFog by BooleanSetting("No Lava Fog", true, desc = "Removes the orange fog wash when your camera dips into lava (e.g. Goldor).").withDependency { screenDropdown }
-    private val fullbright by BooleanSetting("Fullbright", false, desc = "Everything fully lit.").withDependency { screenDropdown }
+    private val fullbright by BooleanSetting("Fullbright", true, desc = "Everything fully lit.").withDependency { screenDropdown }
     private val noTextShadow by BooleanSetting("No Text Shadow", false, desc = "Text is drawn without its shadow.").withDependency { screenDropdown }
     private val fixObfuscated by BooleanSetting("Fix Obfuscated Text", false, desc = "Scrambled text keeps its width instead of jittering.").withDependency { screenDropdown }
     private val noPaneHighlight by BooleanSetting("No Glass Pane Highlight", false, desc = "No hover highlight on unnamed glass panes in menus.").withDependency { screenDropdown }
@@ -240,7 +241,7 @@ object Visibility : Module(
     private val chatDropdown by DropdownSetting("Chat", desc = "Chat history, stacking, copying and hiding.")
     private val removeLimit by BooleanSetting("Remove Chat Limit", false, desc = "Keeps more than vanilla's 100 chat lines.").withDependency { chatDropdown }
     private val maxMessages by NumberSetting("Max Messages", 10000, 100..10000, 100, desc = "How many lines the chat keeps; high values slow chat resizing.").withDependency { chatDropdown && removeLimit }
-    private val compactChat by BooleanSetting("Compact Chat", false, desc = "A message repeated within the last 100 replaces its older copy, with a count.").withDependency { chatDropdown }
+    private val compactChat by BooleanSetting("Compact Chat", true, desc = "A message repeated within the last 100 replaces its older copy, with a count.").withDependency { chatDropdown }
     private val hideEmpty by BooleanSetting("Hide Empty Messages", false, desc = "Drops chat lines with nothing but spaces.").withDependency { chatDropdown }
     private val compactHoppity by BooleanSetting("Compact Hoppity Messages", true, desc = "Joins the two lines of a Hoppity rabbit find into one.").withDependency { chatDropdown }
     private val copyChat by BooleanSetting("Copy On Right Click", true, desc = "Right click a chat message to copy it, shift for one line.").withDependency { chatDropdown }
@@ -805,7 +806,11 @@ object Visibility : Module(
         val prev = stacks.remove(key)
         var count = 1
         if (prev != null) {
-            val i = (0 until minOf(STACK_RANGE, all.size)).firstOrNull { all[it].content() === prev.first }
+            val prevText = prev.first.string
+            val i = (0 until minOf(STACK_RANGE, all.size)).firstOrNull {
+                val c = all[it].content()
+                c === prev.first || c.string == prevText
+            }
             if (i != null) {
                 val old = all.removeAt(i)
                 lines.removeIf { it.parent() === old }

@@ -12,6 +12,7 @@ import adm.ec.features.map.DungeonMapItemTracker
 import adm.ec.settings.RenderableSetting.Companion.withDependency
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
+import adm.ec.settings.impl.SelectorSetting
 import adm.ec.skyblock.DoorType
 import adm.ec.skyblock.DungeonDoor
 import adm.ec.skyblock.DungeonScan
@@ -40,7 +41,14 @@ object DoorHighlight : Module(
     category = Category.DUNGEON,
     description = "Highlights wither, blood, and normal dungeon doors with tracers and key alerts.",
 ) {
+    enum class DoorStyle(private val label: String) {
+        GLASS("Glass"), FILLED_OUTLINE("Solid & Outline"), OUTLINE("Outline");
+        override fun toString() = label
+    }
+
     private val announceKeySpawn = +BooleanSetting("Announce Key Spawn", true, desc = "Announces in party chat when a Wither or Blood Key spawns.")
+    private val doorStyle = +SelectorSetting("Door Style", DoorStyle.GLASS, desc = "How highlighted doors are drawn. Glass renders sleek translucent tinted glass panes.")
+    private val doorThroughWalls = +BooleanSetting("Doors Through Walls", false, desc = "Shows highlighted doors through walls.")
     private val doorHighlightColor = +ColorSetting("Door Highlight Color", Color(255, 255, 255, 0.8f), allowAlpha = true, desc = "Fallback color for highlighted doors.")
     private val openableDoorColor = +ColorSetting("Openable Door Color", Color(85, 255, 85, 0.85f), allowAlpha = true, desc = "Color for a Wither or Blood door when you hold its key.")
     private val witherColor = +ColorSetting("Wither Color", Color(40, 40, 40, 0.85f), allowAlpha = true, desc = "Color for locked Wither doors.")
@@ -75,6 +83,12 @@ object DoorHighlight : Module(
     private val redTerracotta by lazy { Blocks.DYED_TERRACOTTA.red() }
 
     private fun doorKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
+
+    internal fun renderDoorFillAlpha(baseAlpha: Float, style: DoorStyle = doorStyle.value): Float = when (style) {
+        DoorStyle.GLASS -> (baseAlpha * 0.28f).coerceIn(0.16f, 0.34f)
+        DoorStyle.FILLED_OUTLINE -> (baseAlpha * 0.4f).coerceIn(0f, 1f)
+        DoorStyle.OUTLINE -> 0f
+    }
 
     internal fun shouldRenderDoorBox(
         inCurrentRoom: Boolean,
@@ -197,10 +211,19 @@ object DoorHighlight : Module(
 
                 // Exact 3x4x3 door block volume centered at (d.x + 0.5, 71.0, d.z + 0.5).
                 val box = AABB(d.x - 1.0, d.y, d.z - 1.0, d.x + 2.0, d.y + 4.0, d.z + 2.0)
-                renderBoundingBox(box, color, BoxStyle.FILLED_OUTLINE, lineWidth = 2f, depth = false)
+                val depth = !doorThroughWalls.value
+                when (doorStyle.value) {
+                    DoorStyle.GLASS -> {
+                        val fillAlpha = renderDoorFillAlpha(color.alphaFloat, DoorStyle.GLASS)
+                        renderBoundingBox(box, color.withAlpha(fillAlpha), BoxStyle.FILLED, depth = depth)
+                        renderBoundingBox(box, color.withAlpha(0.92f), BoxStyle.OUTLINE, lineWidth = 1.5f, depth = depth)
+                    }
+                    DoorStyle.FILLED_OUTLINE -> renderBoundingBox(box, color, BoxStyle.FILLED_OUTLINE, lineWidth = 2f, depth = depth)
+                    DoorStyle.OUTLINE -> renderBoundingBox(box, color, BoxStyle.OUTLINE, lineWidth = 2f, depth = depth)
+                }
 
                 if (d.type == DoorType.NORMAL && normalDoorLabels.value) {
-                    drawText("§7Door", Vec3(d.x + 0.5, d.y + 4.4, d.z + 0.5), scale = 0.8f, depth = false)
+                    drawText("§7Door", Vec3(d.x + 0.5, d.y + 4.4, d.z + 0.5), scale = 0.8f, depth = depth)
                 }
             }
 

@@ -83,6 +83,7 @@ object HighlightLook {
 
     private val TANKS = listOf("Zombie Commander", "Zombie Lord", "Skeleton Lord", "Withermancer", "Super Archer")
     private val MINIS = listOf("Lost Adventurer", "Angry Archaeologist", "Frozen Adventurer")
+    private val MINI_PLAYERS = listOf("Lost Adventurer", "Frozen Adventurer", "Diamond Guy", "Angry Archaeologist", "King Midas")
 
     private val STARRED = setOf(Kind.STAR, Kind.TANK, Kind.MINI, Kind.FEL)
 
@@ -108,7 +109,8 @@ object HighlightLook {
         val clean = name.noControlCodes
         return when {
             "King Midas" in clean -> Kind.MINI
-            ('❤' in clean || '\uE010' in clean) && MINIS.any { it in clean } -> Kind.MINI
+            MINIS.any { it in clean } -> Kind.MINI
+            "Shadow Assassin" in clean -> Kind.ASSASSIN
             '\u272f' !in clean -> null
             "Fel" in clean -> Kind.FEL
             TANKS.any { it in clean } -> Kind.TANK
@@ -120,8 +122,18 @@ object HighlightLook {
     private val withermancers = NameMemo { "withermancer" in it.string.lowercase() }
 
     private fun isShadowAssassin(p: Player): Boolean =
-        p.uuid.version() == 2 && p.getItemBySlot(EquipmentSlot.FEET).`is`(Items.LEATHER_BOOTS) &&
-            p.mainHandItem.customName?.string == "Silent Death"
+        p.uuid.version() == 2 && !isDecoy(p) && (
+            p.name.string.noControlCodes.contains("Shadow Assassin", ignoreCase = true) ||
+                (p.getItemBySlot(EquipmentSlot.FEET).`is`(Items.LEATHER_BOOTS) &&
+                    (p.mainHandItem.customName?.string?.noControlCodes?.contains("Silent Death", ignoreCase = true) == true ||
+                        p.mainHandItem.hoverName.string.noControlCodes.contains("Silent Death", ignoreCase = true)))
+            )
+
+    private fun isMinibossPlayer(p: Player): Boolean {
+        if (p.uuid.version() != 2 || isDecoy(p)) return false
+        val name = p.name.string.noControlCodes
+        return MINI_PLAYERS.any { name.contains(it, ignoreCase = true) }
+    }
 
     // -> scratch box (x0..z1). Same math as renderBoundingBox + AABB.inflate/move, without allocating.
     private fun box(e: Entity, kind: Kind) {
@@ -166,12 +178,16 @@ object HighlightLook {
     private fun under(tag: Entity, m: Entity?): Boolean =
         m is LivingEntity && m !is ArmorStand && m.isAlive && (m !is Player || m !== mc.player && !isDecoy(m) && DungeonUtils.dungeonTeammates.none { it.name == m.name.string }) && abs(m.x - tag.x) < 1.5 && abs(m.z - tag.z) < 1.5 && tag.y - m.y in -1.0..4.5
 
-    // Mobs come in packs: nearest mob/nearby id often a neighbour; only take one surely the tag's.
-    private fun mobUnder(level: ClientLevel, tag: ArmorStand, offset: Int): Entity? {
+    // Mobs come in packs: nearest mob/nearby id often a neighbour; prefer direct id offset, then nearest matching entity.
+    private fun mobUnder(level: ClientLevel, tag: ArmorStand, offset: Int, kind: Kind = Kind.STAR): Entity? {
         val own = level.getEntity(tag.id - offset)
         if (own != null && under(tag, own)) return own
         if (own is LivingEntity && own !is ArmorStand) return null
-        return level.getEntities(tag, tag.boundingBox.inflate(1.5, 4.5, 1.5)) { under(tag, it) && unclaimed(it) }.singleOrNull()
+        val candidates = level.getEntities(tag, tag.boundingBox.inflate(1.5, 4.5, 1.5)) { under(tag, it) && unclaimed(it) }
+        if (kind == Kind.MINI || kind == Kind.ASSASSIN) {
+            candidates.filterIsInstance<Player>().minByOrNull { it.distanceToSqr(tag) }?.let { return it }
+        }
+        return candidates.minByOrNull { it.distanceToSqr(tag) }
     }
 
     private fun unclaimed(e: Entity) = e.id !in found || seeded.containsKey(e.id)
@@ -201,13 +217,16 @@ object HighlightLook {
                 if (claimedTags.containsKey(e.id)) return
                 val kind = e.customName?.let { kinds[e, it] }
                 if (kind == null) { pending.remove(e.id); return }
-                val mob = mc.level?.let { mobUnder(it, e, offsetOf(e, kind)) }
+                val mob = mc.level?.let { mobUnder(it, e, offsetOf(e, kind), kind) }
                 if (mob == null) {
                     pending[e.id] = e to kind
                     if (rescanning) missed.add(e.id)
                 } else { claim(e, mob, kind); pending.remove(e.id) }
             }
-            is Player -> if (isShadowAssassin(e)) found[e.id] = e to Kind.ASSASSIN
+            is Player -> when {
+                isShadowAssassin(e) -> found[e.id] = e to Kind.ASSASSIN
+                isMinibossPlayer(e) -> found[e.id] = e to Kind.MINI
+            }
             is Bat -> if (DungeonUtils.inClear && e.health in BAT_HEALTHS) found[e.id] = e to Kind.BAT
             is WitherBoss -> if (DungeonUtils.inBoss && e.health != 300f && !e.isInvisible && Witherborn.isBoss(e)) found[e.id] = e to Kind.WITHER
             else -> {}
@@ -239,7 +258,7 @@ object HighlightLook {
             val (tag, kind) = it.next()
             if (tag.isRemoved) { it.remove(); continue }
             if (tag.id in missed) continue
-            val mob = mobUnder(level, tag, offsetOf(tag, kind)) ?: continue
+            val mob = mobUnder(level, tag, offsetOf(tag, kind), kind) ?: continue
             claim(tag, mob, kind)
             it.remove()
         }

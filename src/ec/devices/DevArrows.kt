@@ -9,6 +9,7 @@ import adm.ec.utils.modMessage
 import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.terminals.P3Progress
 import adm.ec.skyblock.DungeonUtils
 import adm.ec.skyblock.M7Phases
 import net.minecraft.core.BlockPos
@@ -81,6 +82,9 @@ object DevArrows {
     internal fun isMarkedForTest(index: Int): Boolean = index in 0 until TARGETS && markedPositions[index]
     internal fun targetPositionForTest(): Int = targetPosition
 
+    internal fun shouldRenderForTest(inP3: Boolean, inRoom: Boolean, completed: Boolean): Boolean =
+        inP3 && inRoom && !completed
+
     fun install() {
         on<BlockUpdateEvent>(gate = adm.ec.events.core.GateState.F7) {
             val i = targetAt(pos)
@@ -102,8 +106,17 @@ object DevArrows {
             }
         }
 
+        on<TickEvent.End>(gate = GateState.F7) {
+            val phase = DungeonUtils.getF7Phase()
+            if ((phase == M7Phases.P1 || phase == M7Phases.P4 || phase == M7Phases.P5) &&
+                (markedPositions.any { it } || targetPosition >= 0)
+            ) {
+                restart()
+            }
+        }
+
         on<RenderExtractEvent>(gate = adm.ec.events.core.GateState.F7) {
-            if (!inP3) return@on
+            if (!inP3 || !isPlayerInRoom || isDeviceComplete) return@on
             // depthCheck setting means "Marked blocks show through walls" -> disable depth test when true.
             val depth = !Devices.depthCheck
             val aimsShown = showAims
@@ -130,10 +143,13 @@ object DevArrows {
         }
 
         on<LevelEvent.Load> { restart() }
+        on<LevelEvent.Unload> { restart() }
+        on<P3Progress.Core> { restart() }
 
         on<MessageEvent.Chat>(chat = adm.ec.events.core.ChatKeys.contains(" completed a device! (")) {
-            if (isDeviceComplete || !text.contains(" completed a device! (") || !inP3 || !isPlayerInRoom) return@on
-            if (deviceCompleteRegex.find(text)?.groupValues?.get(1) == mc.player?.name?.string) onComplete("Chat")
+            if (isDeviceComplete || !text.contains(" completed a device! (") || !inP3) return@on
+            val who = deviceCompleteRegex.find(text)?.groupValues?.get(1)
+            if (who == mc.player?.name?.string || isPlayerInRoom || P3Progress.section == 4) onComplete("Chat")
         }
 
         // gate F7: inP3 needs getF7Phase() == P3

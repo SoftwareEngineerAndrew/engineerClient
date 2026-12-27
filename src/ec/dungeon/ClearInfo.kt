@@ -27,6 +27,7 @@ object ClearInfo : Module(
     key = null,
     category = Category.DUNGEON,
     description = "Map info, score times, room alerts, end of run stats and the clear breakdown.",
+    toggled = true,
 ) {
     private val mapDrop by DropdownSetting("Map Info", true, desc = "Score, secrets and the missing bonus, as LCM shows them.")
     val mapInfo by BooleanSetting("Enable Map Info", true, desc = "The 300 alert, portal highlight and the HUD.").withDependency { mapDrop }
@@ -64,7 +65,7 @@ object ClearInfo : Module(
     val secretsDone by BooleanSetting("Secrets Done", true, desc = "When your cleared room turns green.").withDependency { roomDrop && roomAlerts }
     val alertStyle by SelectorSetting("Alert Style", RoomAlerts.Style.TITLE, desc = "A title, or the screen's edges glowing in the alert's color.").withDependency { roomDrop && roomAlerts }
     val displayTime by NumberSetting("Display Time", 0.5, 0.1..3.0, 0.1, desc = "How long the alert stays.", unit = "s").withDependency { roomDrop && roomAlerts }
-    val keyRooms by SelectorSetting("Key Rooms", RoomAlerts.Rush.NOT, desc = "Key rooms are the ones next to a wither or blood door.").withDependency { roomDrop && roomAlerts }
+    val keyRooms by SelectorSetting("Key Rooms", RoomAlerts.Rush.ANY, desc = "Key rooms are the ones next to a wither or blood door.").withDependency { roomDrop && roomAlerts }
     val noBlood by BooleanSetting("No Blood Room", false, desc = "No alert for the blood room.").withDependency { roomDrop && roomAlerts }
     val clearedColor by ColorSetting("Cleared Color", Colors.WHITE, false, desc = "Room cleared with secrets left.").withDependency { roomDrop && roomAlerts }
     val allDoneColor by ColorSetting("Cleared All Color", Colors.MINECRAFT_GREEN, false, desc = "Room cleared with every secret found.").withDependency { roomDrop && roomAlerts }

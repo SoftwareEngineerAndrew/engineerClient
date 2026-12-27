@@ -28,7 +28,11 @@ object F7Boss {
     const val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."
     const val STORM_ENRAGED = "⚠ Storm is enraged! ⚠"
     const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
-    val STORM_LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
+    val STORM_LIGHTNING = setOf(
+        "[BOSS] Storm: ENERGY HEED MY CALL!",
+        "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!",
+        "[BOSS] Storm: THUNDER, LET ME BE YOUR CATALYST!",
+    )
     val STORM_CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
     const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
     const val GOLDOR_DEAD = "[BOSS] Goldor: ...."

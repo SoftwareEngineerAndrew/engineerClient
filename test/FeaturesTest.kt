@@ -1052,6 +1052,8 @@ class FeaturesTest {
         }
     }
 
+    private object GateStateTestEvent : adm.ec.events.core.Event
+
     @Test
     fun gateStateFiltersListenersAndFiresOnOpened() {
         val owner = Any()
@@ -1061,19 +1063,19 @@ class FeaturesTest {
         try {
             adm.ec.events.core.GateState.setMaskForTest(0L)
             adm.ec.events.core.GateState.onOpened { openedSeen = openedSeen or it }
-            owner.on<adm.ec.events.TickEvent.End>(gate = adm.ec.events.core.GateState.F7_P3) { hits++ }
+            owner.on<GateStateTestEvent>(gate = adm.ec.events.core.GateState.F7_P3) { hits++ }
 
-            assertFalse(adm.ec.events.core.EventBus.hasListeners(adm.ec.events.TickEvent.End::class.java))
-            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.End)
+            assertFalse(adm.ec.events.core.EventBus.hasListeners(GateStateTestEvent::class.java))
+            adm.ec.events.core.EventBus.post(GateStateTestEvent)
             assertEquals(0, hits)
 
             adm.ec.events.core.GateState.setMaskForTest(adm.ec.events.core.GateState.DUNGEON or adm.ec.events.core.GateState.F7 or adm.ec.events.core.GateState.F7_P3)
             assertTrue((openedSeen and adm.ec.events.core.GateState.F7_P3) != 0L)
-            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.End)
+            adm.ec.events.core.EventBus.post(GateStateTestEvent)
             assertEquals(1, hits)
 
             adm.ec.events.core.GateState.setMaskForTest(0L)
-            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.End)
+            adm.ec.events.core.EventBus.post(GateStateTestEvent)
             assertEquals(1, hits)
         } finally {
             adm.ec.events.core.EventBus.removeOwner(owner)
@@ -2087,6 +2089,7 @@ class FeaturesTest {
         val prevBpfEn = bpfMod.enabled
         val prevBcEn = bcMod.enabled
         val prevSplitsEn = adm.features.splits.Splits.enabled
+        val prevBpfStats = bpfMod.statsDisplay.value
         try {
             adm.kit.menu.HudEditor.tab = adm.kit.HudPhase.BOSS
             adm.kit.menu.HudEditor.open()
@@ -2102,6 +2105,7 @@ class FeaturesTest {
             blessMod.setEnabled(true)
             invMod.setEnabled(true)
             bpfMod.setEnabled(true)
+            bpfMod.statsDisplay.value = true
             bcMod.setEnabled(true)
             adm.features.splits.Splits.enabled = true
 
@@ -2125,6 +2129,7 @@ class FeaturesTest {
             blessMod.setEnabled(prevBlessEn)
             invMod.setEnabled(prevInvEn)
             bpfMod.setEnabled(prevBpfEn)
+            bpfMod.statsDisplay.value = prevBpfStats
             bcMod.setEnabled(prevBcEn)
             adm.features.splits.Splits.enabled = prevSplitsEn
             adm.kit.menu.HudEditor.tab = prevTab
@@ -3585,5 +3590,82 @@ class FeaturesTest {
         assertEquals(0.0, cd.remainingSeconds("ICE_SPRAY_WAND", now), 1e-6)
 
         cd.clearAllForTest()
+    }
+
+    @Test
+    fun pfGlassDoorsMinibossesLightingDefaultsAndP3Gates() {
+        // PF rank-prefixed Berserker dupe detection & Party Full
+        val dupeLore = listOf(
+            "Members:",
+            "• [MVP+] Alpha: Berserker (45)",
+            "[VIP] Beta: Mage (Level 44)",
+            "Catacombs Level Required: 40",
+        )
+        val dupeInfo = adm.ec.features.dungeon.BetterPartyFinder.parseListingLines(
+            dupeLore,
+            ownClass = adm.ec.skyblock.DungeonClass.BERSERK,
+            ignoreCata = false,
+            ignoreClass = false,
+            ignoreOwn = false,
+        )
+        assertNotNull(dupeInfo)
+        assertEquals(2, dupeInfo.members.size)
+        assertFalse(dupeInfo.canJoin, "Duplicate Berserker class must mark party unjoinable")
+
+        val fullInfo = adm.ec.features.dungeon.BetterPartyFinder.parseListingLines(
+            listOf("Members:", "Party Full"),
+            ownClass = adm.ec.skyblock.DungeonClass.TANK,
+            ignoreCata = false,
+            ignoreClass = false,
+            ignoreOwn = false,
+        )
+        assertNotNull(fullInfo)
+        assertFalse(fullInfo.canJoin, "Party Full must mark listing unjoinable")
+
+        // PF stats HUD defaults off & old PartyFeature highlighter defaults off
+        assertFalse(adm.ec.features.dungeon.BetterPartyFinder.shouldShowStatsHud(inDungeons = false, inPfContext = true))
+        assertFalse(adm.features.party.PartyFeature.finderOverlay)
+
+        // Door glass fill alpha is translucent
+        val glassAlpha = adm.ec.features.dungeon.DoorHighlight.renderDoorFillAlpha(0.85f, adm.ec.features.dungeon.DoorHighlight.DoorStyle.GLASS)
+        assertTrue(glassAlpha in 0.16f..0.34f, "Expected translucent glass alpha, got $glassAlpha")
+        assertEquals(0f, adm.ec.features.dungeon.DoorHighlight.renderDoorFillAlpha(0.85f, adm.ec.features.dungeon.DoorHighlight.DoorStyle.OUTLINE), 1e-6f)
+
+        // Miniboss & Shadow Assassin kindOf matching with and without heart symbol
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.MINI, com.engineerclient.misc.HighlightLook.kindOf("§cLost Adventurer"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.MINI, com.engineerclient.misc.HighlightLook.kindOf("§cFrozen Adventurer 12M❤"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.MINI, com.engineerclient.misc.HighlightLook.kindOf("§6Angry Archaeologist"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.MINI, com.engineerclient.misc.HighlightLook.kindOf("§eKing Midas"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.ASSASSIN, com.engineerclient.misc.HighlightLook.kindOf("§5Shadow Assassin"))
+
+        // P3 terminal live section strictly suppressed outside P3 (P1/P2/P4/P5)
+        assertTrue(com.engineerclient.terminals.P3Terminals.isStrictlyNonP3Phase(adm.ec.skyblock.M7Phases.P1, adm.ec.skyblock.M7Phases.Unknown))
+        assertTrue(com.engineerclient.terminals.P3Terminals.isStrictlyNonP3Phase(adm.ec.skyblock.M7Phases.P2, adm.ec.skyblock.M7Phases.P2))
+        assertFalse(com.engineerclient.terminals.P3Terminals.isStrictlyNonP3Phase(adm.ec.skyblock.M7Phases.P3, adm.ec.skyblock.M7Phases.P3))
+        assertEquals(
+            0,
+            com.engineerclient.terminals.P3Terminals.resolveLiveSection(
+                chat = 1, doneBound = 1, inP3 = true, progressRunning = true, progressSection = 1, doorSec = 1, coreOpened = false, nonP3Phase = true,
+            ),
+        )
+
+        // DevArrows render gate and reset behavior
+        assertTrue(com.engineerclient.devices.DevArrows.shouldRenderForTest(inP3 = true, inRoom = true, completed = false))
+        assertFalse(com.engineerclient.devices.DevArrows.shouldRenderForTest(inP3 = true, inRoom = false, completed = false))
+        assertFalse(com.engineerclient.devices.DevArrows.shouldRenderForTest(inP3 = true, inRoom = true, completed = true))
+        com.engineerclient.devices.DevArrows.applyTargetTransitionForTest(4, oldWasEmerald = false, newIsEmerald = true, newIsBlue = false)
+        assertEquals(4, com.engineerclient.devices.DevArrows.targetPositionForTest())
+        com.engineerclient.devices.DevArrows.restart()
+        assertEquals(-1, com.engineerclient.devices.DevArrows.targetPositionForTest())
+        assertFalse(com.engineerclient.devices.DevArrows.isMarkedForTest(4))
+
+        // Core defaults enabled & safer defaults for lighting, P3, and i4
+        assertTrue(com.engineerclient.render.Visibility.enabled)
+        assertTrue(com.engineerclient.dungeon.ClearInfo.enabled)
+        assertTrue(adm.ec.features.dungeon.Highlight.enabled)
+        assertTrue(com.engineerclient.dungeon.TickTimers.enabled)
+        assertFalse(com.engineerclient.terminals.TerminalSection.showOtherSections)
+        assertFalse(com.engineerclient.devices.Devices.depthCheck)
+        assertFalse(adm.features.performance.Performance.lightBypass)
     }
 }

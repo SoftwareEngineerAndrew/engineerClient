@@ -70,6 +70,7 @@ object TickTimers : Module(
     category = Category.BOSS,
     description = "Timers through a run: clear, each F7 phase, Storm's pads and lightning, terminals, Necron and more.",
     key = null,
+    toggled = true,
 ) {
     private val combine by BooleanSetting("Combine Timers", true, desc = "Maxor, Storm, Term Start and Goldor share one HUD.")
     private val labels by BooleanSetting("Timer Labels", false, desc = "Names each countdown, like Giga or Purple Pad, in front of its time.")
@@ -436,7 +437,8 @@ object TickTimers : Module(
         return "${if (showPrefix && adm.ec.features.impl.render.ClickGUIModule.timerPrefixes) "$prefix " else ""}${colour(time, max)}$timeDisplay"
     }
 
-    private fun chat(message: String) {
+    private fun chat(rawMessage: String) {
+        val message = rawMessage.trim()
         // "Fool" (M7, private) skips the queue
         if (message.startsWith(STORM) && !message.startsWith(FOOL) && stormStart != null) {
             if (message in STORM_CRUSHED) crushLine(serverTicks)
@@ -474,7 +476,7 @@ object TickTimers : Module(
                     EngineerClient.chat("§aStorm died at: §e" + String.format(java.util.Locale.ROOT, "%.2f", stormDiedTicks / 20.0) + "s§a.")
                 }
             }
-            message in STORM_LIGHTNING -> {
+            STORM_LIGHTNING.any { it.equals(message, ignoreCase = true) } -> {
                 if (stormStart != null && lightningAt == null) lightningAt = serverTicks
                 if (gigaAt == null) gigaAt = serverTicks + GIGA_TOTAL
                 if (lightningWarningTitle) {

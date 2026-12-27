@@ -28,7 +28,7 @@ object Performance : Feature("performance") {
     val valueColor = colourVal("valueColor", "Value color", 0xFFFFFFFF.toInt(), visible = true)
     val dungeonCulling by toggle("dungeon culling", false)
     val framePacing by toggle("frame pacing", true)
-    val lightBypass by toggle("light bypass", true)
+    val lightBypass by toggle("light bypass", false)
 
     @JvmStatic
     fun dungeonCullingOn(): Boolean = enabled && dungeonCulling

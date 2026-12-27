@@ -13,7 +13,7 @@ public class ScreenTweaksLightmapMixin {
 
     @ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true)
     private LightmapRenderState ec$fullbright(LightmapRenderState state) {
-        if (!Visibility.INSTANCE.fullbright()) return state;
+        if (!Visibility.INSTANCE.fullbright() && !adm.features.screens.Screens.fullbrightOn()) return state;
         state.skyFactor = 1f;
         state.blockFactor = 1f;
         state.nightVisionEffectIntensity = 0f;

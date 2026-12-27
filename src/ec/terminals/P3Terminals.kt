@@ -142,6 +142,12 @@ object P3Terminals {
         return s
     }
 
+    internal fun isStrictlyNonP3Phase(phase: M7Phases, bossPhase: M7Phases): Boolean {
+        val phaseOther = phase == M7Phases.P1 || phase == M7Phases.P2 || phase == M7Phases.P4 || phase == M7Phases.P5
+        val bossOther = bossPhase == M7Phases.P1 || bossPhase == M7Phases.P2 || bossPhase == M7Phases.P4 || bossPhase == M7Phases.P5
+        return (phaseOther && bossPhase != M7Phases.P3) || (bossOther && phase != M7Phases.P3)
+    }
+
     internal fun resolveLiveSection(
         chat: Int,
         doneBound: Int,
@@ -150,8 +156,9 @@ object P3Terminals {
         progressSection: Int,
         doorSec: Int,
         coreOpened: Boolean,
+        nonP3Phase: Boolean = false,
     ): Int {
-        if (coreOpened) return 0
+        if (coreOpened || nonP3Phase) return 0
         if (chat == 0 && doneBound == 0 && !inP3) return 0
         val base = maxOf(chat, doneBound, if (progressRunning) progressSection else 0, if (inP3) 1 else 0)
         return maxOf(base, doorSec).coerceIn(1, 4)
@@ -162,10 +169,14 @@ object P3Terminals {
         val chat = TermInfo.liveSection()
         if (P3Sim.localSim) return chat
         val level = mc.level ?: return 0
+        val phase = DungeonUtils.getF7Phase()
+        val bossPhase = com.engineerclient.dungeon.F7Boss.phase
+        val nonP3 = isStrictlyNonP3Phase(phase, bossPhase)
+        if (nonP3) return 0
         var doneBound = 0
         for (i in all.indices) if (done[i]) doneBound = maxOf(doneBound, all[i].section)
-        val inP3 = DungeonUtils.getF7Phase() == M7Phases.P3 || com.engineerclient.dungeon.F7Boss.phase == M7Phases.P3 || P3Progress.running
-        return resolveLiveSection(chat, doneBound, inP3, P3Progress.running, P3Progress.section, doorSection(level), TermInfo.coreOpened)
+        val inP3 = phase == M7Phases.P3 || bossPhase == M7Phases.P3 || P3Progress.running
+        return resolveLiveSection(chat, doneBound, inP3, P3Progress.running, P3Progress.section, doorSection(level), TermInfo.coreOpened, nonP3Phase = false)
     }
 
     private val STANDS = EntityTypeTest.forClass<Entity, ArmorStand>(ArmorStand::class.java)
@@ -183,8 +194,11 @@ object P3Terminals {
 
     private fun findStands() {
         val level = mc.level
+        val phase = DungeonUtils.getF7Phase()
+        val bossPhase = com.engineerclient.dungeon.F7Boss.phase
         tracking = level != null && inFight() && (P3Sim.inSim ||
-            !TermInfo.coreOpened && (TermInfo.liveSection() != 0 || P3Progress.running || DungeonUtils.getF7Phase() == M7Phases.P3 || com.engineerclient.dungeon.F7Boss.phase == M7Phases.P3))
+            (!TermInfo.coreOpened && !isStrictlyNonP3Phase(phase, bossPhase) &&
+                (TermInfo.liveSection() != 0 || P3Progress.running || phase == M7Phases.P3 || bossPhase == M7Phases.P3)))
         if (!tracking) { for (s in stands) s.clear(); return }
         for (i in all.indices) {
             stands[i].clear()

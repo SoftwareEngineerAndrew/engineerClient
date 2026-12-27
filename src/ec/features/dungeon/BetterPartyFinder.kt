@@ -3,6 +3,8 @@ package adm.ec.features.dungeon
 import adm.ec.AdmMod
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
+import adm.ec.events.TickEvent
+import adm.ec.events.core.GateState
 import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
@@ -14,6 +16,8 @@ import adm.ec.settings.impl.StringSelectorSetting
 import adm.ec.settings.impl.StringSetting
 import adm.ec.skyblock.DungeonClass
 import adm.ec.skyblock.DungeonUtils
+import adm.ec.skyblock.Island
+import adm.ec.skyblock.LocationUtils
 import adm.ec.skyblock.PartyUtils
 import adm.ec.utils.handlers.schedule
 import adm.ec.utils.loreString
@@ -57,7 +61,7 @@ object BetterPartyFinder : Module(
     private val tooltipSecrets = +BooleanSetting("Tooltip Secrets", true, desc = "Shows cached total secrets on player tooltips.")
     private val tooltipMagicalPower = +BooleanSetting("Tooltip Magical Power", true, desc = "Shows cached Magical Power on player tooltips.")
     private val tooltipPB = +BooleanSetting("Tooltip PB", true, desc = "Shows cached floor personal best on player tooltips.")
-    private val statsDisplay = +BooleanSetting("Stats display", true, desc = "Shows a summary HUD of recent Party Finder stats.")
+    internal val statsDisplay = +BooleanSetting("Stats display", false, desc = "Shows a summary HUD of recent Party Finder stats.")
     private val joinTitle = +BooleanSetting("Join Title", true, desc = "Displays a title when a player joins your party.")
     private val partyFullTitle = +BooleanSetting("Party Full Title", true, desc = "Displays a title when your party reaches 5/5 members.")
     private val sendKickLine = +BooleanSetting("Send Kick Line", false, desc = "Prints the reason when auto-kick removes a player.")
@@ -102,8 +106,8 @@ object BetterPartyFinder : Module(
     private val PARTY_WITH_RE = Regex("""^You'll be partying with:\s*(.+)$""", RegexOption.IGNORE_CASE)
     private val CATA_REQ_RE = Regex("""(?:Dungeon|Catacombs)\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val CLASS_REQ_RE = Regex("""Class\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
-    private val MEMBER_LINE_RE = Regex("""^\s*(\S+):\s*(Archer|Berserk|Healer|Mage|Tank)\s*\((\d+)\)""", RegexOption.IGNORE_CASE)
-    private val SELECTED_CLASS_RE = Regex("""(?:Currently Selected|Selected Class):\s*(Archer|Berserk|Healer|Mage|Tank)""", RegexOption.IGNORE_CASE)
+    private val MEMBER_LINE_RE = Regex("""^\s*(?:[•\-\*]\s*)?(?:\[[^\]]+\]\s*)?([A-Za-z0-9_]{1,16})\s*:\s*(Archer|Berserk(?:er)?|Healer|Mage|Tank)\s*\((?:Level\s+)?(\d+)\)""", RegexOption.IGNORE_CASE)
+    private val SELECTED_CLASS_RE = Regex("""(?:Currently Selected|Selected Class|Your Class|Selected|Class):\s*(Archer|Berserk(?:er)?|Healer|Mage|Tank)""", RegexOption.IGNORE_CASE)
     private val CORE_CLASSES = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
 
     internal fun syncPartySizeFromApi(count: Int) {
@@ -116,8 +120,15 @@ object BetterPartyFinder : Module(
         else maxOf(apiCount, lastPartySize).coerceIn(0, 5)
     }
 
-    internal fun shouldShowStatsHud(inDungeons: Boolean = DungeonUtils.inDungeons): Boolean =
-        enabled && statsDisplay.value && !inDungeons && (currentPartySize() > 0 || lastJoinedName.isNotEmpty())
+    internal fun isInPfOrDungeonHub(): Boolean =
+        runCatching { mc.gui.screen() }.getOrNull()?.let { it is AbstractContainerScreen<*> && isPartyFinderMenu(it) } == true ||
+            LocationUtils.currentArea == Island.DungeonHub
+
+    internal fun shouldShowStatsHud(
+        inDungeons: Boolean = DungeonUtils.inDungeons,
+        inPfContext: Boolean? = null,
+    ): Boolean =
+        enabled && statsDisplay.value && !inDungeons && (inPfContext ?: isInPfOrDungeonHub()) && (currentPartySize() > 0 || lastJoinedName.isNotEmpty())
 
     internal fun effectiveOwnClass(): DungeonClass {
         val cur = DungeonUtils.currentDungeonPlayer.clazz
@@ -128,10 +139,13 @@ object BetterPartyFinder : Module(
         return if (saved in CORE_CLASSES) saved else DungeonClass.UNKNOWN
     }
 
+    private fun normalizeDungeonClass(raw: String): DungeonClass =
+        DungeonClass.fromName(if (raw.equals("Berserker", ignoreCase = true)) "Berserk" else raw)
+
     internal fun detectOwnClassFromLore(lines: List<String>): DungeonClass? {
         for (line in lines) {
             SELECTED_CLASS_RE.find(line)?.groupValues?.get(1)?.let { name ->
-                val cls = DungeonClass.fromName(name)
+                val cls = normalizeDungeonClass(name)
                 if (cls in CORE_CLASSES) return cls
             }
         }
@@ -140,9 +154,9 @@ object BetterPartyFinder : Module(
 
     internal fun detectOwnClassFromMenu(screen: AbstractContainerScreen<*>): DungeonClass {
         val menu = screen.menu ?: return effectiveOwnClass()
-        val start = 45
-        val end = minOf(menu.slots.size, 54)
-        for (idx in start until end) {
+        val size = minOf(menu.slots.size, 54)
+        val searchOrder = (45 until size) + (0 until minOf(45, size))
+        for (idx in searchOrder) {
             val stack = menu.getSlot(idx).item
             if (stack.isEmpty) continue
             val lines = ArrayList<String>(stack.loreString.size + 1)
@@ -282,6 +296,16 @@ object BetterPartyFinder : Module(
             // Keep party size across dungeon <-> hub transfers; only reset on actual party leave/disband.
         }
 
+        on<TickEvent.End>(gate = GateState.DUNGEON) {
+            if (!DungeonUtils.inDungeons) return@on
+            val cur = DungeonUtils.currentDungeonPlayer.clazz
+            if (cur in CORE_CLASSES && (DungeonUtils.lastKnownClass != cur || !persistedOwnClass.value.equals(cur.name, ignoreCase = true))) {
+                DungeonUtils.lastKnownClass = cur
+                persistedOwnClass.value = cur.name
+                slotEpochCounter++
+            }
+        }
+
         on<MessageEvent> {
             val clean = text.noControlCodes.trim()
             PARTY_WITH_RE.matchEntire(clean)?.let { m ->
@@ -377,11 +401,13 @@ object BetterPartyFinder : Module(
             CLASS_REQ_RE.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { classReq = it }
             MEMBER_LINE_RE.find(line)?.let { m ->
                 members.add(m.groupValues[1])
-                takenClasses.add(DungeonClass.fromName(m.groupValues[2]))
+                takenClasses.add(normalizeDungeonClass(m.groupValues[2]))
             }
             if (line.contains("Complete previous floor first", ignoreCase = true)) canJoin = false
-            if (!ignoreCata && line.contains("Requires Catacombs", ignoreCase = true)) canJoin = false
-            if (!ignoreClass && line.contains("Requires", ignoreCase = true) && line.contains("Class", ignoreCase = true)) canJoin = false
+            if (line.contains("Party Full", ignoreCase = true)) canJoin = false
+            if (!ignoreCata && (line.contains("Requires Catacombs", ignoreCase = true) || line.contains("You need Catacombs", ignoreCase = true))) canJoin = false
+            if (!ignoreClass && ((line.contains("Requires", ignoreCase = true) && line.contains("Class", ignoreCase = true)) || line.contains("Requires a higher", ignoreCase = true))) canJoin = false
+            if (!ignoreCata && !ignoreClass && line.contains("You do not meet", ignoreCase = true)) canJoin = false
         }
         if (members.size >= 5) canJoin = false
         if (!ignoreOwn && ownClass in CORE_CLASSES && ownClass in takenClasses) canJoin = false

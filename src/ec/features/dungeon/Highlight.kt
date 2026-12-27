@@ -30,6 +30,7 @@ object Highlight : Module(
     name = "Highlight",
     category = Category.DUNGEON,
     description = "Highlights starred mobs, minibosses, bats, Shadow Assassins, Fels, Withers, teammates, and dungeon keys.",
+    toggled = true,
 ) {
     val highlightKeys = +BooleanSetting("Highlight Keys", true, desc = "Highlights dropped Wither and Blood keys.")
     val keyColor = +ColorSetting("Key Color", Colors.MINECRAFT_AQUA, allowAlpha = true, desc = "Color for Wither/Blood key boxes.")

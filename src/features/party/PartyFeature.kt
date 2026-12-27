@@ -13,7 +13,7 @@ import net.minecraft.world.inventory.Slot
 
 object PartyFeature : Feature("party") {
     val rosterHud by toggle("Party roster HUD", false, moveable = true)
-    val finderOverlay by toggle("Party Finder highlight", true)
+    val finderOverlay by toggle("Party Finder highlight", false)
 
     init {
         hudElement(
@@ -48,7 +48,7 @@ object PartyFeature : Feature("party") {
 
     @JvmStatic
     fun extractSlot(screen: AbstractContainerScreen<*>, g: GuiGraphicsExtractor, slot: Slot) {
-        if (!enabled || !finderOverlay) return
+        if (!enabled || !finderOverlay || ecOn("better party finder")) return
         if (slot.container === Minecraft.getInstance().player?.inventory) return
         val title = TextPlain.strip(screen.title.string)
         if (!title.contains("Party Finder", ignoreCase = true)) return

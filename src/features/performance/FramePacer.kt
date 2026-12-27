@@ -30,7 +30,8 @@ object FramePacer {
     fun pacingOn(): Boolean = Performance.enabled && Performance.framePacing
 
     @JvmStatic
-    fun lightBypassOn(): Boolean = Performance.enabled && Performance.lightBypass && Screens.fullbrightOn()
+    fun lightBypassOn(): Boolean = Performance.enabled && Performance.lightBypass &&
+        (com.engineerclient.render.Visibility.fullbright() || Screens.fullbrightOn())
 
     @JvmStatic
     fun asyncCompileOn(): Boolean = Performance.enabled && Performance.framePacing

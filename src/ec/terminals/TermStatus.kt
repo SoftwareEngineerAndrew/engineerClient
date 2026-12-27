@@ -2,6 +2,7 @@ package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
 import adm.ec.events.core.GateState
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.practice.TermInfo
 import adm.ec.events.EntityEvent
@@ -96,8 +97,17 @@ object TermStatus {
         return g.line("§5Section: §f$n")
     }
 
+    private fun fallbackProgress(): Pair<Int, Int>? {
+        if (DungeonUtils.getF7Phase() != M7Phases.P3 && !P3Progress.running) return null
+        val done = terminals + levers + (if (device) 1 else 0)
+        val total = if (P3Progress.section == 2) 8 else 7
+        return done to total
+    }
+
     fun drawProgress(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        val (done, total) = if (example) 3 to 7 else if (!TerminalSection.enabled) return 0 to 0 else TermInfo.sectionProgress() ?: return 0 to 0
+        val (done, total) = if (example) 3 to 7
+            else if (!TerminalSection.enabled) return 0 to 0
+            else TermInfo.sectionProgress() ?: fallbackProgress() ?: return 0 to 0
         if (!TerminalSection.colorProgress) return g.line("§a(§c$done§a/$total)")
         val c = when {
             done >= total -> "§6§l"
@@ -118,7 +128,13 @@ object TermStatus {
 
     internal fun sectionHash(enabled: Boolean): Long = if (!enabled) 0L else TermInfo.sectionNumber()?.toLong() ?: 0L
 
-    internal fun progressHash(enabled: Boolean, colorProgress: Boolean): Long = if (!enabled) 0L else TermInfo.progressHash(colorProgress)
+    internal fun progressHash(enabled: Boolean, colorProgress: Boolean): Long {
+        if (!enabled) return 0L
+        val h = TermInfo.progressHash(colorProgress)
+        if (h != 0L) return h
+        val (done, total) = fallbackProgress() ?: return 0L
+        return ((done.toLong() shl 16) or (total.toLong() shl 8) or (if (colorProgress) 2L else 1L))
+    }
 
     private fun GuiGraphicsExtractor.line(s: String): Pair<Int, Int> {
         text(s, 0, 0, Colors.WHITE, true)
@@ -155,10 +171,16 @@ object TermStatus {
             }
 
             on<RenderExtractEvent> {
+                val f7Phase = DungeonUtils.getF7Phase()
+                val bossPhase = F7Boss.phase
+                if (f7Phase != M7Phases.P3 || bossPhase == M7Phases.P1 || bossPhase == M7Phases.P2 || bossPhase == M7Phases.P4 || bossPhase == M7Phases.P5) {
+                    if (tracked.isNotEmpty()) clearTracked()
+                    return@on
+                }
                 if (!wasOn) {
                     wasOn = true
                     // stands named while Status off were never tracked
-                    if (DungeonUtils.getF7Phase() == M7Phases.P3) mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
+                    mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
                 }
                 if (tracked.isEmpty()) return@on
                 val hide = TerminalSection.hideDefaultNames
@@ -166,19 +188,30 @@ object TermStatus {
                     namesHidden = hide
                     for (stand in tracked.keys) stand.isCustomNameVisible = !hide
                 }
-                if (!TerminalSection.waypoints || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
+                if (!TerminalSection.waypoints) return@on
                 val depth = !TerminalSection.waypointsThroughWalls
                 val showDone = TerminalSection.showDoneTerminals
                 val showLever = TerminalSection.showLeverState
+                val showOthers = TerminalSection.showOtherSections
+                val live = if (showOthers) 0 else P3Terminals.liveSection()
                 val look = TerminalSection.waypointStyle
+                fun visibleStand(stand: ArmorStand, entry: StationEntry): Boolean {
+                    val kind = entry.kind
+                    if (kind.label == null || !kind.shown) return false
+                    if (kind == Kind.Lever && !showLever && entry.active) return false
+                    if (kind != Kind.Lever && entry.active && !showDone) return false
+                    if (!showOthers && kind == Kind.Terminal && live in 1..4) {
+                        val idx = P3Terminals.of(stand)
+                        if (idx >= 0 && P3Terminals.all[idx].section != live) return false
+                    }
+                    return true
+                }
                 // retained waypoint boxes (World Overlays)
                 boxLayer.drawContent(this) { batch ->
                     if (!look.box) return@drawContent
                     tracked.forEach { (stand, entry) ->
+                        if (!visibleStand(stand, entry)) return@forEach
                         val kind = entry.kind
-                        if (kind.label == null || !kind.shown) return@forEach
-                        if (kind == Kind.Lever && !showLever && entry.active) return@forEach
-                        if (kind != Kind.Lever && entry.active && !showDone) return@forEach
                         val col = when {
                             kind == Kind.Lever -> if (entry.active) TerminalSection.leverOnColor else TerminalSection.leverOffColor
                             entry.active -> TerminalSection.doneColor
@@ -189,10 +222,9 @@ object TermStatus {
                     }
                 }
                 tracked.forEach { (stand, entry) ->
+                    if (!visibleStand(stand, entry)) return@forEach
                     val kind = entry.kind
-                    val baseLabel = kind.label?.takeIf { kind.shown } ?: return@forEach
-                    if (kind == Kind.Lever && !showLever && entry.active) return@forEach
-                    if (kind != Kind.Lever && entry.active && !showDone) return@forEach
+                    val baseLabel = kind.label!!
                     val col = when {
                         kind == Kind.Lever -> if (entry.active) TerminalSection.leverOnColor else TerminalSection.leverOffColor
                         entry.active -> TerminalSection.doneColor

@@ -69,7 +69,7 @@ object Devices : Module(
     val arrowsDevice by BooleanSetting("Enable Arrows Device", true, desc = "Marks hit blocks and the target.").withDependency { arrowsDrop }
     val markedColor by ColorSetting("Marked Position", Colors.MINECRAFT_AQUA.withAlpha(0.5f), true, desc = "Blocks already hit.").withDependency { arrowsDrop }
     val targetColor by ColorSetting("Target Position", Colors.MINECRAFT_LIGHT_PURPLE.withAlpha(0.5f), true, desc = "The block to hit.").withDependency { arrowsDrop }
-    val depthCheck by BooleanSetting("Depth Check", true, desc = "Marked blocks show through walls.").withDependency { arrowsDrop }
+    val depthCheck by BooleanSetting("Depth Check", false, desc = "Marked blocks show through walls.").withDependency { arrowsDrop }
     val completeAlert by BooleanSetting("Device Complete Alert", true, desc = "An alert when the device is done.").withDependency { arrowsDrop }
     val showAimPositions by BooleanSetting("Show Aim Positions", false, desc = "Cubes where to aim (Terminator); hidden while Devgineer's i4 Aim is on.").withDependency { arrowsDrop }
     val firstAimColor by ColorSetting("First Aim Position", Colors.MINECRAFT_GREEN.withAlpha(0.5f), true, desc = "First aim.").withDependency { arrowsDrop && showAimPositions }

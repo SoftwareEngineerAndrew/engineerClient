@@ -46,7 +46,9 @@ object RoomAlerts {
     }
 
     private fun onMark(room: DungeonRoom, before: MapCheckmark?, mark: MapCheckmark) {
-        if (!ClearInfo.roomAlertsOn || !DungeonUtils.inClear || DungeonUtils.currentRoom !== room) return
+        val cur = DungeonUtils.currentRoom
+        if (!ClearInfo.roomAlertsOn || !DungeonUtils.inClear || cur == null) return
+        if (cur !== room && (cur.name.isEmpty() || cur.name != room.name)) return
         if (room.type == RoomType.FAIRY || room.type == RoomType.ENTRANCE) return
         if (ClearInfo.noBlood && room.type == RoomType.BLOOD) return
         val key = keyRoom(room)
@@ -65,7 +67,8 @@ object RoomAlerts {
             vignetteMs = (ClearInfo.displayTime * 1000).toLong()
         } else {
             val hud = mc.gui.hud
-            hud.setTimes(0, (ClearInfo.displayTime * 20).toInt().coerceAtLeast(1), 0)
+            hud.setTimes(2, (ClearInfo.displayTime * 20).toInt().coerceAtLeast(10), 4)
+            hud.setSubtitle(Component.empty())
             hud.setTitle(Component.literal(text).withColor(rgb))
         }
         ClearInfo.roomSound.play()
