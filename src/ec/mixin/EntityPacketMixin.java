@@ -10,7 +10,6 @@ import com.mojang.datafixers.util.Pair;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
@@ -47,17 +46,6 @@ public class EntityPacketMixin {
         if (entity == null) return;
         for (Pair<EquipmentSlot, ItemStack> pair : packet.getSlots()) {
             EventBus.INSTANCE.postAndCatch(new EntityEvent.SetItemSlot(entity, pair.getFirst(), pair.getSecond()));
-        }
-    }
-
-    @Inject(method = "handleMoveEntity", at = @At("TAIL"))
-    private void ec$onEntityMove(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
-        if (!PostGuard.wants(EntityEvent.Move.class)) return;
-        ClientLevel level = Minecraft.getInstance().level;
-        if (level == null) return;
-        Entity entity = packet.getEntity(level);
-        if (entity != null) {
-            EventBus.INSTANCE.postAndCatch(new EntityEvent.Move(entity, entity.position()));
         }
     }
 

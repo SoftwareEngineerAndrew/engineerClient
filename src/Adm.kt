@@ -173,6 +173,8 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("PuzzleOverlay install failed", it) }
         runCatching { com.engineerclient.misc.HighlightLook.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("HighlightLook install failed", it) }
+        runCatching { com.engineerclient.misc.Witherborn.register() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Witherborn register failed", it) }
         runCatching { com.engineerclient.misc.I4Complete }
             .onFailure { adm.ec.AdmMod.logger.warn("I4Complete init failed", it) }
         runCatching { adm.ec.features.dungeon.DungeonWaypoints.loadWaypoints() }

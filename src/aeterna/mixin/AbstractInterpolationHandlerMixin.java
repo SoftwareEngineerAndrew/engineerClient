@@ -108,6 +108,9 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
          return;
       }
       Vec3 end = path.endPosition();
+      if (adm.ec.events.core.PostGuard.wants(adm.ec.events.EntityEvent.Move.class)) {
+         adm.ec.events.core.EventBus.INSTANCE.postAndCatch(new adm.ec.events.EntityEvent.Move(this.entity, end));
+      }
       if (!this.aeterna$targetKnown || end.x != this.aeterna$targetX || end.y != this.aeterna$targetY || end.z != this.aeterna$targetZ) {
          this.aeterna$targetSetNs = System.nanoTime();
          this.aeterna$targetMeasured = false;

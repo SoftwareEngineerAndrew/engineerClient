@@ -397,20 +397,28 @@ class FormatCache(
 class NameMemo<T>(private val maxSize: Int = 256, private val compute: (Component) -> T) {
     constructor(compute: (Component) -> T, maxSize: Int) : this(maxSize, compute)
 
-    private val cache = ConcurrentHashMap<String, T>()
+    private val cache = ConcurrentHashMap<String, Any>()
 
     operator fun invoke(component: Component): T {
         val key = component.string
-        cache[key]?.let { return it }
+        val hit = cache[key]
+        if (hit != null) {
+            @Suppress("UNCHECKED_CAST")
+            return (if (hit === NULL_SENTINEL) null else hit) as T
+        }
         if (cache.size >= maxSize) cache.clear()
         val v = compute(component)
-        cache[key] = v
+        cache[key] = v ?: NULL_SENTINEL
         return v
     }
 
     operator fun get(entity: Any?, component: Component): T = invoke(component)
     fun get(component: Component): T = invoke(component)
     fun clear() = cache.clear()
+
+    private companion object {
+        val NULL_SENTINEL = Any()
+    }
 }
 
 // --- Personal bests ---

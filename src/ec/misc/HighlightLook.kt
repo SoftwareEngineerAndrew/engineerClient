@@ -16,6 +16,7 @@ import adm.ec.events.core.on
 import adm.ec.features.impl.dungeon.Highlight
 import adm.ec.utils.Color
 import adm.ec.utils.NameMemo
+import adm.ec.utils.noControlCodes
 import adm.ec.utils.render.BoxBatch
 import adm.ec.skyblock.DungeonUtils
 import net.minecraft.client.Minecraft
@@ -45,7 +46,7 @@ import net.minecraft.network.chat.Style as TextStyle
 object HighlightLook {
 
     private enum class Style { OUTLINE, FILLED, BOTH }
-    private enum class Kind { STAR, TANK, MINI, FEL, ASSASSIN, BAT, WITHER }
+    internal enum class Kind { STAR, TANK, MINI, FEL, ASSASSIN, BAT, WITHER }
     private enum class Tags(private val label: String) {
         SHOWN("Shown"), HEALTH("Health Only"), HIDDEN("Hidden");
         override fun toString() = label
@@ -103,13 +104,16 @@ object HighlightLook {
     // boxes follow mobs (interpolated every frame): instanced unit cube, one record per box per frame (World Overlays)
     private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.MOB_HIGHLIGHT, "mobs")
 
-    private fun kindOf(name: String): Kind? = when {
-        "King Midas" in name -> Kind.MINI
-        "❤" in name && MINIS.any { it in name } -> Kind.MINI
-        "✯ " !in name -> null
-        "Fel" in name -> Kind.FEL
-        TANKS.any { it in name } -> Kind.TANK
-        else -> Kind.STAR
+    internal fun kindOf(name: String): Kind? {
+        val clean = name.noControlCodes
+        return when {
+            "King Midas" in clean -> Kind.MINI
+            ('❤' in clean || '\uE010' in clean) && MINIS.any { it in clean } -> Kind.MINI
+            '\u272f' !in clean -> null
+            "Fel" in clean -> Kind.FEL
+            TANKS.any { it in clean } -> Kind.TANK
+            else -> Kind.STAR
+        }
     }
 
     private val kinds = NameMemo { kindOf(it.string) }
@@ -205,7 +209,7 @@ object HighlightLook {
             }
             is Player -> if (isShadowAssassin(e)) found[e.id] = e to Kind.ASSASSIN
             is Bat -> if (DungeonUtils.inClear && e.health in BAT_HEALTHS) found[e.id] = e to Kind.BAT
-            is WitherBoss -> if (DungeonUtils.inBoss && e.health != 300f) found[e.id] = e to Kind.WITHER
+            is WitherBoss -> if (DungeonUtils.inBoss && e.health != 300f && !e.isInvisible && Witherborn.isBoss(e)) found[e.id] = e to Kind.WITHER
             else -> {}
         }
     }
@@ -413,7 +417,7 @@ object HighlightLook {
         name.visit({ style, text -> parts += style to text; java.util.Optional.empty<Unit>() }, TextStyle.EMPTY)
         val full = parts.joinToString("") { it.second }.trimEnd()
         val cut = full.lastIndexOf(' ') + 1
-        if (cut == 0 || '❤' !in full) return@NameMemo name
+        if (cut == 0 || ('❤' !in full && '\uE010' !in full)) return@NameMemo name
         val out = Component.empty()
         var at = 0
         for ((style, text) in parts) {
@@ -434,6 +438,7 @@ object HighlightLook {
         // leaving the dungeon area with tags still loaded: each one's name / hide inputs change (Health Only, Hidden)
         mc.level?.let { level -> claimedTags.keys.forEach { id -> level.getEntity(id)?.let(io.github.aeterna.RenderStateCache::onEcTagInputsChanged) } }
         found.clear(); claimedTags.clear(); pending.clear(); tagOf.clear(); seeded.clear(); missed.clear()
+        seenArea = 0L
         MobSpawnSpots.clear()
     }
 }

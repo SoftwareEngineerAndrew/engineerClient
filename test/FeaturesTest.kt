@@ -1740,7 +1740,7 @@ class FeaturesTest {
     fun fullLegacyImportAliasesSelectorsTypeGuardsKeybindsAndSplits() {
         val highlight = adm.ec.features.dungeon.Highlight
         val prevHlEnabled = highlight.enabled
-        val prevHideNonStarred = highlight.settings.firstOrNull { it.name == "Hide Non-Starred Mobs" }
+        val prevHideNonStarred = highlight.settings.firstOrNull { it.name == "Hide Non-Starred Names" }
             ?.let { (it as adm.ec.settings.impl.BooleanSetting).value } ?: false
 
         val itemAnimMod = object : adm.ec.features.Module("Item Animations", adm.ec.features.Category.RENDER) {
@@ -1941,7 +1941,7 @@ class FeaturesTest {
 
             // Module & setting aliases + enabled state
             assertTrue(highlight.enabled)
-            assertTrue((highlight.settings.first { it.name == "Hide Non-Starred Mobs" } as adm.ec.settings.impl.BooleanSetting).value)
+            assertTrue((highlight.settings.first { it.name == "Hide Non-Starred Names" } as adm.ec.settings.impl.BooleanSetting).value)
             assertTrue(itemAnimMod.enabled && itemAnimMod.blocking.value)
             assertTrue(mapMod.enabled && mapMod.hideInBoss.value)
 
@@ -1983,7 +1983,7 @@ class FeaturesTest {
             assertEquals("best", adm.features.splits.Splits.diff.value)
         } finally {
             highlight.setEnabled(prevHlEnabled)
-            highlight.settings.firstOrNull { it.name == "Hide Non-Starred Mobs" }?.let { (it as adm.ec.settings.impl.BooleanSetting).value = prevHideNonStarred }
+            highlight.settings.firstOrNull { it.name == "Hide Non-Starred Names" }?.let { (it as adm.ec.settings.impl.BooleanSetting).value = prevHideNonStarred }
             filterSetting.value = prevFilterVal
             adm.features.keybinds.Keybinds.enabled = prevKeybindsOn
             adm.features.keybinds.Keybinds.commandBinds.clear()
@@ -2906,6 +2906,162 @@ class FeaturesTest {
             prevHides.forEach { (n, v) -> (pd.settings.first { it.name == n } as adm.ec.settings.impl.BooleanSetting).value = v }
             pd.setEnabled(prevEnabled)
             abl.reset()
+        }
+    }
+
+    @Test
+    fun nameMemoCachesNullAndHighlightLookClassifiesKinds() {
+        var calls = 0
+        val memo = adm.ec.utils.NameMemo<String?> { comp ->
+            calls++
+            if (comp.string.contains("keep")) "kept" else null
+        }
+        val missComp = net.minecraft.network.chat.Component.literal("§7Zombie 100❤")
+        val hitComp = net.minecraft.network.chat.Component.literal("keep me")
+        assertEquals(null, memo[null, missComp])
+        assertEquals(null, memo[null, missComp])
+        assertEquals(1, calls, "Expected null result to be cached")
+        assertEquals("kept", memo[null, hitComp])
+        assertEquals("kept", memo[null, hitComp])
+        assertEquals(2, calls)
+        memo.clear()
+        assertEquals(null, memo[null, missComp])
+        assertEquals(3, calls)
+
+        // HighlightLook.kindOf handles formatting codes, PUA heart, and non-starred mobs without throwing.
+        val hl = com.engineerclient.misc.HighlightLook
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.STAR, hl.kindOf("§6✯ §cZombie Soldier §e1.2M§c❤"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.STAR, hl.kindOf("§6✯§rSkeleton"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.TANK, hl.kindOf("§6✯ Withermancer §a500k\uE010"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.FEL, hl.kindOf("§6✯ Fel §a2M❤"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.MINI, hl.kindOf("§cLost Adventurer §a5M\uE010"))
+        assertEquals(com.engineerclient.misc.HighlightLook.Kind.MINI, hl.kindOf("§cKing Midas §a10M❤"))
+        assertEquals(null, hl.kindOf("§cZombie Grunt §a120k❤"))
+        assertEquals(null, hl.kindOf("§bWither Key"))
+    }
+
+    @Test
+    fun highlightNonStarredClearMobNameAndConfigAlias() {
+        val hl = adm.ec.features.dungeon.Highlight
+        assertTrue(hl.settings.any { it.name == "Hide Non-Starred Names" })
+        assertFalse(hl.settings.any { it.name == "Hide Non-Starred Mobs" })
+
+        assertTrue(hl.isNonStarredClearMobName("§cZombie Grunt §a120k❤"))
+        assertTrue(hl.isNonStarredClearMobName("§cWithermancer §a500k\uE010"))
+        assertTrue(hl.isNonStarredClearMobName("§7Skeleton Master §a300k❤"))
+        assertFalse(hl.isNonStarredClearMobName("§6✯ §cZombie Grunt §a120k❤"))
+        assertFalse(hl.isNonStarredClearMobName("§cLost Adventurer §a5M❤"))
+        assertFalse(hl.isNonStarredClearMobName("§bWither Key"))
+        assertFalse(hl.isNonStarredClearMobName("§cShadow Assassin §a4M❤"))
+
+        val prevEn = hl.enabled
+        val prevVal = hl.hideNonStarred.value
+        val dir = java.nio.file.Files.createTempDirectory("ec-hl-alias-test")
+        try {
+            val admDir = dir.resolve("adm")
+            java.nio.file.Files.createDirectories(admDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """[{"name":"Highlight","enabled":true,"settings":{"Hide Non-Starred Mobs":true}}]""",
+            )
+            hl.hideNonStarred.value = false
+            hl.setEnabled(false)
+            adm.ec.features.ModuleManager.register(hl)
+            adm.features.admmeta.ImportFeature.importLegacyConfig(dir)
+            assertTrue(hl.enabled)
+            assertTrue(hl.hideNonStarred.value)
+        } finally {
+            hl.hideNonStarred.value = prevVal
+            hl.setEnabled(prevEn)
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun terracottaTimerTracksFlowerPotUpdatesAndGiantsReset() {
+        net.minecraft.SharedConstants.tryDetectVersion()
+        net.minecraft.server.Bootstrap.bootStrap()
+        val tt = adm.ec.features.boss.TerracottaTimer
+        val prevEn = tt.enabled
+        val prevFloor = adm.line.Run.floor
+        try {
+            tt.setEnabled(true)
+            tt.resetForTest()
+            adm.line.Core.read(1, adm.line.SessionLocation("m6", "SKYBLOCK", null, "dungeon", "The Catacombs"))
+            adm.line.Run.start("m6")
+            adm.line.Run.floorIs("F6")
+            adm.line.Phases.reached("boss", 10, 1000L, true)
+
+            val pos = net.minecraft.core.BlockPos(10, 68, 20)
+            val potState = net.minecraft.world.level.block.Blocks.FLOWER_POT.defaultBlockState()
+            val airState = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()
+            adm.ec.events.core.EventBus.post(adm.ec.events.BlockUpdateEvent(pos, airState, potState))
+            assertEquals(1, tt.activePotCount())
+            assertEquals(300, tt.nextPotTicks())
+
+            // Duplicate update for the same pot does not double-count.
+            adm.ec.events.core.EventBus.post(adm.ec.events.BlockUpdateEvent(pos, potState, potState))
+            assertEquals(1, tt.activePotCount())
+
+            // Server tick decrements countdown.
+            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+            assertEquals(299, tt.nextPotTicks())
+
+            // Reverting from flower pot removes the entry early.
+            adm.ec.events.core.EventBus.post(adm.ec.events.BlockUpdateEvent(pos, potState, airState))
+            assertEquals(0, tt.activePotCount())
+
+            // Master Mode F6 (M6) uses 240 ticks.
+            adm.line.Run.floorIs("M6")
+            adm.ec.events.core.EventBus.post(adm.ec.events.BlockUpdateEvent(pos, airState, potState))
+            assertEquals(1, tt.activePotCount())
+            assertEquals(240, tt.nextPotTicks())
+
+            // Sadan giants line clears active pots and enters giants phase.
+            adm.ec.events.core.EventBus.post(
+                adm.ec.events.MessageEvent.Chat(net.minecraft.network.chat.Component.literal("[BOSS] Sadan: ENOUGH!"), false),
+            )
+            assertTrue(tt.isGiantsPhase())
+            assertEquals(0, tt.activePotCount())
+            adm.ec.events.core.EventBus.post(adm.ec.events.BlockUpdateEvent(pos, airState, potState))
+            assertEquals(0, tt.activePotCount())
+
+            // Restore floor string if needed by later test.
+            if (prevFloor.isNotEmpty()) adm.line.Run.floorIs(prevFloor)
+        } finally {
+            tt.resetForTest()
+            tt.setEnabled(prevEn)
+            adm.line.Core.reset()
+            adm.line.Run.reset()
+        }
+    }
+
+    @Test
+    fun bloodCampDefaultsToSingleBoxAndTracksMoveCountdown() {
+        val bc = adm.ec.features.dungeon.BloodCamp
+        val prevEn = bc.enabled
+        try {
+            assertFalse(bc.showPositionBox.value, "Blood Camp should draw a single predicted box by default")
+            assertNotNull(adm.kit.HudEngine.byKey("ec_blood_camp_hud.blood_camp"))
+
+            bc.setEnabled(true)
+            bc.resetForTest()
+            adm.line.Core.read(1, adm.line.SessionLocation("f7", "SKYBLOCK", null, "dungeon", "The Catacombs"))
+            adm.line.Run.start("f7")
+            adm.ec.events.core.EventBus.post(
+                adm.ec.events.MessageEvent.Chat(
+                    net.minecraft.network.chat.Component.literal("[BOSS] The Watcher: Ah, we meet again..."),
+                    false,
+                ),
+            )
+            assertEquals(adm.ec.features.dungeon.BloodCamp.MOVE_TICKS, bc.currentMoveTicks())
+            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+            assertEquals(adm.ec.features.dungeon.BloodCamp.MOVE_TICKS - 1, bc.currentMoveTicks())
+        } finally {
+            bc.resetForTest()
+            bc.setEnabled(prevEn)
+            adm.line.Core.reset()
+            adm.line.Run.reset()
         }
     }
 }

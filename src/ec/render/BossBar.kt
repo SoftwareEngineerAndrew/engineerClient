@@ -77,11 +77,16 @@ object BossBar : Module(
     }
 
     @JvmStatic
-    fun hidesAny(): Boolean = enabled && hideOthers && !DungeonUtils.inBoss && !LocationUtils.isCurrentArea(Island.Kuudra)
+    fun hidesAny(): Boolean =
+        (enabled && hideOthers && !DungeonUtils.inBoss && !LocationUtils.isCurrentArea(Island.Kuudra)) ||
+            adm.ec.features.dungeon.BloodCamp.hidesWatcherBarActive()
 
     // Hypixel names Watcher's bar in clear; any other bar there or off a boss = ad/event.
     @JvmStatic
-    fun hides(event: BossEvent): Boolean = !DungeonUtils.inClear || "The Watcher" !in event.name.string
+    fun hides(event: BossEvent): Boolean {
+        if (adm.ec.features.dungeon.BloodCamp.hidesWatcherBar(event)) return true
+        return enabled && hideOthers && (!DungeonUtils.inClear || "The Watcher" !in event.name.string)
+    }
 
     @JvmStatic
     fun draw(g: GuiGraphicsExtractor, x: Int, y: Int, event: BossEvent) {

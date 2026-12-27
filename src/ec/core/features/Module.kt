@@ -467,7 +467,7 @@ object ModuleManager {
             "disable in boss" to "Hide In Boss",
         ),
         "highlight" to mapOf(
-            "hide non-starred names" to "Hide Non-Starred Mobs",
+            "hide non-starred mobs" to "Hide Non-Starred Names",
         ),
         "chunk culling" to mapOf(
             "chunk culling" to "Culling HUD",
@@ -836,6 +836,7 @@ object ModuleManager {
                                 if (s is Saving) {
                                     val elem = settingsObj.get(s.name)
                                         ?: (if (s.name == "Sword Blocking (1.8)") settingsObj.get("Old Blocking") else null)
+                                        ?: (if (s.name == "Hide Non-Starred Names") settingsObj.get("Hide Non-Starred Mobs") else null)
                                         ?: continue
                                     runCatching { s.read(elem) }
                                         .onFailure { AdmMod.logger.warn("Bad EC setting {}.{}", mod.name, s.name) }

@@ -1,6 +1,6 @@
 package adm.ec.features.boss
 
-import adm.ec.events.EntityEvent
+import adm.ec.events.BlockUpdateEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
 import adm.ec.events.RenderExtractEvent
@@ -15,20 +15,25 @@ import adm.ec.utils.noControlCodes
 import adm.ec.utils.render.drawText
 import adm.ec.utils.render.textDim
 import adm.ec.utils.toFixed
-import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.level.block.FlowerPotBlock
 import net.minecraft.world.phys.Vec3
-import java.util.concurrent.CopyOnWriteArrayList
 
 object TerracottaTimer : Module(
     name = "Terracotta Timer",
     category = Category.BOSS,
-    description = "Shows F6/M6 terracotta respawn countdown timers.",
+    description = "Displays the time until F6/M6 terracottas respawn.",
 ) {
-    private data class RespawnEntry(val pos: Vec3, var ticksLeft: Int)
+    private class Pot(val key: Long, val label: Vec3, @Volatile var ticks: Int) {
+        var shownTicks = -1
+        var text = ""
+    }
 
-    private val entries = CopyOnWriteArrayList<RespawnEntry>()
-    private var phaseActive = false
-    private var phaseTicksLeft = 0
+    // Written by block updates on the client thread and counted down on the network thread, so swapped whole.
+    @Volatile
+    private var pots = emptyArray<Pot>()
+
+    @Volatile
+    private var giants = false
 
     private val hud = hudElement(
         name = "Terracotta Timer",
@@ -41,15 +46,16 @@ object TerracottaTimer : Module(
         val txt = if (example) {
             "§6Terracotta: §e11.4s"
         } else {
-            if (!phaseActive && entries.isEmpty()) return@hudElement 0 to 0
-            val next = entries.minOfOrNull { it.ticksLeft } ?: phaseTicksLeft
+            val current = pots
+            if (current.isEmpty()) return@hudElement 0 to 0
+            val next = current.minOfOrNull { it.ticks } ?: 0
             if (next <= 0) return@hudElement 0 to 0
             val color = when {
                 next <= 40 -> "§c"
-                next <= 100 -> "§e"
+                next <= 100 -> "§6"
                 else -> "§a"
             }
-            "§6Terracotta: $color${(next / 20.0).toFixed(1)}s §7(${entries.size})"
+            "§6Terracotta: $color${(next / 20.0).toFixed(1)}s §7(${current.size})"
         }
         var dim = 0 to 0
         g.drawAtHud(this) {
@@ -65,66 +71,61 @@ object TerracottaTimer : Module(
         on<LevelEvent.Load> { resetState() }
         on<LevelEvent.Unload> { resetState() }
 
-        on<MessageEvent.Chat> {
-            if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(6)) return@on
-            val clean = text.noControlCodes.trim()
-            if (clean.contains("[BOSS] Sadan:", ignoreCase = true)) {
-                when {
-                    clean.contains("So you managed to get past", ignoreCase = true) ||
-                        clean.contains("wake", ignoreCase = true) ||
-                        clean.contains("Terracotta", ignoreCase = true) -> {
-                        phaseActive = true
-                        phaseTicksLeft = respawnDuration()
-                    }
-                    clean.contains("Giants", ignoreCase = true) ||
-                        clean.contains("You did it. I understand now", ignoreCase = true) -> {
-                        resetState()
-                    }
+        on<BlockUpdateEvent> {
+            if (!DungeonUtils.inBoss) return@on
+            val floor = DungeonUtils.floor ?: return@on
+            if (floor.floorNumber != 6) return@on
+            val key = pos.asLong()
+            val current = pots
+            if (updated.block is FlowerPotBlock) {
+                if (giants) return@on
+                for (p in current) if (p.key == key) return@on
+                val duration = if (floor.isMM) M6_RESPAWN_TICKS else F6_RESPAWN_TICKS
+                pots = current + Pot(key, Vec3.atCenterOf(pos), duration)
+            } else if (old.block is FlowerPotBlock) {
+                if (current.any { it.key == key }) {
+                    pots = current.filter { it.key != key }.toTypedArray()
                 }
             }
         }
 
-        on<EntityEvent.Leave> {
-            if (!phaseActive || !DungeonUtils.inBoss || !DungeonUtils.isFloor(6)) return@on
-            val mob = entity as? LivingEntity ?: return@on
-            if (!mob.name.string.noControlCodes.contains("Terracotta", ignoreCase = true)) return@on
-            entries.add(RespawnEntry(mob.position(), respawnDuration()))
-        }
-
-        on<TickEvent.End> {
-            if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(6)) {
-                if (phaseActive || entries.isNotEmpty()) resetState()
-                return@on
-            }
-            if (phaseTicksLeft > 0) phaseTicksLeft--
-            val expired = ArrayList<RespawnEntry>()
-            for (e in entries) {
-                e.ticksLeft--
-                if (e.ticksLeft <= 0) expired += e
-            }
-            if (expired.isNotEmpty()) entries.removeAll(expired.toSet())
+        on<TickEvent.Server> {
+            val current = pots
+            if (current.isEmpty()) return@on
+            var expired = 0
+            for (p in current) if (--p.ticks <= 0) expired++
+            if (expired > 0) pots = current.filter { it.ticks > 0 }.toTypedArray()
         }
 
         on<RenderExtractEvent> {
-            if (!DungeonUtils.inBoss || !DungeonUtils.isFloor(6) || entries.isEmpty()) return@on
-            for (e in entries) {
-                val sec = (e.ticksLeft / 20.0).toFixed(1)
-                val colorCode = when {
-                    e.ticksLeft <= 40 -> "§c"
-                    e.ticksLeft <= 100 -> "§e"
-                    else -> "§a"
+            val current = pots
+            if (current.isEmpty() || !DungeonUtils.inBoss || DungeonUtils.floor?.floorNumber != 6) return@on
+            for (p in current) {
+                val t = p.ticks
+                if (t <= 0) continue
+                if (t != p.shownTicks) {
+                    p.shownTicks = t
+                    val color = if (t > 100) 'a' else if (t > 40) '6' else 'c'
+                    p.text = "§$color${t / 20}.${((t % 20) * 5).toString().padStart(2, '0')}s"
                 }
-                drawText("$colorCode${sec}s", e.pos.add(0.0, 1.2, 0.0), scale = 1.25f, depth = false)
+                drawText(p.text, p.label, 2f, false)
             }
+        }
+
+        on<MessageEvent.Chat> {
+            if (text.noControlCodes.trim() != "[BOSS] Sadan: ENOUGH!" || DungeonUtils.floor?.floorNumber != 6) return@on
+            giants = true
+            pots = emptyArray()
         }
     }
 
-    private fun respawnDuration(): Int =
-        if (DungeonUtils.floor?.isMM == true) M6_RESPAWN_TICKS else F6_RESPAWN_TICKS
+    internal fun activePotCount(): Int = pots.size
+    internal fun nextPotTicks(): Int = pots.minOfOrNull { it.ticks } ?: 0
+    internal fun isGiantsPhase(): Boolean = giants
+    internal fun resetForTest() = resetState()
 
     private fun resetState() {
-        entries.clear()
-        phaseActive = false
-        phaseTicksLeft = 0
+        pots = emptyArray()
+        giants = false
     }
 }
