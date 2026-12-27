@@ -3869,4 +3869,109 @@ class FeaturesTest {
         assertTrue(rects.all { it[0] >= 0 && it[1] >= 0 && it[2] <= 427 && it[3] <= 240 })
         assertTrue(adm.ec.features.dungeon.LeapMenu.visualLook(0f) == null)
     }
+
+    @Test
+    fun tickTimersClearJoinsCombinedAndSupportsCountUpAndDown() {
+        val tt = com.engineerclient.dungeon.TickTimers
+        adm.ec.features.ModuleManager.register(tt)
+        val combineSetting = tt.settings.first { it.name == "Combine Timers" } as adm.ec.settings.impl.BooleanSetting
+        val clearOnSetting = tt.settings.first { it.name == "Clear Timer" } as adm.ec.settings.impl.BooleanSetting
+        @Suppress("UNCHECKED_CAST")
+        val clearCountSetting = tt.settings.first { it.name == "Clear Count" } as adm.ec.settings.impl.SelectorSetting<com.engineerclient.dungeon.TickTimers.ClearCount>
+        val prevEnabled = tt.enabled
+        val prevCombine = combineSetting.value
+        val prevClearOn = clearOnSetting.value
+        val prevClearCount = clearCountSetting.value
+        try {
+            adm.ec.utils.ServerUtils.reset()
+            com.engineerclient.dungeon.F7Boss.resetForTest()
+            tt.resetForTest()
+            tt.setEnabled(true)
+            combineSetting.value = true
+            clearOnSetting.value = true
+            clearCountSetting.value = com.engineerclient.dungeon.TickTimers.ClearCount.DOWN
+
+            // Combined HUD must render in BOTH Clear and Boss phases.
+            assertEquals(adm.kit.HudPhase.BOTH, tt.combinedHudPhaseForTest())
+
+            // Count Down: starts at 54.0s, ticks down, resets to 4.0s when portal spawns.
+            adm.ec.utils.ServerUtils.serverTicks = 100L
+            tt.handleChatForTest("[BOSS] The Watcher: Oh... hello?")
+            assertEquals("54.0", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 300L
+            assertEquals("44.0", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 500L
+            tt.handleChatForTest("[BOSS] The Watcher: You have proven yourself. You may pass.")
+            assertEquals("4.0", tt.combinedTextForTest()?.first)
+
+            // Count Up: starts at 0.0s, keeps counting past 50s while portal not yet open, hands off to Maxor.
+            tt.resetForTest()
+            clearCountSetting.value = com.engineerclient.dungeon.TickTimers.ClearCount.UP
+            adm.ec.utils.ServerUtils.serverTicks = 100L
+            tt.handleChatForTest("[BOSS] The Watcher: Oh... hello?")
+            assertEquals("0.0", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 350L
+            assertEquals("12.5", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 1200L
+            assertEquals("55.0", tt.combinedTextForTest()?.first)
+            adm.ec.utils.ServerUtils.serverTicks = 1220L
+            tt.handleChatForTest(com.engineerclient.dungeon.F7Boss.MAXOR_START)
+            assertEquals(null, tt.clearTextForTest())
+            assertEquals("0.00", tt.combinedTextForTest()?.first)
+        } finally {
+            adm.ec.utils.ServerUtils.reset()
+            com.engineerclient.dungeon.F7Boss.resetForTest()
+            tt.resetForTest()
+            combineSetting.value = prevCombine
+            clearOnSetting.value = prevClearOn
+            clearCountSetting.value = prevClearCount
+            tt.setEnabled(prevEnabled)
+        }
+    }
+
+    @Test
+    fun betterPartyFinderKickFromListingParsesNoteTimeAndFloor() {
+        val bpf = adm.ec.features.dungeon.BetterPartyFinder
+        val floorSetting = bpf.settings.first { it.name == "Floor" } as adm.ec.settings.impl.StringSelectorSetting
+        val mmSetting = bpf.settings.first { it.name == "Master Mode" } as adm.ec.settings.impl.BooleanSetting
+        val minPbSetting = bpf.settings.first { it.name == "Minimum PB" } as adm.ec.settings.impl.StringSetting
+        val kickFromListingSetting = bpf.settings.first { it.name == "Kick From Listing" } as adm.ec.settings.impl.BooleanSetting
+
+        val prevFloor = floorSetting.value
+        val prevMm = mmSetting.value
+        val prevMinPb = minPbSetting.value
+        val prevKickFromListing = kickFromListingSetting.value
+        try {
+            assertTrue(kickFromListingSetting.default)
+
+            assertEquals(300, bpf.parseNoteTimeSeconds("sub 5"))
+            assertEquals(300, bpf.parseNoteTimeSeconds("sub5"))
+            assertEquals(330, bpf.parseNoteTimeSeconds("Current Note: S+ sub 5:30 no dupe"))
+            assertEquals(285, bpf.parseNoteTimeSeconds("sub 4.45"))
+            assertEquals(375, bpf.parseNoteTimeSeconds("pb 06:15"))
+            assertEquals(null, bpf.parseNoteTimeSeconds("S+ no dupe cata 40"))
+            assertEquals(null, bpf.parseNoteTimeSeconds("sub 0"))
+            assertEquals(null, bpf.parseNoteTimeSeconds("sub 20"))
+
+            assertTrue(bpf.applyGroupBuilderListing("Master Mode The Catacombs", "Floor VII", "Current Note: S+ sub 5:30", notify = false))
+            assertEquals("F7", floorSetting.value)
+            assertTrue(mmSetting.value)
+            assertEquals("05:30", minPbSetting.value)
+
+            assertTrue(bpf.applyGroupBuilderListing("The Catacombs", "Floor V", "Current Note: 4:45 pb", notify = false))
+            assertEquals("F5", floorSetting.value)
+            assertFalse(mmSetting.value)
+            assertEquals("04:45", minPbSetting.value)
+
+            assertTrue(bpf.applyGroupBuilderListing("The Catacombs", "Entrance", "Current Note: chill run", notify = false))
+            assertEquals("E", floorSetting.value)
+            assertFalse(mmSetting.value)
+            assertEquals("04:45", minPbSetting.value)
+        } finally {
+            floorSetting.value = prevFloor
+            mmSetting.value = prevMm
+            minPbSetting.value = prevMinPb
+            kickFromListingSetting.value = prevKickFromListing
+        }
+    }
 }

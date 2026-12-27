@@ -5,11 +5,13 @@ import adm.ec.events.core.EventBus;
 import adm.ec.events.core.PostGuard;
 import com.engineerclient.render.Visibility;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,11 +23,12 @@ public class ParticlePacketMixin {
 
     @Inject(method = "handleParticleEvent", at = @At("HEAD"), cancellable = true)
     private void ec$onParticlePacket(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
-        if (!PostGuard.wants(ParticleEvent.class)) return;
+        if (!Minecraft.getInstance().isSameThread() || !PostGuard.wants(ParticleEvent.class)) return;
         ParticleOptions options = packet.particle();
-        String id = BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType()).toString();
+        Identifier key = BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType());
+        if (key == null) return;
         ParticleEvent event = new ParticleEvent(
-            id,
+            key.toString(),
             new Vec3(packet.x(), packet.y(), packet.z()),
             options,
             packet.overrideLimiter(),
@@ -48,9 +51,11 @@ public class ParticlePacketMixin {
     ) {
         if (Visibility.hidesExplosion(options)) return false;
         if (PostGuard.wants(ParticleEvent.class)) {
-            String id = BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType()).toString();
-            ParticleEvent event = new ParticleEvent(id, new Vec3(x, y, z), options, false, false);
-            if (EventBus.INSTANCE.postAndCatch(event)) return false;
+            Identifier key = BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType());
+            if (key != null) {
+                ParticleEvent event = new ParticleEvent(key.toString(), new Vec3(x, y, z), options, false, false);
+                if (EventBus.INSTANCE.postAndCatch(event)) return false;
+            }
         }
         return true;
     }

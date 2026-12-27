@@ -1,6 +1,7 @@
 package adm.ec.features.dungeon
 
 import adm.ec.AdmMod
+import adm.ec.events.GuiEvent
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
 import adm.ec.events.TickEvent
@@ -25,6 +26,7 @@ import adm.ec.utils.modMessage
 import adm.ec.utils.network.hypixelapi.HypixelData
 import adm.ec.utils.network.hypixelapi.RequestUtils
 import adm.ec.utils.noControlCodes
+import adm.ec.utils.romanToInt
 import adm.ec.utils.sendCommand
 import adm.ec.utils.setTitle
 import adm.kit.BossPhase
@@ -81,7 +83,7 @@ object BetterPartyFinder : Module(
     private val masterMode = +BooleanSetting("Master Mode", false, desc = "Checks Master Mode stats instead of normal floor stats.")
     private val informKicked = +BooleanSetting("Inform Kicked", true, desc = "Sends a brief party chat message explaining why a player was kicked.").withDependency { autoKick.value }
     private val minimumPB = +StringSetting("Minimum PB", "06:00", length = 12, placeholder = "mm:ss", desc = "Maximum allowed personal best time (mm:ss) before kicking.").withDependency { autoKick.value }
-    private val kickFromListing = +BooleanSetting("Kick From Listing", false, desc = "Allows kicking players directly if listed stats fail checks.").withDependency { autoKick.value }
+    private val kickFromListing = +BooleanSetting("Kick From Listing", true, desc = "Takes the floor and a time in the note from the party you list.").withDependency { autoKick.value }
     private val minimumSecrets = +NumberSetting("Minimum Secrets", 0, 0..100000, 500, desc = "Minimum required total secrets before kicking.").withDependency { autoKick.value }
     private val magicalPower = +NumberSetting("Magical Power", 0, 0..2000, 50, desc = "Minimum required Magical Power before kicking.").withDependency { autoKick.value }
     private val apiOffKick = +BooleanSetting("Api Off Kick", false, desc = "Kicks players whose SkyBlock API appears disabled.").withDependency { autoKick.value }
@@ -116,6 +118,8 @@ object BetterPartyFinder : Module(
     private val SELECTED_CLASS_RE = Regex("""(?:Currently Selected|Selected Class|Your Class|Dungeon Class|Selected|Class):\s*(Archer|Berserk(?:er)?|Healer|Mage|Tank)""", RegexOption.IGNORE_CASE)
     private val CLASS_ICON_NAME_RE = Regex("""\b(Archer|Berserk(?:er)?|Healer|Mage|Tank)\b""", RegexOption.IGNORE_CASE)
     private val CLASS_SELECTED_CHAT_RE = Regex("""You have selected the (Archer|Berserk(?:er)?|Healer|Mage|Tank) Dungeon Class!""", RegexOption.IGNORE_CASE)
+    private val NOTE_SUB_RE = Regex("""(?i)\bsub\s*(\d{1,2})(?:[:.]([0-5]\d))?\b""")
+    private val NOTE_TIME_RE = Regex("""\b(\d{1,2}):([0-5]\d)\b""")
     private val CORE_CLASSES = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
 
     internal fun syncPartySizeFromApi(count: Int) {
@@ -405,6 +409,19 @@ object BetterPartyFinder : Module(
             }
             fetchAndCheck(playerName, kickAllowed = true)
         }
+
+        on<GuiEvent.SlotClick> {
+            if (!autoKick.value || !kickFromListing.value) return@on
+            val container = screen as? AbstractContainerScreen<*> ?: return@on
+            if (!container.title.string.noControlCodes.trim().equals("Group Builder", ignoreCase = true)) return@on
+            val clicked = container.menu.slots.getOrNull(slotId)?.item?.hoverName?.string?.noControlCodes?.trim() ?: return@on
+            if (clicked.equals("Confirm Group", ignoreCase = true) ||
+                clicked.equals("Queue Party", ignoreCase = true) ||
+                clicked.equals("Update Group", ignoreCase = true)
+            ) {
+                readGroupBuilderListing(container)
+            }
+        }
     }
 
     fun decorateTooltip(stack: ItemStack, original: List<Component>): List<Component>? {
@@ -494,6 +511,71 @@ object BetterPartyFinder : Module(
         return parseListingLines(lore, ownClass = ownClass)
     }
 
+    internal fun parseNoteTimeSeconds(note: String): Int? {
+        val seconds = NOTE_SUB_RE.find(note)?.let { m ->
+            m.groupValues[1].toInt() * 60 + (m.groupValues[2].toIntOrNull() ?: 0)
+        } ?: NOTE_TIME_RE.find(note)?.let { m ->
+            m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+        } ?: return null
+        return seconds.takeIf { it in 30..900 }
+    }
+
+    internal fun applyGroupBuilderListing(
+        dungeonType: String?,
+        floorText: String?,
+        noteText: String?,
+        notify: Boolean = true,
+    ): Boolean {
+        val parsedFloor = floorText?.trim()?.let { raw ->
+            when {
+                raw.equals("Entrance", ignoreCase = true) -> "E"
+                else -> {
+                    val token = raw.replaceFirst(Regex("""(?i)^Floor\s+"""), "").trim()
+                    val num = token.toIntOrNull() ?: romanToInt(token)
+                    if (num in 1..7) "F$num" else null
+                }
+            }
+        }
+        if (parsedFloor != null) floorSetting.value = parsedFloor
+        if (parsedFloor == "E") {
+            masterMode.value = false
+        } else if (dungeonType != null) {
+            masterMode.value = dungeonType.contains("Master Mode", ignoreCase = true)
+        }
+        val noteSeconds = noteText?.let(::parseNoteTimeSeconds)
+        if (noteSeconds != null) {
+            minimumPB.value = "%02d:%02d".format(noteSeconds / 60, noteSeconds % 60)
+        }
+        val changed = parsedFloor != null || dungeonType != null || noteSeconds != null
+        if (!changed) return false
+        runCatching { adm.ec.features.ModuleManager.saveConfig() }
+        if (notify) {
+            val pbSec = parsePbSeconds(minimumPB.value)
+            val pbLabel = if (pbSec > 0) formatPb(pbSec) else minimumPB.value
+            modMessage("§aAuto Kick set to §e${activeFloorCode()}§a, PB §e$pbLabel§a.")
+        }
+        return true
+    }
+
+    private fun selectedFromGroupBuilder(screen: AbstractContainerScreen<*>, itemName: String): String? =
+        screen.menu.slots.firstOrNull {
+            it.item.hoverName.string.noControlCodes.trim().equals(itemName, ignoreCase = true)
+        }?.item?.loreString?.firstNotNullOfOrNull { line ->
+            val clean = line.noControlCodes
+            if (clean.contains("Currently Selected:", ignoreCase = true)) {
+                clean.substringAfter("Currently Selected:").trim().takeIf(String::isNotEmpty)
+            } else null
+        }
+
+    private fun readGroupBuilderListing(screen: AbstractContainerScreen<*>) {
+        val type = selectedFromGroupBuilder(screen, "Select Dungeon Type")
+        val floor = selectedFromGroupBuilder(screen, "Select Floor")
+        val note = screen.menu.slots.firstOrNull {
+            it.item.hoverName.string.noControlCodes.trim().equals("Set Group Note", ignoreCase = true)
+        }?.item?.loreString?.joinToString(" ") { it.noControlCodes }
+        applyGroupBuilderListing(type, floor, note, notify = true)
+    }
+
     private fun fetchAndCheck(playerName: String, kickAllowed: Boolean) {
         val key = playerName.lowercase()
         if (kickAllowed && kickCache.value && key in kickedPlayers && autoKick.value) {
@@ -547,9 +629,9 @@ object BetterPartyFinder : Module(
             }
         } ?: return
 
-        if (kickFromListing.value) {
-            executeKick(playerName, reason)
-        }
+        val self = runCatching { mc.user.name }.getOrNull()
+        if (self != null && PartyUtils.partyLeader != null && !PartyUtils.isLeader(self)) return
+        executeKick(playerName, reason)
     }
 
     private fun executeKick(playerName: String, reason: String) {

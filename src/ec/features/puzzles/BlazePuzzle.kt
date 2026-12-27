@@ -146,7 +146,7 @@ object BlazePuzzle {
         val player = mc.player
         val found = ArrayList<BlazeEntry>(10)
         for (entity in level.entitiesForRendering()) {
-            if (entity !is ArmorStand) continue
+            if (entity !is ArmorStand || entity.isRemoved) continue
             if (frame != null) {
                 if (!frame.contains(entity.x, entity.z)) continue
             } else if (player != null && entity.distanceToSqr(player) > 36.0 * 36.0) {
@@ -179,6 +179,7 @@ object BlazePuzzle {
     fun shouldHideBlaze(entity: Entity): Boolean {
         if (!isInRoom() || entries.isEmpty()) return false
         val target = entries.firstOrNull()?.stand ?: return false
+        if (target.isRemoved) return false
         if (entity === target) return false
         val distSq = entity.distanceToSqr(target)
         return entity is ArmorStand && entity.customName?.string?.contains("Blaze", ignoreCase = true) == true && distSq > 1.5
@@ -187,11 +188,12 @@ object BlazePuzzle {
     fun blocksWrongShot(mc: Minecraft): Boolean {
         if (!isInRoom() || entries.isEmpty()) return false
         val target = entries.firstOrNull()?.stand ?: return false
+        if (target.isRemoved) return false
         val hit = mc.hitResult as? EntityHitResult ?: return false
         val hitEntity = hit.entity
         val hitDist = hitEntity.distanceToSqr(target)
         if (hitDist <= 4.0) return false
-        return entries.drop(1).any { it.stand.distanceToSqr(hitEntity) <= 4.0 }
+        return entries.drop(1).any { !it.stand.isRemoved && it.stand.distanceToSqr(hitEntity) <= 4.0 }
     }
 
     fun render(
@@ -217,10 +219,11 @@ object BlazePuzzle {
             PuzzleDraw.box(ctx, spotBox, standingSpotColor, BoxStyle.FILLED_OUTLINE, depth = true, lineWidth = 2f)
         }
 
-        if (entries.isEmpty()) return
+        val live = entries.filter { !it.stand.isRemoved }
+        if (live.isEmpty()) return
 
-        for (i in entries.indices) {
-            val e = entries[i].stand
+        for (i in live.indices) {
+            val e = live[i].stand
             val col = when (i) {
                 0 -> firstColor
                 1 -> secondColor
@@ -244,16 +247,16 @@ object BlazePuzzle {
             }
         }
 
-        if (entries.size >= 2) {
+        if (live.size >= 2) {
             if (nextLine) {
-                val a = entries[0].stand
-                val b = entries[1].stand
+                val a = live[0].stand
+                val b = live[1].stand
                 ctx.line(a.x, a.y - 0.9, a.z, b.x, b.y - 0.9, b.z, firstColor.rgba, lineWidth, depth = false)
             }
             if (fullLine) {
-                for (i in 1 until entries.size - 1) {
-                    val a = entries[i].stand
-                    val b = entries[i + 1].stand
+                for (i in 1 until live.size - 1) {
+                    val a = live[i].stand
+                    val b = live[i + 1].stand
                     val col = if (i == 1) secondColor else thirdColor
                     ctx.line(a.x, a.y - 0.9, a.z, b.x, b.y - 0.9, b.z, col.rgba, lineWidth, depth = true)
                 }

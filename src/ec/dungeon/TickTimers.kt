@@ -72,20 +72,26 @@ object TickTimers : Module(
     key = null,
     toggled = true,
 ) {
-    private val combine by BooleanSetting("Combine Timers", true, desc = "Maxor, Storm, Term Start and Goldor share one HUD.")
+    private val combine by BooleanSetting("Combine Timers", true, desc = "Clear, Maxor, Storm, Term Start and Goldor share one HUD.")
     private val labels by BooleanSetting("Timer Labels", false, desc = "Names each countdown, like Giga or Purple Pad, in front of its time.")
-    private val combinedHud by HUD("Combined Timer", "Maxor, Storm, Term Start and Goldor timers in one place.", false, 400, 230, 2f) { example ->
+    private val combinedHud by HUD("Combined Timer", "Clear, Maxor, Storm, Term Start and Goldor timers in one place.", false, 400, 230, 2f) { example ->
         if (!combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), maxorColor)
         current()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.serverTickWhile(combine && (maxorRuns() || stormRuns() || termStartRuns() || goldorRuns())) }.withActiveWhen { combine }.withPhase(adm.kit.HudPhase.BOSS).withDependency { combine }
+    }.withStateHash { EngineerHudCache.serverTickWhile(combine && (clearRuns() || maxorRuns() || stormRuns() || termStartRuns() || goldorRuns())) }.withActiveWhen { combine }.withPhase(adm.kit.HudPhase.BOTH).withDependency { combine }
 
     private val clearDropdown by DropdownSetting("Clear", desc = "Clear Countdown and Portal Text.")
-    private val clearHud by HUD("Clear Countdown", "Counts down 54 s from blood opening to the boss; 4 s once the portal spawns.", true, 420, 200, 2f) { example ->
-        val left = if (example) 41.3 else bossTicksLeft()?.let { it / 20.0 } ?: return@HUD 0 to 0
-        val colour = when { left > 30 -> "§a"; left > 20 -> "§e"; else -> "§c" }
-        draw(tag("Clear") + colour + oneDecimal(left))
-    }.withStateHash { EngineerHudCache.serverTickWhile(bossTicksLeft() != null) }.withPhase(adm.kit.HudPhase.CLEAR).withDependency { clearDropdown }
+    private val clearOn by BooleanSetting("Clear Timer", true, desc = "Timer from blood opening to boss entry.").withDependency { clearDropdown }
+    private val clearCount by SelectorSetting("Clear Count", ClearCount.DOWN, desc = "Count down from 54 s to boss entry (4 s once the portal spawns), or count up from blood opening.").withDependency { clearDropdown && clearOn }
+    private val clearHud by HUD("Clear Countdown", "Counts down 54 s from blood opening to the boss (4 s once the portal spawns), or counts up from blood opening.", true, 420, 200, 2f) { example ->
+        if (combine) return@HUD 0 to 0
+        if (example) {
+            val sample = if (clearCount == ClearCount.UP) 12.7 else 41.3
+            return@HUD if (labels) draw(tag("Clear") + "§a" + oneDecimal(sample)) else draw(oneDecimal(sample), GREEN)
+        }
+        val (t, c) = clearText() ?: return@HUD 0 to 0
+        if (labels) draw(tag("Clear") + clearCode(c) + t) else draw(t, c)
+    }.withStateHash { EngineerHudCache.serverTickWhile(!combine && clearRuns()) }.withActiveWhen { !combine && clearOn }.withPhase(adm.kit.HudPhase.CLEAR).withDependency { clearDropdown && !combine && clearOn }
     private val portalHud by HUD("Portal Text", "\"PORTAL\" in pink for 1.8 s when the portal spawns.", true, 400, 160, 4f) { example ->
         if (!example && (!enabled || DungeonUtils.inBoss || portalUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§d§lPORTAL")
@@ -190,6 +196,11 @@ object TickTimers : Module(
     private val symbolDisplay by BooleanSetting("Display Symbol", true, desc = "Displays s or t after Fire Freeze's time.").withDependency { otherDropdown && fireFreezeHud.enabled }
     private val showPrefix by BooleanSetting("Show Prefix", true, desc = "Shows Fire Freeze's prefix.").withDependency { otherDropdown && fireFreezeHud.enabled }
 
+    enum class ClearCount(private val label: String) {
+        DOWN("Count Down"), UP("Count Up");
+        override fun toString() = label
+    }
+
     enum class GoldorCount(private val label: String) {
         PHASE("Full Phase"), DOWN("3s Down"), UP("3s Up");
         override fun toString() = label
@@ -247,6 +258,7 @@ object TickTimers : Module(
 
     private val serverTicks get() = F7Boss.ticks
     private var bossAt: Int? = null
+    private var bloodStartAt: Int? = null
     private var bloodSeen = false
     private var portalOpen = false
     private var portalUntil = 0
@@ -281,6 +293,7 @@ object TickTimers : Module(
     private val fixed = FormatCache(2) { (it.toInt() / 20f).toFixed() }
     private fun fmt(seconds: Double) = twoDecimals(seconds)
 
+    private fun clearRuns() = clearTicks() != null
     private fun maxorRuns() = maxorOn && phase == 1
     private fun stormRuns() = stormOn && phase == 2 && !stormDead
     private fun termStartRuns() = termStartOn && termStartLeft() != null
@@ -312,7 +325,24 @@ object TickTimers : Module(
         return fmt(shown) to if (mod < 1) GREEN else if (mod < 2) GOLD else RED
     }
 
-    private fun current() = maxorText() ?: stormText() ?: termStartText() ?: goldorText()
+    private fun clearText(): Pair<String, Color>? {
+        val ticks = clearTicks() ?: return null
+        val sec = ticks / 20.0
+        val color = if (clearCount == ClearCount.UP) {
+            when { sec < 24.0 -> GREEN; sec < 34.0 -> YELLOW; else -> RED }
+        } else {
+            when { sec > 30.0 -> GREEN; sec > 20.0 -> YELLOW; else -> RED }
+        }
+        return oneDecimal(sec) to color
+    }
+
+    private fun clearCode(color: Color) = when (color) {
+        GREEN -> "§a"
+        YELLOW -> "§e"
+        else -> "§c"
+    }
+
+    private fun current() = clearText() ?: maxorText() ?: stormText() ?: termStartText() ?: goldorText()
 
     // fixed-width centre (as ADM) -> HUD stable as digits change
     private fun GuiGraphicsExtractor.draw(s: String, color: Color): Pair<Int, Int> {
@@ -322,10 +352,16 @@ object TickTimers : Module(
 
     private const val WIDTH = 30
 
-    private fun bossTicksLeft(): Int? {
-        if (!enabled || DungeonUtils.inBoss) return null
-        val at = bossAt ?: return null
-        return (at - serverTicks).takeIf { it > 0 }
+    private fun clearTicks(): Int? {
+        if (!enabled || !clearOn || phase != 0 || DungeonUtils.inBoss) return null
+        return if (clearCount == ClearCount.UP) {
+            val start = bloodStartAt ?: return null
+            if (portalOpen && (bossAt == null || bossAt!! - serverTicks <= 0)) return null
+            (serverTicks - start).coerceAtLeast(0)
+        } else {
+            val at = bossAt ?: return null
+            (at - serverTicks).takeIf { it > 0 }
+        }
     }
 
     private fun left(at: Int?, total: Int): Int? {
@@ -447,12 +483,14 @@ object TickTimers : Module(
         }
         when {
             message == WATCHER_DONE -> {
+                if (bloodStartAt == null) bloodStartAt = serverTicks
                 bloodSeen = true
                 portalOpen = true
                 bossAt = serverTicks + PORTAL_TICKS
                 portalUntil = serverTicks + PORTAL_TEXT
             }
             message.startsWith(WATCHER) && !bloodSeen -> {
+                bloodStartAt = serverTicks
                 bloodSeen = true
                 bossAt = serverTicks + CAMP_TICKS + PORTAL_TICKS
             }
@@ -542,7 +580,7 @@ object TickTimers : Module(
     private fun reset() {
         stopAll()
         tacReturnAt = null; tacUsedAt = 0L
-        bossAt = null; bloodSeen = false; portalOpen = false; portalUntil = 0; coreOpen = false; exitCoreUntil = 0
+        bossAt = null; bloodStartAt = null; bloodSeen = false; portalOpen = false; portalUntil = 0; coreOpen = false; exitCoreUntil = 0
         maxorMoveAt = null; inMaxor = false; crystalsAt = null; lastHit = Int.MIN_VALUE / 2; maxorHealth = 0f
         necronDpsAt = null; gigaAt = null; breakAt = null; crushAt = null; stormLineAt = null
         stormDiedTicks = 0; stormShownUntil = 0
@@ -560,6 +598,10 @@ object TickTimers : Module(
         stormStart != null || phase == 2 || DungeonUtils.getF7Phase() == adm.ec.skyblock.M7Phases.P2
     internal fun stormDiedTicksForTest(): Int = stormDiedTicks
     internal fun gigaTicksLeftForTest(): Int? = act(gigaStrike(), gigaTotal())
+    internal fun clearTextForTest(): Pair<String, Color>? = clearText()
+    internal fun combinedTextForTest(): Pair<String, Color>? = if (combine) current() else null
+    internal fun combinedHudPhaseForTest(): adm.kit.HudPhase =
+        (settings.first { it.name == "Combined Timer" } as adm.ec.settings.impl.HUDSetting).hudPhase
 
     init {
         clearHud.enabled = true; portalHud.enabled = true

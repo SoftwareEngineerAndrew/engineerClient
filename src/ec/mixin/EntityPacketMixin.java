@@ -28,7 +28,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class EntityPacketMixin {
     @Inject(method = "handleSetEntityData", at = @At("TAIL"))
     private void ec$onEntityData(ClientboundSetEntityDataPacket packet, CallbackInfo ci) {
-        if (!PostGuard.wants(EntityEvent.SetData.class)) return;
+        if (!Minecraft.getInstance().isSameThread() || !PostGuard.wants(EntityEvent.SetData.class)) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
         Entity entity = level.getEntity(packet.id());
@@ -39,7 +39,7 @@ public class EntityPacketMixin {
 
     @Inject(method = "handleSetEquipment", at = @At("TAIL"))
     private void ec$onEntityEquipment(ClientboundSetEquipmentPacket packet, CallbackInfo ci) {
-        if (!PostGuard.wants(EntityEvent.SetItemSlot.class)) return;
+        if (!Minecraft.getInstance().isSameThread() || !PostGuard.wants(EntityEvent.SetItemSlot.class)) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
         Entity entity = level.getEntity(packet.getEntity());
@@ -51,7 +51,7 @@ public class EntityPacketMixin {
 
     @Inject(method = "handleTeleportEntity", at = @At("TAIL"))
     private void ec$onEntityTeleport(ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
-        if (!PostGuard.wants(EntityEvent.Move.class)) return;
+        if (!Minecraft.getInstance().isSameThread() || !PostGuard.wants(EntityEvent.Move.class)) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
         Entity entity = level.getEntity(packet.id());
@@ -62,25 +62,33 @@ public class EntityPacketMixin {
 
     @Inject(method = "handleTakeItemEntity", at = @At("HEAD"))
     private void ec$onTakeItem(ClientboundTakeItemEntityPacket packet, CallbackInfo ci) {
+        if (!Minecraft.getInstance().isSameThread()) return;
         if (!DungeonUtils.INSTANCE.getInDungeons() || !PostGuard.wants(SecretPickupEvent.Item.class)) return;
-        ClientLevel level = Minecraft.getInstance().level;
-        if (level == null) return;
-        Entity entity = level.getEntity(packet.getItemId());
-        if (entity instanceof ItemEntity itemEntity) {
-            EventDispatcher.INSTANCE.onSecretItemEntityRemoved(itemEntity);
+        try {
+            ClientLevel level = Minecraft.getInstance().level;
+            if (level == null) return;
+            Entity entity = level.getEntity(packet.getItemId());
+            if (entity instanceof ItemEntity itemEntity) {
+                EventDispatcher.INSTANCE.onSecretItemEntityRemoved(itemEntity);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     @Inject(method = "handleRemoveEntities", at = @At("HEAD"))
     private void ec$onRemoveEntities(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
+        if (!Minecraft.getInstance().isSameThread()) return;
         if (!DungeonUtils.INSTANCE.getInDungeons() || !PostGuard.wants(SecretPickupEvent.Bat.class)) return;
-        ClientLevel level = Minecraft.getInstance().level;
-        if (level == null) return;
-        for (int id : packet.entityIds()) {
-            Entity entity = level.getEntity(id);
-            if (entity != null) {
-                EventDispatcher.INSTANCE.onSecretBatEntityRemoved(entity);
+        try {
+            ClientLevel level = Minecraft.getInstance().level;
+            if (level == null) return;
+            for (int id : packet.entityIds()) {
+                Entity entity = level.getEntity(id);
+                if (entity != null) {
+                    EventDispatcher.INSTANCE.onSecretBatEntityRemoved(entity);
+                }
             }
+        } catch (Throwable ignored) {
         }
     }
 }
