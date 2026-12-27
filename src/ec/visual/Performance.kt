@@ -162,12 +162,17 @@ object Performance : Module(
     private var sampledPing = -1
     private var perfRenderedBucket = Long.MIN_VALUE
 
+    private fun currentPerfBucket(): Long {
+        val tick = EngineerHudCache.tickToken()
+        return if (tick > 0L) tick / 10L else System.currentTimeMillis() / 500L
+    }
+
     // Strict 2 Hz aligned snapshot (every 10 ticks) so neighbor HUD redraws never leak live FPS/ping into the draw pass.
     private fun ensurePerfSampled(bucket: Long) {
         if (bucket == sampledBucket) return
         sampledBucket = bucket
+        FrameStats.trackingActive = enabled && (show1Low || show01Low)
         if (show1Low || show01Low) {
-            FrameStats.trackingActive = true
             FrameStats.updateIfDue()
         }
         sampledTpsTenths = if (showTPS) Math.round(ServerUtils.averageTps * 10f).coerceIn(0, 200) else -1
@@ -193,7 +198,7 @@ object Performance : Module(
     }
 
     private fun refreshPerfHud(example: Boolean = false) {
-        val bucket = EngineerHudCache.tickToken() / 10L
+        val bucket = currentPerfBucket()
         if (!example || perfRenderedBucket == Long.MIN_VALUE) {
             ensurePerfSampled(bucket)
         }
@@ -397,7 +402,7 @@ object Performance : Module(
             (if (showPing) 16 else 0)
         // nothing shown: idle, no sampling
         if (mask == 0) return 0L
-        val bucket = EngineerHudCache.tickToken() / 10L
+        val bucket = currentPerfBucket()
         ensurePerfSampled(bucket)
         val nRgba = nameColor.rgba
         val vRgba = valueColor.rgba

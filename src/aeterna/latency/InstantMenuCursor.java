@@ -85,6 +85,8 @@ public final class InstantMenuCursor {
       if (w != null && w.handle() != 0L) {
          long t0 = System.nanoTime();
          InputConstants.releaseMouse(w, x, y);
+         // Re-warp after SDL3 relative mouse mode is disabled (MC 26.3 warps before exiting relative mode).
+         org.lwjgl.sdl.SDLMouse.SDL_WarpMouseInWindow(w.handle(), (float) x, (float) y);
          CursorReleaseTimer.recordDeferred(System.nanoTime() - t0);
       }
    }

@@ -295,11 +295,15 @@ object EngineerHudCache {
     }
 
     @JvmStatic
-    fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
+    fun syncClock(hudTick: Int, nowNs: Long) {
         currentHudTick = hudTick
-        // Uncapped Timers: a fresh token every engineer HUD pass (once per frame), else the Split Redraw Rate bucket
         currentFrame = if (io.github.aeterna.Tunables.hudCountUncapped) currentFrame + 1 else nowNs / io.github.aeterna.Tunables.hudCountFrameNs
         currentPackets = if (io.github.aeterna.gui.HudWaveStats.oncePerTickPackets) io.github.aeterna.gui.HudVersions.packets else 0
+    }
+
+    @JvmStatic
+    fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
+        syncClock(hudTick, nowNs)
         val screen = mc.gui.screen()
         val list = ModuleManager.hudSettingsCache
         val layout = HudDefaultLayout.layoutEpoch

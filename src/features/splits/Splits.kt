@@ -44,7 +44,7 @@ object Splits : Feature("splits", on = true) {
     val pad = numVal("pad", "Padding", 3.0, 0.0, 12.0, 1.0, hints = arrayOf("scrub"))
     val gap = numVal("gap", "Column gap", 6.0, 0.0, 24.0, 1.0, hints = arrayOf("scrub"))
     val lineGap = numVal("lineGap", "Line gap", 1.0, 0.0, 8.0, 1.0, hints = arrayOf("scrub"))
-    val shadow = toggleVal("shadow", "Shadow", true)
+    val shadow = toggleVal("shadow", "Shadow", true, visible = true)
     val bar = toggleVal("bar", "Grade bar", false)
     val background = colourVal("background", "Background", 0x00000000)
     val timeColour = colourVal("timeColour", "Time colour", 0xFFFFFFFF.toInt())
@@ -224,6 +224,7 @@ object Splits : Feature("splits", on = true) {
             brackets to "()",
             sep to "none",
             align to "split",
+            shadow to true,
             bar to true,
             background to 0x60000000,
             colourTime to true,
@@ -236,6 +237,7 @@ object Splits : Feature("splits", on = true) {
             brackets to "()",
             sep to ":",
             align to "split",
+            shadow to true,
             bar to false,
             background to 0x00000000,
             colourTime to false,
@@ -248,6 +250,7 @@ object Splits : Feature("splits", on = true) {
             brackets to "()",
             sep to ":",
             align to "left",
+            shadow to true,
             bar to false,
             background to 0x00000000,
             colourTime to false,
@@ -260,6 +263,7 @@ object Splits : Feature("splits", on = true) {
             brackets to "none",
             sep to ":",
             align to "left",
+            shadow to true,
             bar to false,
             background to 0x00000000,
             colourTime to false,
@@ -487,6 +491,7 @@ object Splits : Feature("splits", on = true) {
         val v = currentView()
         recordFinished(v)
         rebuildLive(v)
+        mainHud.invalidate()
     }
 
     private fun recordFinished(v: View) {

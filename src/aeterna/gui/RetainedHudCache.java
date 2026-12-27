@@ -611,6 +611,7 @@ public final class RetainedHudCache {
          }
       }
       GuiContentHasher.tracking = tracking;
+      com.engineerclient.hud.EngineerHudCache.syncClock(hud.getGuiTicks(), System.nanoTime());
       if (reason != BYPASS_NONE) {
          // Short bypasses (warps, loading screens, F1, HUD editor) keep every layer's pixels and key: the first active frame
          // recaptures exactly the layers whose key moved, all in that frame. Persistent bypasses (engine off, HUD Caching

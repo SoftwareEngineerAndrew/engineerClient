@@ -86,7 +86,8 @@ object MenuKeybinds : Module(
     private val petKeys get() = listOf(pet1, pet2, pet3, pet4, pet5, pet6, pet7, pet8, pet9)
 
     private val PET_TITLE_RE = Regex("""^(\(\d+/\d+\)\s*)?pets\b""")
-    private val DEFAULT_LOADOUT_SLOTS = listOf(10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23)
+    private val LOADOUT_PAGE_RE = Regex("""\((\d+)/(\d+)\)\s*loadout""", RegexOption.IGNORE_CASE)
+    internal val DEFAULT_LOADOUT_SLOTS = listOf(14, 15, 16, 23, 24, 25, 32, 33, 34, 41, 42, 43)
     private var lastClickMs = 0L
 
     internal enum class MenuKind { WARDROBE, LOADOUT, PET }
@@ -133,14 +134,39 @@ object MenuKeybinds : Module(
         }
 
         if (matchesBind(nextKey, type, code)) {
-            if (clickMatchingItem(container, "next page")) {
+            val clicked = if (kind == MenuKind.LOADOUT) {
+                val pageMatch = LOADOUT_PAGE_RE.find(title)
+                val cur = pageMatch?.groupValues?.get(1)?.toIntOrNull()
+                val total = pageMatch?.groupValues?.get(2)?.toIntOrNull()
+                if (cur != null && total != null && cur < total && 44 < container.menu.slots.size) {
+                    clickSlot(container, 44)
+                    true
+                } else {
+                    clickMatchingItem(container, "next page")
+                }
+            } else {
+                clickMatchingItem(container, "next page")
+            }
+            if (clicked) {
                 lastClickMs = now
                 return true
             }
             return false
         }
         if (matchesBind(prevKey, type, code)) {
-            if (clickMatchingItem(container, "previous page")) {
+            val clicked = if (kind == MenuKind.LOADOUT) {
+                val pageMatch = LOADOUT_PAGE_RE.find(title)
+                val cur = pageMatch?.groupValues?.get(1)?.toIntOrNull()
+                if (cur != null && cur > 1 && 17 < container.menu.slots.size) {
+                    clickSlot(container, 17)
+                    true
+                } else {
+                    clickMatchingItem(container, "previous page")
+                }
+            } else {
+                clickMatchingItem(container, "previous page")
+            }
+            if (clicked) {
                 lastClickMs = now
                 return true
             }
@@ -160,6 +186,12 @@ object MenuKeybinds : Module(
         val slot = menu.slots.getOrNull(slotIdx) ?: return false
         val stack = slot.item
         if (stack.isEmpty) return false
+        if (kind == MenuKind.LOADOUT) {
+            val path = BuiltInRegistries.ITEM.getKey(stack.item).path
+            if (path.endsWith("stained_glass_pane") || path == "barrier") return false
+            val hasEquipLore = stack.loreString.any { it.noControlCodes.lowercase().contains("click to equip") }
+            if (!hasEquipLore && slotIdx !in DEFAULT_LOADOUT_SLOTS && loadoutSlots.isBlank()) return false
+        }
 
         val equipped = isEquippedStack(stack)
         if (equipped) {
@@ -203,39 +235,18 @@ object MenuKeybinds : Module(
         val slotCount = menu.slots.size
         return when (kind) {
             MenuKind.WARDROBE -> (36 + targetIdx).takeIf { targetIdx in 0..8 && it < slotCount }
-            MenuKind.LOADOUT -> discoverLoadoutSlots(menu).getOrNull(targetIdx)?.takeIf { it in 0 until slotCount }
+            MenuKind.LOADOUT -> resolveLoadoutSlots().getOrNull(targetIdx)?.takeIf { it in 0 until slotCount }
             MenuKind.PET -> parseSlotList(petSlots).getOrNull(targetIdx)?.takeIf { it in 0 until slotCount }
         }
     }
 
-    private fun discoverLoadoutSlots(menu: AbstractContainerMenu): List<Int> {
+    internal fun resolveLoadoutSlots(): List<Int> {
         val manual = loadoutSlots.trim()
         if (manual.isNotEmpty()) {
             val parsed = parseSlotList(manual)
             if (parsed.isNotEmpty()) return parsed
         }
-        val limit = minOf(menu.slots.size, 45)
-        val candidates = ArrayList<Int>()
-        val buttonMatches = ArrayList<Int>()
-        for (i in 9 until limit) {
-            val stack = menu.slots[i].item
-            if (stack.isEmpty) continue
-            val path = BuiltInRegistries.ITEM.getKey(stack.item).path
-            if (path.endsWith("stained_glass_pane")) continue
-            candidates += i
-            val lore = stack.loreString
-            val isActionSlot = lore.any { line ->
-                val clean = line.noControlCodes.lowercase()
-                clean.contains("click to equip") || clean.contains("already equipped") ||
-                    clean.contains("equipped") || clean.contains("empty") || clean.contains("locked")
-            }
-            if (isActionSlot) buttonMatches += i
-        }
-        return when {
-            buttonMatches.isNotEmpty() && buttonMatches.size < candidates.size -> buttonMatches
-            candidates.isNotEmpty() -> candidates
-            else -> DEFAULT_LOADOUT_SLOTS
-        }
+        return DEFAULT_LOADOUT_SLOTS
     }
 
     private fun parseSlotList(csv: String): List<Int> =

@@ -64,6 +64,19 @@ object ClearInfo : Module(
     val cleared by BooleanSetting("Cleared", true, desc = "When your room gets its checkmark.").withDependency { roomDrop && roomAlerts }
     val secretsDone by BooleanSetting("Secrets Done", true, desc = "When your cleared room turns green.").withDependency { roomDrop && roomAlerts }
     val alertStyle by SelectorSetting("Alert Style", RoomAlerts.Style.TITLE, desc = "A title, or the screen's edges glowing in the alert's color.").withDependency { roomDrop && roomAlerts }
+    val roomClearedHud by HUD(
+        name = "Room Cleared",
+        desc = "Position and scale of the Room Cleared / Secrets Done alert.",
+        toggleable = false,
+        x = 180,
+        y = 110,
+        scale = 1.5f,
+    ) { example ->
+        if (!roomAlertsOn && !example) 0 to 0 else RoomAlerts.renderHud(this, example)
+    }.withStateHash { RoomAlerts.hudHash() }
+     .withActiveWhen { roomAlerts && alertStyle == RoomAlerts.Style.TITLE }
+     .withPhase(adm.kit.HudPhase.CLEAR)
+     .withDependency { roomDrop && roomAlerts && alertStyle == RoomAlerts.Style.TITLE }
     val displayTime by NumberSetting("Display Time", 0.5, 0.1..3.0, 0.1, desc = "How long the alert stays.", unit = "s").withDependency { roomDrop && roomAlerts }
     val keyRooms by SelectorSetting("Key Rooms", RoomAlerts.Rush.ANY, desc = "Key rooms are the ones next to a wither or blood door.").withDependency { roomDrop && roomAlerts }
     val noBlood by BooleanSetting("No Blood Room", false, desc = "No alert for the blood room.").withDependency { roomDrop && roomAlerts }

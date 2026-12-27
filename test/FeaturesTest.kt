@@ -159,8 +159,9 @@ class FeaturesTest {
                 """.trimIndent(),
             )
             val count = ImportFeature.importLegacyConfig(dir)
-            assertTrue(count >= 6, "Expected >=6 imported settings, got $count")
-            assertFalse(HudSettings.globalShadow.value)
+            assertTrue(count >= 5, "Expected >=5 imported settings, got $count")
+            // Legacy Visibility "Scoreboard Text Shadow" must NOT disable global HUD / Splits shadows.
+            assertEquals(prevShadow, HudSettings.globalShadow.value)
             assertFalse(Screens.cleanMenus)
             assertTrue(Performance.horizontal)
             assertFalse(Performance.showPing)
@@ -4084,8 +4085,8 @@ class FeaturesTest {
         // Livid ceiling wool coordinate is (5, 108, 43).
         assertEquals(net.minecraft.core.BlockPos(5, 108, 43), adm.ec.features.boss.LividSolver.WOOL_POS)
 
-        // SlotBinds allows thinner line widths down to 0.5 with default 1.0f.
-        assertEquals(1.0f, adm.ec.features.player.SlotBinds.lineWidth)
+        // SlotBinds allows thinner line widths down to 0.25 with default 0.75f.
+        assertEquals(0.75f, adm.ec.features.player.SlotBinds.lineWidth)
 
         // PetDisplay countText safely accepts null vanilla countText without throwing NPE.
         assertEquals(null, adm.ec.features.player.PetDisplay.countText(net.minecraft.world.item.ItemStack.EMPTY, null))
@@ -4160,5 +4161,112 @@ class FeaturesTest {
         val darkLuma = ((darkNormal shr 16) and 0xFF) + ((darkNormal shr 8) and 0xFF) + (darkNormal and 0xFF)
         val lightLuma = ((lightCleared shr 16) and 0xFF) + ((lightCleared shr 8) and 0xFF) + (lightCleared and 0xFF)
         assertTrue(lightLuma > darkLuma + 100)
+    }
+
+    @Test
+    fun batchFixesMapLoadoutPerfPetSplitsSlotBindsCursorAndRoomClearedHud() {
+        // 1. DungeonMap has no option to reveal unopened rooms or enable prediction.
+        val mapSettingNames = adm.ec.features.map.DungeonMap.settings.map { it.name.lowercase() }
+        assertFalse(mapSettingNames.any { it.contains("legit map") })
+        assertFalse(mapSettingNames.any { it.contains("prediction") })
+        assertFalse(adm.features.map.DungeonMap.settings.containsKey("mapPrediction"))
+
+        // DungeonMapItemTracker uses strict whitelists, rejects non-zero top-left, calibrates with centered Entrance door,
+        // verifies blank door neighbors, and stops on boss map overwrite.
+        val tracker = adm.ec.features.map.DungeonMapItemTracker
+        try {
+            tracker.reset()
+            val nonBlank = ByteArray(128 * 128)
+            nonBlank[0] = 30
+            assertFalse(tracker.processPixels(nonBlank))
+
+            val colors = ByteArray(128 * 128)
+            fun fillRect(x0: Int, z0: Int, w: Int, h: Int, col: Byte) {
+                for (z in z0 until z0 + h) for (x in x0 until x0 + w) colors[z * 128 + x] = col
+            }
+            // F0-F3 18x18 Entrance with centered south door (green 30) extending height > 20px at midX.
+            fillRect(5, 5, 18, 18, 30)
+            fillRect(12, 23, 4, 4, 30)
+            // Explored brown room (63) east of Entrance with a valid thin door (blank ±4px sides).
+            fillRect(27, 5, 18, 18, 63)
+            fillRect(23, 12, 4, 4, 63)
+            // Non-whitelisted bogus color (42) further east should be ignored.
+            fillRect(49, 5, 18, 18, 42)
+            // Joined 2x1 brown room gap below (solid across ±4px) should NOT count as a door.
+            fillRect(27, 27, 18, 18, 63)
+            fillRect(27, 23, 18, 4, 63)
+            assertTrue(tracker.processPixels(colors))
+            assertEquals(18, tracker.currentRoomSize)
+            assertTrue(tracker.isCellExplored(0 * 6 + 0))
+            assertTrue(tracker.isCellExplored(1 * 6 + 0))
+            assertFalse(tracker.isCellOnMap(2 * 6 + 0))
+            assertTrue(tracker.isDoorVisible((0 * 6 + 0) * 2 + 1))
+            assertFalse(tracker.isDoorVisible((1 * 6 + 0) * 2))
+
+            // Boss map overwriting entrance pixel stops further updates.
+            colors[5 * 128 + 5] = 18
+            assertFalse(tracker.processPixels(colors))
+        } finally {
+            tracker.reset()
+        }
+
+        // 2. MenuKeybinds uses the real Hypixel 3x4 Loadout slot grid.
+        assertEquals(
+            listOf(14, 15, 16, 23, 24, 25, 32, 33, 34, 41, 42, 43),
+            adm.ec.features.player.MenuKeybinds.DEFAULT_LOADOUT_SLOTS,
+        )
+        assertEquals(
+            listOf(14, 15, 16, 23, 24, 25, 32, 33, 34, 41, 42, 43),
+            adm.ec.features.player.MenuKeybinds.resolveLoadoutSlots(),
+        )
+
+        // 3. EngineerHudCache.syncClock updates tickToken even outside computeFingerprint.
+        val prevTick = com.engineerclient.hud.EngineerHudCache.tickToken()
+        com.engineerclient.hud.EngineerHudCache.syncClock((prevTick + 42L).toInt(), System.nanoTime())
+        assertEquals(prevTick + 42L, com.engineerclient.hud.EngineerHudCache.tickToken())
+
+        // 4. PetDisplay HUDs default enabled and AUTOPET_RE matches messages with prefixes/suffixes.
+        assertTrue(adm.ec.features.player.PetDisplay.currentPetHud.enabled)
+        assertTrue(adm.ec.features.player.PetDisplay.autopetHud.enabled)
+        assertNotNull(adm.ec.features.player.PetDisplay.AUTOPET_RE.find("§e[Rule] Autopet equipped your [Lvl 200] Golden Dragon! VIEW RULE"))
+
+        // 5. Splits shadow is visible and enabled across presets.
+        assertTrue(adm.features.splits.Splits.shadow.visible)
+        assertTrue(adm.features.splits.Splits.shadow.value)
+
+        // 6. SlotBinds lineWidth default is 0.75f with 0.25 min.
+        assertEquals(0.75f, adm.ec.features.player.SlotBinds.lineWidth)
+        val lwSetting = adm.ec.features.player.SlotBinds.settings.first { it.name == "Line Width" } as adm.ec.settings.impl.NumberSetting<*>
+        assertEquals(0.25, lwSetting.min, 1e-6)
+
+        // 7. RandomStuff unhookTimeout defaults to 400ms.
+        val unhookSetting = com.engineerclient.misc.RandomStuff.settings.first { it.name == "Unhook Timeout" } as adm.ec.settings.impl.NumberSetting<*>
+        assertEquals(400.0, (unhookSetting.value as Number).toDouble(), 1e-6)
+
+        // 8. ClearInfo registers "Room Cleared" in HudEngine and RoomAlerts.hudHash activates/expires cleanly.
+        assertNotNull(com.engineerclient.dungeon.ClearInfo.roomClearedHud)
+        val roomClearedEntry = adm.kit.HudEngine.all.firstOrNull { it.label.contains("Room Cleared", ignoreCase = true) }
+        assertNotNull(roomClearedEntry)
+        val roomAlertsSetting = com.engineerclient.dungeon.ClearInfo.settings.first { it.name == "Enable Room Alerts" } as adm.ec.settings.impl.BooleanSetting
+        val alertStyleSetting = com.engineerclient.dungeon.ClearInfo.settings.first { it.name == "Alert Style" } as adm.ec.settings.impl.SelectorSetting<com.engineerclient.dungeon.RoomAlerts.Style>
+        val prevRoomAlerts = roomAlertsSetting.value
+        val prevStyle = alertStyleSetting.value
+        val prevEnabled = com.engineerclient.dungeon.ClearInfo.enabled
+        try {
+            if (!com.engineerclient.dungeon.ClearInfo.enabled) com.engineerclient.dungeon.ClearInfo.toggle()
+            roomAlertsSetting.value = true
+            alertStyleSetting.value = com.engineerclient.dungeon.RoomAlerts.Style.TITLE
+            com.engineerclient.dungeon.RoomAlerts.clearAlertForTest()
+            assertEquals(0L, com.engineerclient.dungeon.RoomAlerts.hudHash())
+            com.engineerclient.dungeon.RoomAlerts.triggerAlertForTest("Room Cleared!", 0x55FF55, 5000L)
+            assertTrue(com.engineerclient.dungeon.RoomAlerts.hudHash() != 0L)
+            com.engineerclient.dungeon.RoomAlerts.triggerAlertForTest("Room Cleared!", 0x55FF55, -1L)
+            assertEquals(0L, com.engineerclient.dungeon.RoomAlerts.hudHash())
+        } finally {
+            com.engineerclient.dungeon.RoomAlerts.clearAlertForTest()
+            roomAlertsSetting.value = prevRoomAlerts
+            alertStyleSetting.value = prevStyle
+            if (com.engineerclient.dungeon.ClearInfo.enabled != prevEnabled) com.engineerclient.dungeon.ClearInfo.toggle()
+        }
     }
 }

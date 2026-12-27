@@ -64,6 +64,13 @@ object ItemTweaks : Module(
         "ultimate_inferno" to "§4IF",
         "ultimate_swarm" to "§aSW",
     )
+
+    private fun boldBadge(badge: String): String =
+        if (badge.length >= 2 && badge[0] == '§' && !badge.contains("§l")) {
+            "${badge.substring(0, 2)}§l${badge.substring(2)}"
+        } else {
+            "§l$badge"
+        }
     private val BOW_ITEM_IDS = setOf(
         "TERMINATOR",
         "JUJU_SHORTBOW",
@@ -115,7 +122,7 @@ object ItemTweaks : Module(
             ) {
                 if (!enabled || !termEnchantTag || stack.isEmpty) return
                 val (_, badge) = terminatorUltimate(stack) ?: return
-                out.textOver(badge, 0.5f, 0.5f, 0.55f, 0xFFFFFFFF.toInt())
+                out.textOver(boldBadge(badge), 0.5f, 0.5f, 0.68f, 0xFFFFFFFF.toInt())
             }
         })
     }
@@ -172,7 +179,11 @@ object ItemTweaks : Module(
         val name = stack.hoverName.string
         val isVanillaBow = stack.`is`(Items.BOW) || stack.`is`(Items.CROSSBOW)
         if (!isBowLike(id, name, isVanillaBow)) return null
-        val enchObj = stack.customData.getCompoundOrEmpty("enchantments")
+        val data = stack.customData
+        var enchObj = data.getCompoundOrEmpty("enchantments")
+        if (enchObj.isEmpty) {
+            enchObj = data.getCompoundOrEmpty("ExtraAttributes").getCompoundOrEmpty("enchantments")
+        }
         val enchMap = HashMap<String, Int>(6)
         for ((key, _) in TERM_ULT_PATTERNS) {
             enchObj.getInt(key).ifPresent { enchMap[key] = it }
@@ -188,8 +199,8 @@ object ItemTweaks : Module(
         graphics.pose().pushMatrix()
         try {
             graphics.pose().translate(x + 0.5f, y + 0.5f)
-            graphics.pose().scale(0.55f, 0.55f)
-            graphics.text(font, badge, 0, 0, 0xFFFFFFFF.toInt(), true)
+            graphics.pose().scale(0.68f, 0.68f)
+            graphics.text(font, boldBadge(badge), 0, 0, 0xFFFFFFFF.toInt(), true)
         } finally {
             graphics.pose().popMatrix()
         }

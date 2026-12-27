@@ -282,8 +282,8 @@ class DungeonRoom(
     val gridTiles: MutableList<IVec2> = ArrayList()
     val tiles: List<IVec2> get() = gridTiles
     var foundSecrets: Int = 0
-    var isViewable: Boolean = true
-    var shouldShowName: Boolean = true
+    var isViewable: Boolean = false
+    var shouldShowName: Boolean = false
     var walkedInto: Boolean = false
     var onMap: Boolean = false
     val clayPos: net.minecraft.core.BlockPos
@@ -427,17 +427,24 @@ object DungeonScan {
             val data = RoomData(lr.kind.name, rType, lr.kind.secrets.coerceAtLeast(0), shape = shape)
             val rot = RoomRotation.fromTurn(lr.turn)
             val prev = prevRoomState[lr.kind.name]
+            val isEnt = rType == RoomType.ENTRANCE
             val dr = DungeonRoom(
                 lr.kind.name,
                 data,
                 rot,
-                checkmark = prev?.checkmark ?: MapCheckmark.NONE,
-                isExplored = prev?.isExplored ?: false,
+                checkmark = prev?.checkmark ?: if (isEnt) MapCheckmark.NONE else MapCheckmark.UNEXPLORED,
+                isExplored = prev?.isExplored ?: isEnt,
             )
             if (prev != null) {
                 dr.foundSecrets = prev.foundSecrets
                 dr.walkedInto = prev.walkedInto
                 dr.onMap = prev.onMap
+                dr.isViewable = prev.isViewable
+                dr.shouldShowName = prev.shouldShowName
+            } else {
+                dr.isViewable = isEnt
+                dr.shouldShowName = isEnt
+                dr.onMap = isEnt
             }
             for (cell in lr.cells) {
                 val i = cell / 6

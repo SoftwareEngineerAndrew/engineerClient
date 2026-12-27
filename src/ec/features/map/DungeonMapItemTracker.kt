@@ -56,6 +56,7 @@ object DungeonMapItemTracker {
 
     // Indexed by edge = (i * 6 + j) * 2 + (1 if east else 0) (matching adm.line.Dungeon.doors)
     private val doorOnMap = BooleanArray(72)
+    private val doorColor = IntArray(72)
 
     private val trackedByName = ConcurrentHashMap<String, TrackedTeammate>()
     private val targetByName = ConcurrentHashMap<String, TrackedTeammate>()
@@ -67,6 +68,7 @@ object DungeonMapItemTracker {
 
     private const val LIVE_STALE_MS = 500L
 
+    @Volatile private var trackedMapId: Int? = null
     private var startX = -1
     private var startZ = -1
     private var roomSize = 16
@@ -88,7 +90,6 @@ object DungeonMapItemTracker {
         onReceive<ClientboundMapItemDataPacket> {
             if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@onReceive
             val id = mapId().id
-            if ((id and 1000) != 0) return@onReceive
             val marks = decorations().orElse(null)
             val patchObj = colorPatch().orElse(null)
             val patchData = if (patchObj != null && patchObj.width() > 0 && patchObj.height() > 0) {
@@ -101,11 +102,26 @@ object DungeonMapItemTracker {
             val rawMarks = marks?.let { extractRawDecorations(it) }
             mc.execute {
                 if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@execute
+                var pinned = trackedMapId
+                if (pinned == null) {
+                    val slot8Id = mc.player?.inventory?.getItem(8)?.get(DataComponents.MAP_ID)?.id
+                    if (slot8Id != null && id == slot8Id) {
+                        pinned = id
+                        trackedMapId = id
+                    }
+                }
+                if (pinned != null && id != pinned) return@execute
                 if (patchData != null) {
                     val (sx, sy, dimAndRaw) = patchData
                     val (pw, ph) = dimAndRaw.first
                     val raw = dimAndRaw.second
-                    if (pw == 128 && ph == 128 && sx == 0 && sy == 0) {
+                    if (pinned == null) {
+                        if (!(pw == 128 && ph == 128 && sx == 0 && sy == 0 && (raw[0].toInt() and 0xFF) == 0)) return@execute
+                        if (!calibrate(raw)) return@execute
+                        calibrated = true
+                        trackedMapId = id
+                        System.arraycopy(raw, 0, mapColorBuffer, 0, 128 * 128)
+                    } else if (pw == 128 && ph == 128 && sx == 0 && sy == 0) {
                         System.arraycopy(raw, 0, mapColorBuffer, 0, 128 * 128)
                     } else {
                         for (dy in 0 until ph) {
@@ -120,13 +136,14 @@ object DungeonMapItemTracker {
                     }
                     processPixels(mapColorBuffer)
                 }
-                if (rawMarks != null && calibrated) applyDecorations(rawMarks)
+                if (rawMarks != null && calibrated && trackedMapId == id) applyDecorations(rawMarks)
             }
         }
     }
 
     fun reset() {
         hasMapData = false
+        trackedMapId = null
         calibrated = false
         calibratedWithEntrance = false
         startX = -1
@@ -140,6 +157,7 @@ object DungeonMapItemTracker {
         cellCheckmark.fill(MapCheckmark.NONE)
         cellColor.fill(0)
         doorOnMap.fill(false)
+        doorColor.fill(0)
         trackedByName.clear()
         targetByName.clear()
         livePositions.clear()
@@ -155,6 +173,16 @@ object DungeonMapItemTracker {
     fun isCellExplored(cell: Int): Boolean = cell in 0..35 && cellExplored[cell]
     fun checkmarkOfCell(cell: Int): MapCheckmark = if (cell in 0..35) cellCheckmark[cell] else MapCheckmark.NONE
     fun isDoorVisible(edge: Int): Boolean = edge in 0..71 && doorOnMap[edge]
+    fun doorMapColor(edge: Int): Int = if (edge in 0..71) doorColor[edge] else 0
+
+    internal fun isOpenedRoomColor(col: Int): Boolean =
+        col == 30 || col == 82 || col == 63 || col == 18 || col == 74 || col == 66 || col == 62
+
+    internal fun isUnopenedRoomColor(col: Int): Boolean =
+        col in 84..87 || col == UNDISCOVERED_QUESTION_BLACK
+
+    private fun pixel(colors: ByteArray, x: Int, z: Int): Int =
+        colors[z * 128 + x].toInt() and 0xFF
 
     fun isRoomOnMap(cells: IntArray): Boolean = cells.any { isCellOnMap(it) }
     fun isRoomExplored(cells: IntArray): Boolean = cells.any { isCellExplored(it) }
@@ -238,11 +266,17 @@ object DungeonMapItemTracker {
 
     internal fun processPixels(colors: ByteArray): Boolean {
         if (colors.size < 128 * 128) return false
+        if (pixel(colors, 0, 0) != 0) return false
         if (!calibrated) {
             if (!calibrate(colors)) return false
             calibrated = true
-        } else if (!calibratedWithEntrance) {
-            tryAnchorToEntrance()
+        } else {
+            if (entrancePixelX >= 0 && entrancePixelZ >= 0 && pixel(colors, entrancePixelX, entrancePixelZ) != 30) {
+                return false
+            }
+            if (!calibratedWithEntrance) {
+                tryAnchorToEntrance()
+            }
         }
 
         hasMapData = true
@@ -257,16 +291,15 @@ object DungeonMapItemTracker {
                 if (px !in 0 until 128 || pz !in 0 until 128) continue
                 val sx2 = (px + 2).coerceIn(0, 127)
                 val sz2 = (pz + 2).coerceIn(0, 127)
-                var col = colors[sz2 * 128 + sx2].toInt() and 0xFF
+                var col = pixel(colors, sx2, sz2)
                 if (col == 0 || col == UNDISCOVERED_QUESTION_BLACK) {
                     val sx1 = (px + 1).coerceIn(0, 127)
                     val sz1 = (pz + 1).coerceIn(0, 127)
-                    val fallback = colors[sz1 * 128 + sx1].toInt() and 0xFF
+                    val fallback = pixel(colors, sx1, sz1)
                     if (fallback != 0) col = fallback
                 }
-                val onMap = col != 0
-                // Color 84..87 = gray unexplored room ('?') shades on Hypixel's dungeon map; 119 = black '?' foreground
-                val explored = onMap && col !in 84..87 && col != UNDISCOVERED_QUESTION_BLACK
+                val explored = isOpenedRoomColor(col)
+                val onMap = explored || isUnopenedRoomColor(col)
 
                 var cm = when {
                     !onMap -> MapCheckmark.NONE
@@ -277,7 +310,7 @@ object DungeonMapItemTracker {
                 if (explored) {
                     val cx = (px + roomSize / 2).coerceIn(0, 127)
                     val cz = (pz + roomSize / 2).coerceIn(0, 127)
-                    val centerCol = colors[cz * 128 + cx].toInt() and 0xFF
+                    val centerCol = pixel(colors, cx, cz)
                     val hasWhite = hasCheckColor(colors, cx, cz, 34)
                     val hasGreen = col != 30 && hasCheckColor(colors, cx, cz, 30)
                     val hasRed = col != 18 && hasCheckColor(colors, cx, cz, 18)
@@ -297,22 +330,36 @@ object DungeonMapItemTracker {
                     changed = true
                 }
 
-                // Sample east & south doors (inside the 4px gap between rooms)
+                // Sample east & south doors (inside the 4px gap between rooms); verify blank ±4px neighbors so multi-cell room interiors aren't counted as doors.
                 if (i < 5) {
                     val edge = cell * 2 + 1
                     val dx = (px + roomSize + 1).coerceIn(0, 127)
                     val dz = (pz + roomSize / 2).coerceIn(0, 127)
-                    val dc = colors[dz * 128 + dx].toInt() and 0xFF
-                    val dVis = dc != 0
-                    if (doorOnMap[edge] != dVis) { doorOnMap[edge] = dVis; changed = true }
+                    val dc = pixel(colors, dx, dz)
+                    val blankSides = pixel(colors, dx, (dz - 4).coerceIn(0, 127)) == 0 &&
+                        pixel(colors, dx, (dz + 4).coerceIn(0, 127)) == 0
+                    val dVis = dc != 0 && blankSides
+                    val dCol = if (dVis) dc else 0
+                    if (doorOnMap[edge] != dVis || doorColor[edge] != dCol) {
+                        doorOnMap[edge] = dVis
+                        doorColor[edge] = dCol
+                        changed = true
+                    }
                 }
                 if (j < 5) {
                     val edge = cell * 2
                     val dx = (px + roomSize / 2).coerceIn(0, 127)
                     val dz = (pz + roomSize + 1).coerceIn(0, 127)
-                    val dc = colors[dz * 128 + dx].toInt() and 0xFF
-                    val dVis = dc != 0
-                    if (doorOnMap[edge] != dVis) { doorOnMap[edge] = dVis; changed = true }
+                    val dc = pixel(colors, dx, dz)
+                    val blankSides = pixel(colors, (dx - 4).coerceIn(0, 127), dz) == 0 &&
+                        pixel(colors, (dx + 4).coerceIn(0, 127), dz) == 0
+                    val dVis = dc != 0 && blankSides
+                    val dCol = if (dVis) dc else 0
+                    if (doorOnMap[edge] != dVis || doorColor[edge] != dCol) {
+                        doorOnMap[edge] = dVis
+                        doorColor[edge] = dCol
+                        changed = true
+                    }
                 }
             }
         }
@@ -526,11 +573,14 @@ object DungeonMapItemTracker {
                 onMap = true
                 explored = true
             }
-            if (room.onMap != onMap || room.isExplored != explored || room.checkmark != bestCm) {
+            val viewable = explored || room.walkedInto || room.type == RoomType.ENTRANCE
+            if (room.onMap != onMap || room.isExplored != explored || room.checkmark != bestCm || room.isViewable != viewable || room.shouldShowName != viewable) {
                 val oldCm = room.checkmark
                 room.onMap = onMap
                 room.isExplored = explored
                 room.checkmark = bestCm
+                room.isViewable = viewable
+                room.shouldShowName = viewable
                 anyChanged = true
                 if (oldCm != bestCm && adm.ec.events.core.EventBus.hasListeners(adm.ec.events.CheckmarkUpdateEvent::class.java)) {
                     adm.ec.events.core.EventBus.post(adm.ec.events.CheckmarkUpdateEvent(room, oldCm, bestCm))
@@ -589,9 +639,9 @@ object DungeonMapItemTracker {
                 while (x < 128 && (colors[row + x].toInt() and 0xFF) == 30) x++
                 val w = x - runStart
                 if (w !in 14..20) continue
-                val midX = runStart + w / 2
+                val sampleX = (runStart + 1).coerceAtMost(127)
                 var h = 0
-                while (z + h < 128 && (colors[(z + h) * 128 + midX].toInt() and 0xFF) == 30) h++
+                while (z + h < 128 && (colors[(z + h) * 128 + sampleX].toInt() and 0xFF) == 30) h++
                 if (h !in 14..20) continue
                 roomSize = if (w >= 17) 18 else 16
                 entrancePixelX = runStart

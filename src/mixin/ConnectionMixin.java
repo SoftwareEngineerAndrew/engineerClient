@@ -18,8 +18,13 @@ public class ConnectionMixin {
     private void adm$read(ChannelHandlerContext ctx, Packet<?> packet, CallbackInfo ci) {
         Encoder.INSTANCE.netty(packet);
         if (((Connection) (Object) this).getPacketListener() instanceof ClientCommonPacketListener) {
-            if (!(packet instanceof net.minecraft.network.protocol.game.ClientboundBundlePacket)
-                && adm.ec.utils.ServerUtils.isTickMarker(packet)) {
+            if (packet instanceof net.minecraft.network.protocol.game.ClientboundBundlePacket bundle) {
+                for (Packet<?> sub : bundle.subPackets()) {
+                    if (adm.ec.utils.ServerUtils.isTickMarker(sub)) {
+                        adm.ec.utils.ServerUtils.onServerTickPacket(sub);
+                    }
+                }
+            } else if (adm.ec.utils.ServerUtils.isTickMarker(packet)) {
                 adm.ec.utils.ServerUtils.onServerTickPacket(packet);
             }
             if (EventBus.wantsReceivePacket(packet)

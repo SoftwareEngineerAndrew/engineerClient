@@ -270,7 +270,7 @@ object Log {
         val loc = e as? SessionLocation
         val leaving = loc != null && loc.mode != "dungeon"
         var began = false
-        if (loc != null && !leaving && loc.server != server) {
+        if (loc != null && !leaving && (loc.server != server || Run.over)) {
             begin(tick, loc.server!!)
             began = true
         }
@@ -373,7 +373,7 @@ object Log {
         if (asyncRecording) {
             pushChunk()
             asyncRecording = false
-            server = null
+            server = ""
             enqueue(Job.Finish(RunManifest.snapshotAndReset(), minClientTicks, verifyPack))
             return
         }
@@ -383,7 +383,7 @@ object Log {
         file = null
         logPath = null
         memBuf = null
-        server = null
+        server = ""
         if (f != null) {
             rec.clear()
             rec.varint(LogEnd.formId)

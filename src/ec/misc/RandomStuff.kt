@@ -26,7 +26,7 @@ object RandomStuff : Module(
     private val autoSprint by BooleanSetting("Auto Sprint", false, desc = "Always sprints.")
     fun sprints() = enabled && autoSprint
     private val noCursorReset by BooleanSetting("No Cursor Reset", false, desc = "Keeps the cursor where it was when a menu opens.")
-    private val unhookTimeout by NumberSetting("Unhook Timeout", 150, 0..1000, 10, desc = "How long after a menu opens the cursor is kept.", unit = "ms").withDependency { noCursorReset }
+    private val unhookTimeout by NumberSetting("Unhook Timeout", 400, 0..2000, 10, desc = "How long after a menu opens the cursor is kept.", unit = "ms").withDependency { noCursorReset }
     private var cursorClock = 0L
     private var hadScreen = false
 

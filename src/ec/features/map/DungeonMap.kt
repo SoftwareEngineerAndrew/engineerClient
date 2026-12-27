@@ -100,12 +100,10 @@ object DungeonMap : Module(
     val fairyDoorColor = +ColorSetting("Fairy Door", Color(0xFFF27FA5.toInt()), true, desc = "Color for the Fairy door.").withDependency { doorColorsGroup.value }
     val unknownDoorColor = +ColorSetting("Unknown Door", Color(0xFF44444E.toInt()), true, desc = "Color for unknown doors.").withDependency { doorColorsGroup.value }
 
-    // --- Extra toggles (5) ---
-    val legitMap = +BooleanSetting("Legit Map", true, desc = "Only show rooms and doors discovered on the dungeon map item (no pre-run or behind-door scan).")
+    // --- Extra toggles ---
     val showCheckmarks = +BooleanSetting("Show Checkmarks", true, desc = "Draw white, green, and failed checkmarks on dungeon rooms.")
     val showMapInfo = +BooleanSetting("Show Map Info", true, desc = "Show score, secrets, crypts, deaths, and mimic below the map.")
     val hideInBoss = +BooleanSetting("Hide In Boss", true, desc = "Hide the dungeon map during the boss fight.")
-    val disablePrediction = +BooleanSetting("Disable Prediction", true, desc = "Disable frontier prediction for adjacent unexplored rooms.")
     val parseMapWebsocket = +BooleanSetting("Parse map websocket", false, desc = "Accept and parse optional map websocket sync packets.")
 
     val doorGraph = DungeonDoorGraph()
@@ -116,9 +114,8 @@ object DungeonMap : Module(
     private var backingTexture: DynamicTexture? = null
     private var bakedChanges = -1
     private var bakedMapVersion = -1
-    private var bakedLegit = true
     private var bakedPaletteHash = 0L
-    private var bakedPredictionOff = true
+    private val walkedIntoCells = BooleanArray(36)
     private val playerMarkers = ArrayList<MapPlayerMarker>(8)
     private val skinCache = HashMap<String, Identifier>(8)
     private var mimicCell = -1
@@ -184,12 +181,31 @@ object DungeonMap : Module(
         bakedChanges = -1
         bakedMapVersion = -1
         bakedPaletteHash = 0L
+        walkedIntoCells.fill(false)
         mimicCell = -1
         playerMarkers.clear()
         skinCache.clear()
         doorGraph.reset()
         socketParser.reset()
         DungeonMapItemTracker.reset()
+    }
+
+    fun markWalkedInto(room: adm.ec.skyblock.DungeonRoom) {
+        var added = false
+        for (t in room.gridTiles) {
+            val cell = t.x * 6 + t.z
+            if (cell in 0..35 && !walkedIntoCells[cell]) {
+                walkedIntoCells[cell] = true
+                added = true
+            }
+        }
+        if (added) bakedChanges = -1
+    }
+
+    private fun isRoomOpened(room: adm.line.Dungeon.Room, hasMap: Boolean): Boolean {
+        if (room.kind.type.equals("entrance", ignoreCase = true)) return true
+        if (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells)) return true
+        return room.cells.any { it in 0..35 && walkedIntoCells[it] }
     }
 
     fun setMimicRoomCell(cell: Int) {
@@ -234,14 +250,10 @@ object DungeonMap : Module(
         socketParser.enabled = parseMapWebsocket.value
         val palette = currentPalette()
         val pHash = palette.contentHash()
-        val predOff = disablePrediction.value
-        val legit = legitMap.value
         val mapVer = DungeonMapItemTracker.version
-        if (bakedChanges != Dungeon.changes || bakedMapVersion != mapVer || bakedLegit != legit || bakedPaletteHash != pHash || bakedPredictionOff != predOff) {
-            bake(palette, predOff, legit)
+        if (bakedChanges != Dungeon.changes || bakedMapVersion != mapVer || bakedPaletteHash != pHash) {
+            bake(palette)
             bakedPaletteHash = pHash
-            bakedPredictionOff = predOff
-            bakedLegit = legit
             bakedMapVersion = mapVer
             bakedChanges = Dungeon.changes
             doorGraph.rebuildFromLine()
@@ -253,8 +265,8 @@ object DungeonMap : Module(
             g.pose().translate(hud.x.toFloat(), hud.y.toFloat())
             g.pose().scale(hud.scale, hud.scale)
             g.blit(RenderPipelines.GUI_TEXTURED, textureId, 0, 0, 0f, 0f, size, size, size, size)
-            drawRoomLabels(g, legit)
-            if (showCheckmarks.value) drawCheckmarks(g, legit)
+            drawRoomLabels(g)
+            if (showCheckmarks.value) drawCheckmarks(g)
             collectPlayerMarkers()
             drawPlayers(g)
             if (showMapInfo.value) drawMapInfo(g, palette, size)
@@ -309,7 +321,7 @@ object DungeonMap : Module(
         c.fill(px - 2, pz - 2, px + 2, pz + 2, 0xFFFFFFFF.toInt())
     }
 
-    private fun bake(palette: MapPalette, predOff: Boolean, legit: Boolean) {
+    private fun bake(palette: MapPalette) {
         val size = MapGeometry.MAP_SIZE
         val img = backingImage ?: NativeImage(size, size, true).also {
             backingImage = it
@@ -328,22 +340,12 @@ object DungeonMap : Module(
         }
 
         val cells = Dungeon.cells
-        if (!predOff && !legit) {
-            val pending = MapFrontierPredictor.predictedPendingCells(cells, Dungeon.doors)
-            for (n in pending) {
-                val x = MapGeometry.cellPixelOrigin(n / 6)
-                val z = MapGeometry.cellPixelOrigin(n % 6)
-                img.fillRect(x, z, MapGeometry.CELL_PX, MapGeometry.CELL_PX, palette.roomPending)
-            }
-        }
-
         val hasMap = DungeonMapItemTracker.hasMapData
         val drawnCells = BooleanArray(36)
         for (room in Dungeon.rooms) {
+            if (!isRoomOpened(room, hasMap)) continue
             val baseKind = MapRoomKind.fromCatalogueType(room.kind.type)
             val isEntrance = baseKind == MapRoomKind.ENTRANCE
-            val onMap = isEntrance || (hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells))
-            if (legit && !onMap) continue
             val explored = isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
             val isMimic = explored && mimicCell >= 0 && mimicCell in room.cells
             val cm = if (explored && hasMap) DungeonMapItemTracker.roomCheckmark(room.cells) else MapCheckmark.NONE
@@ -352,8 +354,7 @@ object DungeonMap : Module(
                 isMimic -> palette.roomColor(MapRoomKind.MIMIC)
                 explored && isClearedNormal -> palette.roomNormalCleared
                 explored -> palette.roomColor(baseKind)
-                onMap -> palette.roomUnknown
-                else -> palette.roomUnknown
+                else -> palette.roomPending
             }
             for (n in room.cells) {
                 if (n in 0..35) drawnCells[n] = true
@@ -371,7 +372,7 @@ object DungeonMap : Module(
                 }
             }
         }
-        // Draw undiscovered '?' rooms (or any map-visible cells) not yet scanned into Dungeon.rooms.
+        // Draw undiscovered '?' rooms as individual 1x1 cells only (never joining gaps or leaking multi-cell room shapes).
         if (hasMap) {
             for (n in 0 until 36) {
                 if (drawnCells[n] || !DungeonMapItemTracker.isCellOnMap(n)) continue
@@ -387,12 +388,12 @@ object DungeonMap : Module(
                     else -> palette.roomNormal
                 }
                 img.fillRect(x, z, MapGeometry.CELL_PX, MapGeometry.CELL_PX, col)
+                if (cellExplored) drawnCells[n] = true
             }
         }
 
         val off = (MapGeometry.CELL_PX - MapGeometry.DOOR_THICK_PX) / 2
         for (edge in 0 until 72) {
-            val doorRaw = Dungeon.door(edge) ?: continue
             val n = edge / 2
             val i = n / 6
             val j = n % 6
@@ -400,13 +401,30 @@ object DungeonMap : Module(
             val ni = if (isEast) i + 1 else i
             val nj = if (isEast) j else j + 1
             val neighbor = if (ni in 0..5 && nj in 0..5) ni * 6 + nj else -1
-            if (legit) {
-                val doorVisible = hasMap && DungeonMapItemTracker.isDoorVisible(edge)
-                val adjExplored = (cells[n]?.kind?.type?.equals("entrance", true) == true) ||
-                    (hasMap && (DungeonMapItemTracker.isCellExplored(n) || (neighbor >= 0 && DungeonMapItemTracker.isCellExplored(neighbor))))
-                if (!doorVisible && !adjExplored) continue
+            val adjOpened = drawnCells[n] || (neighbor >= 0 && drawnCells[neighbor])
+            if (!adjOpened) continue
+            val doorRaw = Dungeon.door(edge)
+            val doorVisible = hasMap && DungeonMapItemTracker.isDoorVisible(edge)
+            if (doorRaw == null && !doorVisible) continue
+            val col = when {
+                doorRaw != null -> {
+                    val kind = MapDoorKind.fromCatalogueDoor(doorRaw)
+                    if (kind == MapDoorKind.BLOOD && !doorRaw.contains("open", ignoreCase = true) && neighbor >= 0 && (!drawnCells[n] || !drawnCells[neighbor])) {
+                        dimArgb(palette.doorColor(kind), 0.65f)
+                    } else {
+                        palette.doorColor(kind)
+                    }
+                }
+                doorVisible -> when (DungeonMapItemTracker.doorMapColor(edge)) {
+                    18 -> palette.doorBlood
+                    119 -> palette.doorWither
+                    82 -> palette.doorFairy
+                    30 -> palette.roomEntrance
+                    63 -> palette.doorNormal
+                    else -> palette.doorUnknown
+                }
+                else -> palette.doorUnknown
             }
-            val col = palette.doorColor(MapDoorKind.fromCatalogueDoor(doorRaw))
             val x = MapGeometry.cellPixelOrigin(i)
             val z = MapGeometry.cellPixelOrigin(j)
             if (!isEast) {
@@ -419,7 +437,7 @@ object DungeonMap : Module(
         backingTexture?.upload()
     }
 
-    private fun drawRoomLabels(g: GuiGraphicsExtractor, legit: Boolean) {
+    private fun drawRoomLabels(g: GuiGraphicsExtractor) {
         val option = roomText.value
         if (option == RoomTextOption.NONE) return
         val font = mc.font
@@ -428,9 +446,9 @@ object DungeonMap : Module(
 
         for (room in Dungeon.rooms) {
             if (room.cells.isEmpty()) continue
+            if (!isRoomOpened(room, hasMap)) continue
             val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
             val explored = isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
-            if (legit && !explored) continue
             val maxSec = room.kind.secrets.coerceAtLeast(0)
             val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
             val foundSec = if (maxSec > 0) {
@@ -493,25 +511,21 @@ object DungeonMap : Module(
         }
     }
 
-    private fun drawCheckmarks(g: GuiGraphicsExtractor, legit: Boolean) {
+    private fun drawCheckmarks(g: GuiGraphicsExtractor) {
         val font = mc.font
         val hasMap = DungeonMapItemTracker.hasMapData
-        val coveredCells = BooleanArray(36)
+        val openedCells = BooleanArray(36)
         for (room in Dungeon.rooms) {
             if (room.cells.isEmpty()) continue
-            for (c in room.cells) if (c in 0..35) coveredCells[c] = true
+            if (!isRoomOpened(room, hasMap)) continue
+            for (c in room.cells) if (c in 0..35) openedCells[c] = true
             val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
             if (isEntrance) continue
-            val onMap = hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells)
-            if (legit && !onMap) continue
-            val explored = hasMap && DungeonMapItemTracker.isRoomExplored(room.cells)
             val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
-            val (glyph, col) = when {
-                !explored && onMap -> "?" to 0xFFAAAAAA.toInt()
-                cm == MapCheckmark.GREEN -> "✓" to 0xFF55FF55.toInt()
-                cm == MapCheckmark.WHITE -> "✓" to 0xFFFFFFFF.toInt()
-                cm == MapCheckmark.FAILED -> "✕" to 0xFFFF5555.toInt()
-                cm == MapCheckmark.UNEXPLORED -> "?" to 0xFFAAAAAA.toInt()
+            val (glyph, col) = when (cm) {
+                MapCheckmark.GREEN -> "✓" to 0xFF55FF55.toInt()
+                MapCheckmark.WHITE -> "✓" to 0xFFFFFFFF.toInt()
+                MapCheckmark.FAILED -> "✕" to 0xFFFF5555.toInt()
                 else -> continue
             }
             var sx = 0f
@@ -534,7 +548,7 @@ object DungeonMap : Module(
         }
         if (hasMap) {
             for (n in 0 until 36) {
-                if (coveredCells[n] || !DungeonMapItemTracker.isCellOnMap(n) || DungeonMapItemTracker.isCellExplored(n)) continue
+                if (openedCells[n] || !DungeonMapItemTracker.isCellOnMap(n) || DungeonMapItemTracker.isCellExplored(n)) continue
                 val cx = MapGeometry.cellPixelOrigin(n / 6) + MapGeometry.CELL_PX * 0.5f
                 val cz = MapGeometry.cellPixelOrigin(n % 6) + MapGeometry.CELL_PX * 0.5f
                 g.pose().pushMatrix()

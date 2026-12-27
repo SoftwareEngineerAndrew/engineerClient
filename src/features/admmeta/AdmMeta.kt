@@ -620,7 +620,6 @@ object ImportFeature : Feature("import") {
                 bool("Show PB") { if (it) Splits.diff.value = "best" }
             }
             "Visibility" -> {
-                bool("Scoreboard Text Shadow") { HudSettings.globalShadow.value = it }
                 bool("Clean Menus") { Screens.settings["cleanMenus"]?.load(it.toString()) }
                 bool("Clean Loading Screen") { Screens.settings["cleanLoadingScreen"]?.load(it.toString()) }
                 bool("Fullbright") { Screens.settings["fullbright"]?.load(it.toString()) }

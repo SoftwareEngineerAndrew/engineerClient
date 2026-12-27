@@ -48,7 +48,7 @@ object PetDisplay : Module(
         get() = lastPetSetting.value
         set(v) { lastPetSetting.value = v }
 
-    private val AUTOPET_RE = Regex("""Autopet equipped your (\[Lvl (\d+)]\s+([^!]+))!.*""", RegexOption.IGNORE_CASE)
+    internal val AUTOPET_RE = Regex("""Autopet equipped your (\[Lvl (\d+)]\s+([^!]+))!.*""", RegexOption.IGNORE_CASE)
     private val SUMMON_RE = Regex("""^You summoned your (.+)!$""", RegexOption.IGNORE_CASE)
     private val DESPAWN_RE = Regex("""^You despawned your (.+)!$""", RegexOption.IGNORE_CASE)
 
@@ -58,26 +58,43 @@ object PetDisplay : Module(
     @Volatile private var popupText: String = ""
     @Volatile private var popupUntilMs: Long = 0L
 
-    private val currentPetHud by HUD("Current Pet", desc = "Displays your currently equipped pet.", toggleable = true, x = 10, y = 110, scale = 1f) { example ->
+    internal val currentPetHud by HUD("Current Pet", desc = "Displays your currently equipped pet.", toggleable = true, x = 10, y = 110, scale = 1f) { example ->
         val display = if (example) "§7[Lvl 200] §6Golden Dragon" else lastPetSetting.value
         if (display.isEmpty()) 0 to 0 else textDim(display, 0, 0, Colors.WHITE)
+    }.withStateHash {
+        val s = lastPetSetting.value
+        if (s.isEmpty()) 0L else s.hashCode().toLong() or 1L
     }
 
-    private val autopetHud by HUD("Autopet Popup", desc = "Shows a temporary on-screen popup whenever an Autopet rule equips a pet.", toggleable = true, x = 400, y = 150, scale = 2f) { example ->
+    internal val autopetHud by HUD("Autopet Popup", desc = "Shows a temporary on-screen popup whenever an Autopet rule equips a pet.", toggleable = true, x = 400, y = 150, scale = 2f) { example ->
         val text = if (example) {
             "§7[Lvl 200] §6Golden Dragon"
         } else {
             if (System.currentTimeMillis() < popupUntilMs) popupText else ""
         }
         if (text.isEmpty()) 0 to 0 else textDim(text, 0, 0, Colors.WHITE)
+    }.withStateHash {
+        if (popupUntilMs <= 0L || popupText.isEmpty()) 0L
+        else {
+            val now = com.engineerclient.hud.EngineerHudCache.wallMillis()
+            if (now >= popupUntilMs) {
+                popupText = ""
+                popupUntilMs = 0L
+                0L
+            } else {
+                com.engineerclient.hud.EngineerHudCache.mix(popupUntilMs, popupText.hashCode())
+            }
+        }
     }
 
     init {
+        currentPetHud.enabled = true
+        autopetHud.enabled = true
         on<MessageEvent.Chat> {
             val clean = text.noControlCodes.trim()
             if (clean.isEmpty()) return@on
 
-            AUTOPET_RE.matchEntire(clean)?.let { match ->
+            AUTOPET_RE.find(clean)?.let { match ->
                 val level = match.groupValues[2].toIntOrNull() ?: 0
                 val plainPetName = match.groupValues[3].trim()
                 val formatted = extractFormattedPet(component, match.groupValues[1].trim())
@@ -90,6 +107,7 @@ object PetDisplay : Module(
                     if (autopetSound) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 0.8f, 1.5f)
                     if (autopetLevel) modMessage("§7Pet: $formatted")
                 }
+                io.github.aeterna.gui.HudVersions.dataChanged()
                 return@on
             }
 
@@ -97,12 +115,14 @@ object PetDisplay : Module(
                 val plainName = match.groupValues[1].trim()
                 val formatted = extractFormattedPet(component, plainName) ?: "§b$plainName"
                 lastPetSetting.value = formatted
+                io.github.aeterna.gui.HudVersions.dataChanged()
                 return@on
             }
 
             if (DESPAWN_RE.matches(clean)) {
                 lastPetSetting.value = ""
                 lastPetLevel = 0
+                io.github.aeterna.gui.HudVersions.dataChanged()
             }
         }
 

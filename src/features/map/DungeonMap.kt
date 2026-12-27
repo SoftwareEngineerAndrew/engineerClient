@@ -22,7 +22,6 @@ import kotlin.math.sin
 // Visual style credit: "bettermap" map style option inspired by BetterMap by Soopyboo32 and BetterMap contributors (github.com/BetterMap/BetterMap). Clean-room implementation.
 object DungeonMap : Feature("map") {
     val style by choice("style", listOf("adm", "classic", "bettermap"))
-    val mapPrediction by toggle("map prediction", false)
     val showTeammates by toggle("show teammates", true)
 
     private const val CELL = 16
@@ -33,6 +32,7 @@ object DungeonMap : Feature("map") {
     private var image: NativeImage? = null
     private var texture: DynamicTexture? = null
     private var drawn = -1
+    private var drawnMapVer = -1
 
     private val rooms = mapOf(
         "normal" to 0xFF6B3A11, "rare" to 0xFF6B3A11, "puzzle" to 0xFF75289F, "trap" to 0xFFD87F33, "yellow" to 0xFFE5E533,
@@ -53,7 +53,7 @@ object DungeonMap : Feature("map") {
             stateHash = {
                 if (!Core.inDungeon || Dungeon.rooms.isEmpty()) 0L
                 else if (!Pose.known || Pose.x + 200 !in 0.0..192.0 || Pose.z + 200 !in 0.0..192.0) 0L
-                else Dungeon.changes.toLong() + 1L
+                else (Dungeon.changes.toLong() + 1L) * 31L + adm.ec.features.map.DungeonMapItemTracker.version
             },
             live = ::drawLive,
         ) { c, example ->
@@ -65,7 +65,8 @@ object DungeonMap : Feature("map") {
     private fun drawLive(g: GuiGraphicsExtractor, hud: HudElement) {
         if (!Core.inDungeon || Dungeon.rooms.isEmpty()) return
         if (!Pose.known || Pose.x + 200 !in 0.0..192.0 || Pose.z + 200 !in 0.0..192.0) return
-        if (drawn != Dungeon.changes) bake()
+        val mapVer = adm.ec.features.map.DungeonMapItemTracker.version
+        if (drawn != Dungeon.changes || drawnMapVer != mapVer) bake()
         g.pose().pushMatrix()
         g.pose().translate(hud.x.toFloat(), hud.y.toFloat())
         g.pose().scale(hud.scale, hud.scale)
@@ -148,14 +149,21 @@ object DungeonMap : Feature("map") {
         paint(img)
         texture!!.upload()
         drawn = Dungeon.changes
+        drawnMapVer = adm.ec.features.map.DungeonMapItemTracker.version
     }
 
     fun paint(img: NativeImage) {
         img.fillRect(0, 0, SIZE, SIZE, 0x80000000.toInt())
         val cells = Dungeon.cells
+        val tracker = adm.ec.features.map.DungeonMapItemTracker
+        val hasMap = tracker.hasMapData
+        val opened = BooleanArray(36)
         for (r in Dungeon.rooms) {
+            val isEntrance = r.kind.type.equals("entrance", ignoreCase = true)
+            if (!isEntrance && !(hasMap && tracker.isRoomExplored(r.cells))) continue
             val c = rooms[r.kind.type] ?: DOOR
             for (n in r.cells) {
+                if (n in 0..35) opened[n] = true
                 val i = n / 6
                 val j = n % 6
                 val x = PAD + i * (CELL + GAP)
@@ -168,13 +176,28 @@ object DungeonMap : Feature("map") {
                 if (east && south && cells[n + 7] === r) img.fillRect(x + CELL, z + CELL, GAP, GAP, c)
             }
         }
+        if (hasMap) {
+            for (n in 0 until 36) {
+                if (opened[n] || !tracker.isCellOnMap(n) || tracker.isCellExplored(n)) continue
+                val x = PAD + (n / 6) * (CELL + GAP)
+                val z = PAD + (n % 6) * (CELL + GAP)
+                img.fillRect(x, z, CELL, CELL, 0xFF3A3A44.toInt())
+            }
+        }
         for (e in 0 until 72) {
             val kind = Dungeon.door(e) ?: continue
             val n = e / 2
-            val x = PAD + n / 6 * (CELL + GAP)
-            val z = PAD + n % 6 * (CELL + GAP)
+            val i = n / 6
+            val j = n % 6
+            val isEast = (e % 2) != 0
+            val ni = if (isEast) i + 1 else i
+            val nj = if (isEast) j else j + 1
+            val neighbor = if (ni in 0..5 && nj in 0..5) ni * 6 + nj else -1
+            if (!opened[n] && (neighbor < 0 || !opened[neighbor])) continue
+            val x = PAD + i * (CELL + GAP)
+            val z = PAD + j * (CELL + GAP)
             val c = doors[kind] ?: DOOR
-            if (e % 2 == 0) img.fillRect(x + 6, z + CELL, 4, GAP, c) else img.fillRect(x + CELL, z + 6, GAP, 4, c)
+            if (!isEast) img.fillRect(x + 6, z + CELL, 4, GAP, c) else img.fillRect(x + CELL, z + 6, GAP, 4, c)
         }
     }
 }

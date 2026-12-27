@@ -513,6 +513,12 @@ object EventDispatcher {
             val room = DungeonUtils.currentRoom
             if (room !== lastRoom) {
                 lastRoom = room
+                if (room != null) {
+                    room.walkedInto = true
+                    room.isViewable = true
+                    room.shouldShowName = true
+                    adm.ec.features.map.DungeonMap.markWalkedInto(room)
+                }
                 if (EventBus.hasListeners(RoomEnterEvent::class.java)) {
                     EventBus.post(RoomEnterEvent(room))
                 }

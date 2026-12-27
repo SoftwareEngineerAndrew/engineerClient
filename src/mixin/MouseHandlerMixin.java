@@ -48,6 +48,11 @@ public class MouseHandlerMixin {
             this.xpos = this.adm$beforeX;
             this.ypos = this.adm$beforeY;
             original.call(window, this.adm$beforeX, this.adm$beforeY);
+            // In MC 26.3, InputConstants.releaseMouse warps BEFORE exiting SDL3 relative mouse mode,
+            // which can re-center the cursor on exit. Re-warp after relative mode is disabled.
+            if (window != null && window.handle() != 0L && !io.github.aeterna.latency.InstantMenuCursor.isDeferred()) {
+                org.lwjgl.sdl.SDLMouse.SDL_WarpMouseInWindow(window.handle(), (float) this.adm$beforeX, (float) this.adm$beforeY);
+            }
             return;
         }
         original.call(window, x, y);

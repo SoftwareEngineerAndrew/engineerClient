@@ -35,7 +35,14 @@ interface Texts : Family {
             if (p.overlay()) Encoder.emitTs()
             else RunManifest.onChat(Encoder.tick, p.content())
         }
-        if (TextLog.systemChat(p)) Encoder.claim()
+        if (TextLog.systemChat(p)) {
+            Encoder.claim()
+        } else if (!p.overlay() && Core.inDungeon) {
+            val plain = TextPlain.strip(p.content().string)
+            val ms = System.currentTimeMillis()
+            RunChat.read(plain, Core.serverTick, ms)
+            DungeonState.readChat(plain, Core.serverTick, ms)
+        }
         raw { Chat(text(p.content()), p.overlay()) }
     }
     override fun handlePlayerChat(p: ClientboundPlayerChatPacket) = raw { p.chatType().let { PlayerChat(p.sender(), p.index(), p.body().content(), text(p.unsignedContent()), key(it.chatType()), text(it.name()), text(it.targetName())) } }

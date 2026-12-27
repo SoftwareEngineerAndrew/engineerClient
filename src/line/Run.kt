@@ -373,7 +373,10 @@ object RunChat {
                 Run.floorIs(f)
             }
         }
-        if (m == MORT || m.endsWith("Mort: Here, I found this map when I first entered the dungeon.")) {
+        if (m == MORT ||
+            m.endsWith("Mort: Here, I found this map when I first entered the dungeon.") ||
+            m.contains("Mort: You should find it useful if you get lost.")
+        ) {
             Phases.reached("open", tick, ms, true)
             return
         }

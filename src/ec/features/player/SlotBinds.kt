@@ -42,7 +42,7 @@ object SlotBinds : Module(
 
     val bindSetKey by KeybindSetting("Bind set key", InputConstants.KEY_B, desc = "Press over two slots to link them together, or twice on a bound slot to unlink.")
     val bindColor by ColorSetting("Bind Color", Colors.MINECRAFT_AQUA, allowAlpha = true, desc = "Color used for slot bind link lines.")
-    val lineWidth by NumberSetting("Line Width", 1.0f, 0.5..6.0, 0.5, desc = "Thickness of rendered bind lines.")
+    val lineWidth by NumberSetting("Line Width", 0.75f, 0.25..6.0, 0.25, desc = "Thickness of rendered bind lines.")
     val lineDisplay by SelectorSetting("Line Display", LineDisplayMode.ALWAYS, desc = "When to draw lines connecting bound slots.")
     val profile by StringSetting("Profile", "default", length = 32, desc = "Active slot bind profile name.")
     val protectBoundSlots by BooleanSetting("Protect Bound Slots", false, desc = "Block non-swap left/drop clicks on bound slots.")
@@ -274,16 +274,22 @@ object SlotBinds : Module(
         width: Float,
         argb: Int,
     ) {
-        val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble())
-        val steps = max(1, dist.roundToInt())
-        val w = width.roundToInt().coerceAtLeast(1)
-        val lo = w / 2
-        val hi = w - lo
-        for (i in 0..steps) {
-            val t = i.toDouble() / steps
-            val px = (x0 + (x1 - x0) * t).roundToInt()
-            val py = (y0 + (y1 - y0) * t).roundToInt()
-            g.fill(px - lo, py - lo, px + hi, py + hi, argb)
+        val dx = (x1 - x0).toFloat()
+        val dy = (y1 - y0).toFloat()
+        val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (dist <= 0.001f) return
+        val sub = 4f
+        val lenSub = (dist * sub).roundToInt().coerceAtLeast(1)
+        val halfW = (width * sub * 0.5f).roundToInt().coerceAtLeast(1)
+        val angle = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+        g.pose().pushMatrix()
+        try {
+            g.pose().translate(x0.toFloat(), y0.toFloat())
+            g.pose().rotate(angle)
+            g.pose().scale(1f / sub, 1f / sub)
+            g.fill(0, -halfW, lenSub, halfW, argb)
+        } finally {
+            g.pose().popMatrix()
         }
     }
 }
