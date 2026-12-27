@@ -266,7 +266,9 @@ class SelectorSetting<T : Enum<T>>(
         val norm = s.lowercase().filter(Char::isLetterOrDigit)
         val singular = norm.removeSuffix("s")
         val match = options.firstOrNull { it.name.equals(s, ignoreCase = true) }
+            ?: options.firstOrNull { it.toString().equals(s, ignoreCase = true) }
             ?: options.firstOrNull { it.name.lowercase().filter(Char::isLetterOrDigit) == norm }
+            ?: options.firstOrNull { it.toString().lowercase().filter(Char::isLetterOrDigit) == norm }
             ?: options.firstOrNull {
                 val optNorm = it.name.lowercase().filter(Char::isLetterOrDigit)
                 optNorm == singular || optNorm.removeSuffix("s") == norm

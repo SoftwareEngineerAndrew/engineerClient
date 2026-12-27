@@ -193,7 +193,16 @@ object Terminals : Module(
     val hoverTerms by BooleanSetting("Hover Terms", false, desc = "Hovering the slot to click clicks it (simulator only).").withDependency { simDrop }
     val simWorstRng by BooleanSetting("Worst RNG", false, desc = "Simulator only: forces realistic worst-case Hypixel boards (15/15 Panes, 10-click Rubix, zig-zag Numbers, 6 spread Select All, 12 Starts With, and longest Melody back-and-forth).").withDependency { simDrop }
     private val openSim by ActionSetting("Open Simulator", desc = "Opens the simulator.") { TermSimulator.open() }.withDependency { simDrop }
+    private val openRandomSim by ActionSetting("Open Random Terminal", desc = "Instantly opens a random enabled terminal.") { TermSimulator.openRandomFromCommand() }.withDependency { simDrop }
     private val simKey by KeybindSetting("Simulator Key", InputConstants.UNKNOWN, "Opens the simulator.").onPress { TermSimulator.open() }.withDependency { simDrop }
+    private val simRandomKey by KeybindSetting("Random Simulator Key", InputConstants.UNKNOWN, "Instantly opens a random enabled terminal.").onPress { TermSimulator.openRandomFromCommand() }.withDependency { simDrop }
+    private val randomPoolDrop by DropdownSetting("Random Terminal Pool", true, desc = "Choose which terminal types can be rolled by /termsim random.").withDependency { simDrop }
+    val simRandomPanes by BooleanSetting("Roll Panes (Correct all the panes)", true, desc = "Allow Correct all the panes! in /termsim random.").withDependency { simDrop && randomPoolDrop }
+    val simRandomRubix by BooleanSetting("Roll Rubix (Change all to same color)", true, desc = "Allow Change all to same color! in /termsim random.").withDependency { simDrop && randomPoolDrop }
+    val simRandomNumbers by BooleanSetting("Roll Numbers (Click in order)", true, desc = "Allow Click in order! in /termsim random.").withDependency { simDrop && randomPoolDrop }
+    val simRandomStartsWith by BooleanSetting("Roll Starts With (What starts with)", true, desc = "Allow What starts with in /termsim random.").withDependency { simDrop && randomPoolDrop }
+    val simRandomSelect by BooleanSetting("Roll Select All (Select all items)", true, desc = "Allow Select all the items in /termsim random.").withDependency { simDrop && randomPoolDrop }
+    val simRandomMelody by BooleanSetting("Roll Melody (Click the button on time)", true, desc = "Allow Click the button on time! in /termsim random.").withDependency { simDrop && randomPoolDrop }
 
     val termSimPBs = PersonalBest(this, "TermsimPBs") { TermTimes.format(it) }
 
@@ -206,6 +215,15 @@ object Terminals : Module(
         TerminalTypes.STARTS_WITH -> startsWithSolver
         TerminalTypes.SELECT -> selectSolver
         TerminalTypes.MELODY -> melodySolver
+    }
+
+    fun isRandomRollEnabled(type: TerminalTypes): Boolean = when (type) {
+        TerminalTypes.PANES -> simRandomPanes
+        TerminalTypes.RUBIX -> simRandomRubix
+        TerminalTypes.NUMBERS -> simRandomNumbers
+        TerminalTypes.STARTS_WITH -> simRandomStartsWith
+        TerminalTypes.SELECT -> simRandomSelect
+        TerminalTypes.MELODY -> simRandomMelody
     }
     val soundsOn get() = enabled && sounds
     val mutesClicks get() = enabled && muteClicks

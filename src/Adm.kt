@@ -185,7 +185,16 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("I4Complete init failed", it) }
         runCatching { adm.ec.features.dungeon.DungeonWaypoints.loadWaypoints() }
             .onFailure { adm.ec.AdmMod.logger.warn("DungeonWaypoints load failed", it) }
+        val hadEcConfig = java.nio.file.Files.isRegularFile(Settings.configDir.resolve("adm/ec-modules.json"))
         adm.ec.features.ModuleManager.loadConfig()
+        if (!hadEcConfig && ImportFeature.isAvailable(ImportFeature.Source.LEGACY)) {
+            runCatching {
+                val migrated = ImportFeature.importLegacyConfig(Settings.configDir)
+                if (migrated > 0) {
+                    adm.ec.AdmMod.logger.info("Auto-migrated {} settings from legacy EC/ADM config on first launch", migrated)
+                }
+            }.onFailure { adm.ec.AdmMod.logger.warn("Auto legacy EC config migration failed", it) }
+        }
         runCatching { io.github.aeterna.Aeterna.initFromEngineerClient() }
             .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }
         runCatching { com.engineerclient.performance.AeternaModule.installEngineSync() }
@@ -345,17 +354,29 @@ object Adm : ClientModInitializer {
             d.register(
                 literal("termsim")
                     .executes { com.engineerclient.terminals.TermSimulator.open(); 1 }
-                    .then(literal("random").executes {
-                        com.engineerclient.terminals.TermSimulator.openRandomTerminal(com.engineerclient.terminals.Terminals.simPing.toLong())
-                        1
-                    })
+                    .then(
+                        literal("random")
+                            .executes {
+                                com.engineerclient.terminals.TermSimulator.openRandomFromCommand(com.engineerclient.terminals.Terminals.simPing.toLong())
+                                1
+                            }
+                            .then(argument("ping", IntegerArgumentType.integer(0, 1000)).executes { ctx ->
+                                val ping = IntegerArgumentType.getInteger(ctx, "ping")
+                                com.engineerclient.terminals.TermSimulator.openRandomFromCommand(ping.toLong())
+                                1
+                            })
+                    )
                     .then(literal("inf").executes {
-                        com.engineerclient.practice.InfNumbersSim.open(com.engineerclient.terminals.Terminals.simPing.toLong())
+                        net.minecraft.client.Minecraft.getInstance().schedule {
+                            if (net.minecraft.client.Minecraft.getInstance().player != null) {
+                                com.engineerclient.practice.InfNumbersSim.open(com.engineerclient.terminals.Terminals.simPing.toLong())
+                            }
+                        }
                         1
                     })
                     .then(argument("ping", IntegerArgumentType.integer(0, 1000)).executes { ctx ->
                         val ping = IntegerArgumentType.getInteger(ctx, "ping")
-                        com.engineerclient.terminals.sim.StartGUI.open(ping.toLong())
+                        com.engineerclient.terminals.TermSimulator.open(ping.toLong())
                         1
                     })
             )

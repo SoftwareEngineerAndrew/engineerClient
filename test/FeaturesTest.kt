@@ -3668,4 +3668,114 @@ class FeaturesTest {
         assertFalse(com.engineerclient.devices.Devices.depthCheck)
         assertFalse(adm.features.performance.Performance.lightBypass)
     }
+
+    @Test
+    fun performanceHudPolarityAndTermSimRandomPool() {
+        val ecPerf = com.engineerclient.visual.Performance
+        val legacyPerf = adm.features.performance.Performance
+        val prevEnabled = ecPerf.enabled
+        try {
+            assertTrue(ecPerf.isPerfHudEnabledForTest(), "EC Performance HUD must default enabled")
+            ecPerf.setEnabled(false)
+            val legacyHud = adm.kit.HudEngine.byKey("performance.perf_hud")
+            assertNotNull(legacyHud, "Expected performance.perf_hud to be registered")
+            assertFalse(legacyHud.activeInGame(), "Legacy perf_hud must stay off when Performance module is disabled")
+            assertFalse(legacyPerf.performanceHud)
+        } finally {
+            ecPerf.setEnabled(prevEnabled)
+        }
+
+        // /termsim random includes all 6 terminal types by default and respects per-type toggles
+        val allTypes = com.engineerclient.terminals.TermSimulator.enabledRandomPool()
+        assertEquals(com.engineerclient.terminals.TerminalTypes.entries.toList(), allTypes)
+
+        val onlyMelody = com.engineerclient.terminals.TermSimulator.enabledRandomPool { it == com.engineerclient.terminals.TerminalTypes.MELODY }
+        assertEquals(listOf(com.engineerclient.terminals.TerminalTypes.MELODY), onlyMelody)
+        assertEquals(
+            com.engineerclient.terminals.TerminalTypes.MELODY,
+            com.engineerclient.terminals.TermSimulator.rollRandomType({ it == com.engineerclient.terminals.TerminalTypes.MELODY }),
+        )
+
+        assertTrue(com.engineerclient.terminals.TermSimulator.enabledRandomPool { false }.isEmpty())
+        assertTrue(com.engineerclient.terminals.TermSimulator.rollRandomType({ false }) == null)
+    }
+
+    @Test
+    fun legacyEcConfigSupportsArrayAndObjectFormatsAndAllPaths() {
+        val arrRoot = com.google.gson.JsonParser.parseString(
+            """[{"name":"Visibility","enabled":true,"settings":{"Fullbright":false}}]""",
+        )
+        val arrMap = adm.ec.features.ModuleManager.parseLegacyModulesElement(arrRoot)
+        assertEquals(setOf("Visibility"), arrMap.keys)
+
+        val objRoot = com.google.gson.JsonParser.parseString(
+            """{"Clear Info":{"enabled":true,"settings":{"Enable Room Alerts":true}}}""",
+        )
+        val objMap = adm.ec.features.ModuleManager.parseLegacyModulesElement(objRoot)
+        assertEquals(setOf("Clear Info"), objMap.keys)
+
+        val tmpDir = java.nio.file.Files.createTempDirectory("ec_legacy_test")
+        try {
+            val ecDir = tmpDir.resolve("engineerclient")
+            java.nio.file.Files.createDirectories(ecDir)
+            java.nio.file.Files.writeString(
+                ecDir.resolve("engineerclient.json"),
+                """
+                [
+                  {
+                    "name": "Melody Message",
+                    "enabled": true,
+                    "settings": {
+                      "Show Player": "CLASS"
+                    }
+                  },
+                  {
+                    "name": "Livid Solver",
+                    "enabled": true,
+                    "settings": {
+                      "Timer Prefix": true
+                    }
+                  },
+                  {
+                    "name": "Performance",
+                    "enabled": true,
+                    "settings": {
+                      "Performance HUD": {"x": 15, "y": 25, "scale": 1.5, "enabled": true}
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            assertTrue(ImportFeature.isAvailable(ImportFeature.Source.LEGACY, tmpDir))
+
+            val melodyMod = adm.ec.features.boss.MelodyMessage
+            val lividMod = adm.ec.features.boss.LividSolver
+            adm.ec.features.ModuleManager.register(melodyMod, lividMod)
+
+            val prevPrefix = lividMod.settings.firstOrNull { it.name == "Timer Prefix" }?.let { (it as? adm.ec.settings.impl.StringSetting)?.value }
+            val imported = ImportFeature.importLegacyConfig(tmpDir)
+            assertTrue(imported > 0, "Expected settings imported from engineerclient/engineerclient.json")
+
+            val showPlayer = melodyMod.settings.firstOrNull { it.name == "Show Player" } as? adm.ec.settings.impl.BooleanSetting
+            assertEquals(true, showPlayer?.value, "Legacy Show Player='CLASS' must convert to true")
+
+            val timerPrefix = lividMod.settings.firstOrNull { it.name == "Timer Prefix" } as? adm.ec.settings.impl.StringSetting
+            if (timerPrefix != null) {
+                assertFalse(timerPrefix.value == "true", "Boolean Timer Prefix must not corrupt string setting to 'true'")
+                if (prevPrefix != null) timerPrefix.value = prevPrefix
+            }
+
+            assertFalse(adm.features.performance.Performance.performanceHud, "Importing legacy config must not re-enable inverted legacy perf_hud")
+        } finally {
+            tmpDir.toFile().deleteRecursively()
+        }
+
+        val tmpAdmDir = java.nio.file.Files.createTempDirectory("ec_legacy_root_adm")
+        try {
+            java.nio.file.Files.writeString(tmpAdmDir.resolve("adm-config.json"), "[]")
+            assertTrue(ImportFeature.isAvailable(ImportFeature.Source.LEGACY, tmpAdmDir))
+        } finally {
+            tmpAdmDir.toFile().deleteRecursively()
+        }
+    }
 }

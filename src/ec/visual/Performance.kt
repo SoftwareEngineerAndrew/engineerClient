@@ -111,7 +111,10 @@ object Performance : Module(
         cpsSize
     }.withStateHash { cpsFingerprint() }
 
+    internal fun isPerfHudEnabledForTest(): Boolean = hud.enabled
+
     init {
+        hud.enabled = true
         SubscribeWhile.watch {
             PerfMonitor.on = recording
             FrameStats.trackingActive = enabled && (show1Low || show01Low)

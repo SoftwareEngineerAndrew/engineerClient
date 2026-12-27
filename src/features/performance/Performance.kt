@@ -19,7 +19,7 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 object Performance : Feature("performance") {
-    val performanceHud by toggle("performance HUD", true, moveable = true)
+    val performanceHud by toggle("performance HUD", false, moveable = true)
     val performanceMonitor by toggle("performance monitor", false, moveable = true)
     val horizontal by toggle("horizontal layout", true)
     val showBackground by toggle("show background", false)
@@ -103,7 +103,7 @@ object Performance : Feature("performance") {
             phase = HudPhase.BOTH,
             x = 8,
             y = 8,
-            enabledWhen = { performanceHud && !ecOn("performance") },
+            enabledWhen = { false },
             stateHash = {
                 var h = (currentFps.toLong() shl 42) xor
                     (low1Fps.toLong() shl 28) xor
@@ -179,14 +179,10 @@ object Performance : Feature("performance") {
 
         if (now - lastUpdateNs >= UPDATE_INTERVAL_NS) {
             lastUpdateNs = now
-            if (enabled && performanceHud && !ecOn("performance")) {
-                recompute()
-            } else {
-                probePingIfDue()
-                pingMs = readPing()
-                if (pingMs > 0 && adm.ec.utils.ServerUtils.currentPing == 0) {
-                    adm.ec.utils.ServerUtils.onPing(pingMs)
-                }
+            probePingIfDue()
+            pingMs = readPing()
+            if (pingMs > 0 && adm.ec.utils.ServerUtils.currentPing == 0) {
+                adm.ec.utils.ServerUtils.onPing(pingMs)
             }
         }
     }

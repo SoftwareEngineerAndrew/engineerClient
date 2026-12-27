@@ -523,29 +523,46 @@ object ModuleManager {
             ?: sNorm[normKey(key.substringBefore('(').trim())]
     }
 
-    private fun readLegacyModules(configDir: Path): LinkedHashMap<String, JsonObject> {
-        val files = listOf(
-            configDir.resolve("adm/adm-config.json"),
-            configDir.resolve("adm-config.json"),
-            configDir.resolve("adm/addons/engineerclient.json"),
-        )
+    fun legacyConfigFiles(configDir: Path = AdmMod.configDir): List<Path> = listOf(
+        configDir.resolve("adm-config.json"),
+        configDir.resolve("adm/adm-config.json"),
+        configDir.resolve("engineerclient.json"),
+        configDir.resolve("engineerclient/engineerclient.json"),
+        configDir.resolve("adm/addons/ascentclient.json"),
+        configDir.resolve("adm/addons/devgineerclient.json"),
+        configDir.resolve("adm/addons/engineerclient.json"),
+    )
+
+    fun parseLegacyModulesElement(root: com.google.gson.JsonElement): LinkedHashMap<String, JsonObject> {
         val legacyModules = LinkedHashMap<String, JsonObject>()
-        var seenAdm = false
-        for (file in files) {
-            if (file.fileName.toString() == "adm-config.json") {
-                if (seenAdm || !Files.isRegularFile(file)) continue
-                seenAdm = true
-            } else if (!Files.isRegularFile(file)) {
-                continue
+        when {
+            root.isJsonArray -> {
+                for (elem in root.asJsonArray) {
+                    if (!elem.isJsonObject) continue
+                    val obj = elem.asJsonObject
+                    val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                    legacyModules[name] = obj
+                }
             }
+            root.isJsonObject -> {
+                for ((name, elem) in root.asJsonObject.entrySet()) {
+                    if (!elem.isJsonObject) continue
+                    val obj = elem.asJsonObject
+                    if (obj.has("enabled") || obj.has("settings")) {
+                        legacyModules[name] = obj
+                    }
+                }
+            }
+        }
+        return legacyModules
+    }
+
+    internal fun readLegacyModules(configDir: Path): LinkedHashMap<String, JsonObject> {
+        val legacyModules = LinkedHashMap<String, JsonObject>()
+        for (file in legacyConfigFiles(configDir)) {
+            if (!Files.isRegularFile(file)) continue
             val root = runCatching { JsonParser.parseString(Files.readString(file)) }.getOrNull() ?: continue
-            if (!root.isJsonArray) continue
-            for (elem in root.asJsonArray) {
-                if (!elem.isJsonObject) continue
-                val obj = elem.asJsonObject
-                val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
-                legacyModules[name] = obj
-            }
+            legacyModules.putAll(parseLegacyModulesElement(root))
         }
         return legacyModules
     }
@@ -570,6 +587,29 @@ object ModuleManager {
                         }
                     } else {
                         false
+                    }
+                }
+                is KeybindSetting -> {
+                    if (!v.isJsonPrimitive || !v.asJsonPrimitive.isString) return@runCatching false
+                    val raw = v.asString.trim()
+                    if (raw.isEmpty() || raw.equals("key.keyboard.unknown", ignoreCase = true)) {
+                        s.value = com.mojang.blaze3d.platform.InputConstants.UNKNOWN
+                        true
+                    } else if (raw.startsWith("key.mouse.", ignoreCase = true)) {
+                        val suffix = raw.substringAfter("key.mouse.").lowercase()
+                        val btn = when (suffix) {
+                            "left" -> com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT
+                            "right" -> com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT
+                            "middle" -> com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_MIDDLE
+                            else -> suffix.toIntOrNull()?.let { it - 1 }?.takeIf { it >= 0 }
+                        } ?: return@runCatching false
+                        s.value = com.mojang.blaze3d.platform.InputConstants.Type.MOUSE.getOrCreate(btn)
+                        true
+                    } else {
+                        val parsed = runCatching { com.mojang.blaze3d.platform.InputConstants.getKey(raw) }.getOrNull()
+                            ?: return@runCatching false
+                        s.value = parsed
+                        true
                     }
                 }
                 is StringSetting -> {
@@ -598,6 +638,12 @@ object ModuleManager {
                 is BooleanSetting -> {
                     if (mod.name == "ChatCommands" && s.name == "Party Action Filter" && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
                         s.value = !v.asString.equals("OFF", ignoreCase = true)
+                        true
+                    } else if (mod.name == "Melody Message" && s.name == "Show Player" && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                        s.value = !v.asString.equals("OFF", ignoreCase = true)
+                        true
+                    } else if ((mod.name == "M4 Titles" || (mod.name == "Invincibility Timer" && s.name == "Equipped Mask")) && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                        s.value = v.asString.isNotBlank()
                         true
                     } else if (mod.name == "Croesus" && s.name == "Reroll Guard" && v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
                         s.value = v.asDouble > 0.0
@@ -817,12 +863,12 @@ object ModuleManager {
         val enabledViaTransition = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
         try {
             if (Files.isRegularFile(configFile)) {
-                val root = runCatching {
+                val parsedElement = runCatching {
                     val text = Files.readString(configFile)
                     if (text.isBlank()) null else {
                         val parsed = JsonParser.parseString(text)
-                        if (!parsed.isJsonObject) throw IllegalStateException("root is not a JSON object")
-                        parsed.asJsonObject
+                        if (!parsed.isJsonObject && !parsed.isJsonArray) throw IllegalStateException("root is not a JSON object or array")
+                        parsed
                     }
                 }.onFailure { err ->
                     AdmMod.logger.error("Broken EC module config, backing up to .broken", err)
@@ -830,6 +876,15 @@ object ModuleManager {
                         Files.copy(configFile, configFile.resolveSibling("${configFile.fileName}.broken"), StandardCopyOption.REPLACE_EXISTING)
                     }
                 }.getOrNull()
+
+                if (parsedElement != null && parsedElement.isJsonArray) {
+                    val legacyMap = parseLegacyModulesElement(parsedElement)
+                    if (legacyMap.isNotEmpty()) {
+                        AdmMod.logger.info("Migrating legacy array-format ec-modules.json ({} modules)", legacyMap.size)
+                        importModuleMap(legacyMap, persistToDisk = true)
+                    }
+                }
+                val root = parsedElement?.takeIf { it.isJsonObject }?.asJsonObject
 
                 if (root != null) {
                     for (mod in modulesList) {
@@ -880,6 +935,16 @@ object ModuleManager {
     }
 
     fun saveConfigurations() = saveConfig()
+
+    fun saveConfigNow() {
+        val prevLoaded = loaded
+        loaded = true
+        try {
+            saveConfig()
+        } finally {
+            loaded = prevLoaded
+        }
+    }
 
     fun saveConfig() {
         if (!loaded || bulkImporting) return

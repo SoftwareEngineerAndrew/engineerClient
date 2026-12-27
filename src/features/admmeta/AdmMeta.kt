@@ -312,9 +312,7 @@ object ImportFeature : Feature("import") {
     }
 
     fun isAvailable(source: Source, configDir: Path = Settings.configDir): Boolean = when (source) {
-        Source.LEGACY -> Files.isRegularFile(configDir.resolve("adm/adm-config.json")) ||
-            Files.isRegularFile(configDir.resolve("adm-config.json")) ||
-            Files.isRegularFile(configDir.resolve("adm/addons/engineerclient.json"))
+        Source.LEGACY -> adm.ec.features.ModuleManager.legacyConfigFiles(configDir).any { Files.isRegularFile(it) }
         Source.ODIN -> ImportTables.odinConfigFile(configDir) != null
         Source.DEVONIAN -> ImportTables.devonianConfigFile(configDir) != null
         Source.BLADE -> ImportTables.bladeConfigFile(configDir) != null
@@ -350,22 +348,7 @@ object ImportFeature : Feature("import") {
         LEGACY_MODULE_MAP.size
         StormInfo.id
 
-        val files = listOf(
-            configDir.resolve("adm/adm-config.json"),
-            configDir.resolve("adm/addons/engineerclient.json"),
-        )
-        val modules = LinkedHashMap<String, JsonObject>()
-        for (file in files) {
-            if (!Files.isRegularFile(file)) continue
-            val root = runCatching { JsonParser.parseString(Files.readString(file)) }.getOrNull() ?: continue
-            if (!root.isJsonArray) continue
-            for (elem in root.asJsonArray) {
-                if (!elem.isJsonObject) continue
-                val obj = elem.asJsonObject
-                val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
-                modules[name] = obj
-            }
-        }
+        val modules = adm.ec.features.ModuleManager.readLegacyModules(configDir)
         if (modules.isEmpty()) return 0
 
         backupCurrentConfigs(configDir)
@@ -384,12 +367,15 @@ object ImportFeature : Feature("import") {
         }
 
         applied += importLegacyKeybinds(modules)
-        applied += runCatching { adm.ec.features.ModuleManager.importLegacyConfig(configDir) }.getOrDefault(0)
+        applied += runCatching { adm.ec.features.ModuleManager.importModuleMap(modules, persistToDisk = false) }.getOrDefault(0)
         applied += applyLegacyHuds(modules)
 
         if (applied > 0) {
             HudEngine.invalidateAll()
-            if (configDir == Settings.configDir) Settings.save()
+            if (configDir == Settings.configDir) {
+                Settings.save()
+                runCatching { adm.ec.features.ModuleManager.saveConfigNow() }
+            }
         }
         return applied
     }
@@ -583,8 +569,8 @@ object ImportFeature : Feature("import") {
         place("splits.subs", pickHud(modules, "Sub Splits" to "BR Sub Split"))
 
         pickHud(modules, "Performance" to "Performance HUD")?.let { h ->
+            place("ec_performance.performance_hud", h)
             place("performance.perf_hud", h)
-            setToggle(Performance, "performanceHud", h.enabled)
         }
         place("ec_tick_timers.storm_death_time", readHud(modules, "Tick Timers", "Storm Death Time"))
         place("ec_tick_timers.giga_lightning", readHud(modules, "Tick Timers", "Giga Lightning"))
