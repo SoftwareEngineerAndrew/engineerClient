@@ -3804,4 +3804,69 @@ class FeaturesTest {
 
         assertTrue(adm.ec.features.puzzles.PuzzleSolvers.enabled)
     }
+
+    @Test
+    fun pfMortClassDetectionChatStackScoreDoorsMapSecretsAndLeapFixes() {
+        val bpf = adm.ec.features.dungeon.BetterPartyFinder
+        // Mort Catacombs Gate / tab list / Dungeon Classes icon detection
+        assertEquals(adm.ec.skyblock.DungeonClass.ARCHER, bpf.detectOwnClassFromLore(listOf("Currently Selected: Archer")))
+        assertEquals(adm.ec.skyblock.DungeonClass.MAGE, bpf.detectOwnClassFromLore(listOf("Dungeon Class: Mage")))
+        assertEquals(
+            adm.ec.skyblock.DungeonClass.BERSERK,
+            bpf.detectOwnClassFromLore(listOf("SELECTED"), itemName = "Berserk"),
+        )
+        assertTrue(bpf.detectOwnClassFromLore(listOf("Click to select!"), itemName = "Archer") == null)
+
+        // Never falsely highlight green when own class is UNKNOWN on a 4/5 party
+        val poochLore = listOf(
+            "PoochSword's Party",
+            "Dungeon Level Required: 31",
+            "Members:",
+            "StevesPickaxe: Berserk (29)",
+            "PoochSword: Healer (30)",
+            "HeroGamer4365: Mage (36)",
+            "SMI_1386: Archer (30)",
+            "Empty",
+        )
+        assertFalse(bpf.parseListingLines(poochLore, ownClass = adm.ec.skyblock.DungeonClass.UNKNOWN, ignoreCata = false, ignoreClass = false, ignoreOwn = false)!!.canJoin)
+        assertTrue(bpf.parseListingLines(poochLore, ownClass = adm.ec.skyblock.DungeonClass.TANK, ignoreCata = false, ignoreClass = false, ignoreOwn = false)!!.canJoin)
+        assertFalse(bpf.parseListingLines(poochLore, ownClass = adm.ec.skyblock.DungeonClass.ARCHER, ignoreCata = false, ignoreClass = false, ignoreOwn = false)!!.canJoin)
+
+        // Compact chat normalization strips formatting, invisible chars, and trailing (N)
+        assertEquals(
+            "Hello world!",
+            com.engineerclient.render.Visibility.normalizeStackKey("§aHello\u00A0 world! §7(4)"),
+        )
+
+        // ScoreTime parses both MM:SS and 1h 2m 3s
+        assertEquals(195, com.engineerclient.dungeon.ScoreTime.runSeconds("03:15"))
+        assertEquals(3723, com.engineerclient.dungeon.ScoreTime.runSeconds("1h 2m 3s"))
+        assertEquals(-1, com.engineerclient.dungeon.ScoreTime.runSeconds("invalid"))
+
+        // DungeonScore.skill deducts 10 per uncompleted puzzle
+        adm.line.DungeonScore.reset()
+        adm.line.DungeonScore.setCounts(completedRooms = 10, totalRooms = 10, puzzlesFailed = 0)
+        adm.line.DungeonScore.readTabLine("Puzzles: (3)")
+        assertEquals(70, adm.line.DungeonScore.skill)
+
+        // DevArrows re-arms on emerald target and rejects S1-S3 teammate completions
+        com.engineerclient.devices.DevArrows.restart()
+        assertFalse(com.engineerclient.devices.DevArrows.shouldCompleteFromChat(section = 1, inRoom = true, isSelf = false, markedCount = 2))
+        assertTrue(com.engineerclient.devices.DevArrows.shouldCompleteFromChat(section = 4, inRoom = false, isSelf = false, markedCount = 0))
+        com.engineerclient.devices.DevArrows.applyTargetTransitionForTest(3, oldWasEmerald = false, newIsEmerald = true, newIsBlue = false)
+        assertFalse(com.engineerclient.devices.DevArrows.isDeviceCompleteForTest())
+
+        // DoorHighlight defaults enabled & through walls
+        assertTrue(adm.ec.features.dungeon.DoorHighlight.enabled)
+        assertTrue(adm.ec.features.dungeon.DoorHighlight.doorThroughWalls.value)
+
+        // Map secrets label formats found/max (0/5, 3/5)
+        assertEquals("0/5", adm.ec.features.map.SampleMapLayout.formatRoomLabel(adm.ec.features.map.RoomTextOption.SECRETS, "Hall", 5, 0))
+        assertEquals("Hall 3/5", adm.ec.features.map.SampleMapLayout.formatRoomLabel(adm.ec.features.map.RoomTextOption.BOTH, "Hall", 5, 3))
+
+        // LeapMenu auto-fits inside small viewports and never overrides camera when toggles are off
+        val (_, rects) = adm.ec.features.dungeon.LeapMenu.computeCardLayout(427, 240, 2.0f)
+        assertTrue(rects.all { it[0] >= 0 && it[1] >= 0 && it[2] <= 427 && it[3] <= 240 })
+        assertTrue(adm.ec.features.dungeon.LeapMenu.visualLook(0f) == null)
+    }
 }

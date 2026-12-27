@@ -22,21 +22,9 @@ class LeapMenuScreen(private val backing: AbstractContainerScreen<*>) : Screen(C
         fun contains(mx: Int, my: Int): Boolean = mx in x1 until x2 && my in y1 until y2
     }
 
-    private fun cardRects(): List<Rect> {
-        val scale = LeapMenu.renderScale.value.coerceIn(0.5f, 2.0f)
-        val cardW = (150 * scale).toInt()
-        val cardH = (76 * scale).toInt()
-        val gap = (12 * scale).toInt()
-        val totalW = cardW * 2 + gap
-        val totalH = cardH * 2 + gap
-        val startX = (width - totalW) / 2
-        val startY = (height - totalH) / 2
-        return listOf(
-            Rect(startX, startY, startX + cardW, startY + cardH),
-            Rect(startX + cardW + gap, startY, startX + cardW * 2 + gap, startY + cardH),
-            Rect(startX, startY + cardH + gap, startX + cardW, startY + cardH * 2 + gap),
-            Rect(startX + cardW + gap, startY + cardH + gap, startX + cardW * 2 + gap, startY + cardH * 2 + gap),
-        )
+    private fun cardRects(): Pair<Float, List<Rect>> {
+        val (fit, raw) = LeapMenu.computeCardLayout(width, height, LeapMenu.renderScale.value)
+        return fit to raw.map { Rect(it[0], it[1], it[2], it[3]) }
     }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
@@ -45,8 +33,8 @@ class LeapMenuScreen(private val backing: AbstractContainerScreen<*>) : Screen(C
             graphics.fill(0, 0, width, height, LeapMenu.leapVignetteColor.value.rgba)
         }
 
-        val rects = cardRects()
-        val titleY = (rects.first().y1 - 22).coerceAtLeast(8)
+        val (scale, rects) = cardRects()
+        val titleY = (rects.first().y1 - 18).coerceAtLeast(6)
         graphics.centeredText(font, "§lSpirit Leap", width / 2, titleY, 0xFFFFFFFF.toInt())
 
         for (i in 0 until 4) {
@@ -67,9 +55,8 @@ class LeapMenuScreen(private val backing: AbstractContainerScreen<*>) : Screen(C
             graphics.fill(r.x1, r.y1, r.x2, r.y2, fillCol)
             drawBorder(graphics, r, if (hovered) 0xFFFFFFFF.toInt() else ClassColors.colorFor(player.clazz).rgba)
 
-            val scale = LeapMenu.renderScale.value.coerceIn(0.5f, 2.0f)
             val cy = (r.y1 + r.y2) / 2
-            val faceSize = (34 * scale).toInt().coerceIn(18, (r.y2 - r.y1) - 14)
+            val faceSize = (30 * scale).toInt().coerceIn(16, (r.y2 - r.y1) - 12)
             val faceX = r.x1 + (10 * scale).toInt()
             val faceY = cy - faceSize / 2
             graphics.fill(faceX - 1, faceY - 1, faceX + faceSize + 1, faceY + faceSize + 1, ClassColors.colorFor(player.clazz).rgba)
@@ -97,10 +84,10 @@ class LeapMenuScreen(private val backing: AbstractContainerScreen<*>) : Screen(C
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT || event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             val mx = event.x().toInt()
             val my = event.y().toInt()
-            val rects = cardRects()
+            val (_, rects) = cardRects()
             for (i in 0 until 4) {
                 val pair = entries.getOrNull(i) ?: continue
                 if (rects[i].contains(mx, my)) {

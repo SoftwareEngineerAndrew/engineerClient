@@ -40,6 +40,7 @@ object DoorHighlight : Module(
     name = "Door Highlight",
     category = Category.DUNGEON,
     description = "Highlights wither, blood, and normal dungeon doors with tracers and key alerts.",
+    toggled = true,
 ) {
     enum class DoorStyle(private val label: String) {
         GLASS("Glass"), FILLED_OUTLINE("Solid & Outline"), OUTLINE("Outline");
@@ -48,7 +49,7 @@ object DoorHighlight : Module(
 
     private val announceKeySpawn = +BooleanSetting("Announce Key Spawn", true, desc = "Announces in party chat when a Wither or Blood Key spawns.")
     private val doorStyle = +SelectorSetting("Door Style", DoorStyle.GLASS, desc = "How highlighted doors are drawn. Glass renders sleek translucent tinted glass panes.")
-    private val doorThroughWalls = +BooleanSetting("Doors Through Walls", false, desc = "Shows highlighted doors through walls.")
+    internal val doorThroughWalls = +BooleanSetting("Doors Through Walls", true, desc = "Shows highlighted doors through walls.")
     private val doorHighlightColor = +ColorSetting("Door Highlight Color", Color(255, 255, 255, 0.8f), allowAlpha = true, desc = "Fallback color for highlighted doors.")
     private val openableDoorColor = +ColorSetting("Openable Door Color", Color(85, 255, 85, 0.85f), allowAlpha = true, desc = "Color for a Wither or Blood door when you hold its key.")
     private val witherColor = +ColorSetting("Wither Color", Color(40, 40, 40, 0.85f), allowAlpha = true, desc = "Color for locked Wither doors.")
@@ -85,7 +86,7 @@ object DoorHighlight : Module(
     private fun doorKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
 
     internal fun renderDoorFillAlpha(baseAlpha: Float, style: DoorStyle = doorStyle.value): Float = when (style) {
-        DoorStyle.GLASS -> (baseAlpha * 0.28f).coerceIn(0.16f, 0.34f)
+        DoorStyle.GLASS -> (baseAlpha * 0.25f).coerceIn(0.16f, 0.24f)
         DoorStyle.FILLED_OUTLINE -> (baseAlpha * 0.4f).coerceIn(0f, 1f)
         DoorStyle.OUTLINE -> 0f
     }
@@ -167,9 +168,9 @@ object DoorHighlight : Module(
                 trackedKeyEntity = null
                 return@on
             }
+            scanForKeys()
             if (++scanTick < 4) return@on
             scanTick = 0
-            scanForKeys()
             refreshOpenedDoorsFromWorld()
         }
 
@@ -209,14 +210,14 @@ object DoorHighlight : Module(
                     else -> doorHighlightColor.value
                 }
 
-                // Exact 3x4x3 door block volume centered at (d.x + 0.5, 71.0, d.z + 0.5).
-                val box = AABB(d.x - 1.0, d.y, d.z - 1.0, d.x + 2.0, d.y + 4.0, d.z + 2.0)
+                // Exact 3x4x3 door block volume centered at (d.x + 0.5, 71.0, d.z + 0.5), slightly inflated to avoid Z-fighting.
+                val box = AABB(d.x - 1.0, d.y, d.z - 1.0, d.x + 2.0, d.y + 4.0, d.z + 2.0).inflate(0.015)
                 val depth = !doorThroughWalls.value
                 when (doorStyle.value) {
                     DoorStyle.GLASS -> {
                         val fillAlpha = renderDoorFillAlpha(color.alphaFloat, DoorStyle.GLASS)
                         renderBoundingBox(box, color.withAlpha(fillAlpha), BoxStyle.FILLED, depth = depth)
-                        renderBoundingBox(box, color.withAlpha(0.92f), BoxStyle.OUTLINE, lineWidth = 1.5f, depth = depth)
+                        renderBoundingBox(box, color.withAlpha(0.92f), BoxStyle.OUTLINE, lineWidth = 2.0f, depth = depth)
                     }
                     DoorStyle.FILLED_OUTLINE -> renderBoundingBox(box, color, BoxStyle.FILLED_OUTLINE, lineWidth = 2f, depth = depth)
                     DoorStyle.OUTLINE -> renderBoundingBox(box, color, BoxStyle.OUTLINE, lineWidth = 2f, depth = depth)
@@ -237,6 +238,9 @@ object DoorHighlight : Module(
             val keyEnt = trackedKeyEntity
             if (keyTracer.value && keyEnt != null && keyEnt.isAlive) {
                 val kc = if (trackedKeyKind == "Blood") bloodColor.value else openableDoorColor.value
+                val kBox = AABB(keyEnt.x - 0.5, keyEnt.y + 0.6, keyEnt.z - 0.5, keyEnt.x + 0.5, keyEnt.y + 1.8, keyEnt.z + 0.5)
+                renderBoundingBox(kBox, kc, BoxStyle.FILLED_OUTLINE, lineWidth = 2.5f, depth = false)
+                drawText(if (trackedKeyKind == "Blood") "§c§lBlood Key" else "§a§lWither Key", Vec3(keyEnt.x, keyEnt.y + 2.2, keyEnt.z), scale = 1.0f, depth = false)
                 context.line(origin.x, origin.y, origin.z, keyEnt.x, keyEnt.y + 1.2, keyEnt.z, kc.rgba, lineWidth = 2.5f, depth = false)
             }
         }
@@ -264,7 +268,7 @@ object DoorHighlight : Module(
         var kind = ""
         for (entity in level.entitiesForRendering()) {
             if (entity !is ArmorStand || !entity.isAlive) continue
-            val name = entity.displayName?.string?.noControlCodes ?: continue
+            val name = entity.customName?.string?.noControlCodes ?: entity.displayName.string.noControlCodes
             when {
                 name.contains("Wither Key", ignoreCase = true) -> {
                     found = entity

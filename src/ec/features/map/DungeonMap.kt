@@ -53,7 +53,7 @@ object DungeonMap : Module(
     // --- Top-level appearance (4) ---
     val backgroundOutline = +ColorSetting("Background Outline", Color(0xFF1F1F24.toInt()), true, desc = "Outline border around the map frame.")
     val backgroundColor = +ColorSetting("Background Color", Color(0xA0101014.toInt()), true, desc = "Map background fill color.")
-    val roomText = +SelectorSetting("Room Text", RoomTextOption.NAME, desc = "Text rendered over discovered rooms.")
+    val roomText = +SelectorSetting("Room Text", RoomTextOption.BOTH, desc = "Text rendered over discovered rooms.")
     val textScaling = +NumberSetting("Text Scaling", 0.65f, 0.3f..1.5f, 0.05f, desc = "Scale factor for room text labels.")
 
     // --- Players group (1 + 10 = 11) ---
@@ -342,8 +342,8 @@ object DungeonMap : Module(
             val col = when {
                 isMimic -> palette.roomColor(MapRoomKind.MIMIC)
                 explored -> palette.roomColor(baseKind)
-                onMap -> if (!legit && baseKind == MapRoomKind.BLOOD) dimArgb(palette.roomBlood) else palette.roomUnknown
-                else -> dimArgb(palette.roomColor(baseKind), 0.45f)
+                onMap -> palette.roomUnknown
+                else -> palette.roomUnknown
             }
             for (n in room.cells) {
                 if (n in 0..35) drawnCells[n] = true
@@ -415,14 +415,41 @@ object DungeonMap : Module(
             val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
             val explored = isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
             if (legit && !explored) continue
-            val label = SampleMapLayout.formatRoomLabel(option, room.kind.name, room.kind.secrets.coerceAtLeast(0)) ?: continue
+            val maxSec = room.kind.secrets.coerceAtLeast(0)
             val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
+            val foundSec = if (maxSec > 0) {
+                val scanRoom = adm.ec.skyblock.DungeonScan.rooms.firstOrNull { sr ->
+                    sr.gridTiles.any { t -> (t.x * 6 + t.z) in room.cells } ||
+                        (sr.name.isNotEmpty() && sr.name.equals(room.kind.name, ignoreCase = true))
+                }
+                when {
+                    cm == MapCheckmark.GREEN -> maxSec
+                    scanRoom != null -> scanRoom.foundSecrets.coerceIn(0, maxSec)
+                    else -> 0
+                }
+            } else -1
+            val lines = when (option) {
+                RoomTextOption.NONE -> continue
+                RoomTextOption.NAME -> if (room.kind.name.length > 10 && ' ' in room.kind.name) room.kind.name.split(' ', limit = 2) else listOf(room.kind.name)
+                RoomTextOption.SECRETS -> if (maxSec > 0) listOf("$foundSec/$maxSec") else continue
+                RoomTextOption.BOTH -> {
+                    val out = ArrayList<String>(2)
+                    out.add(room.kind.name)
+                    if (maxSec > 0) out.add("$foundSec/$maxSec")
+                    out
+                }
+            }
             val textCol = when {
                 !explored -> 0xFF999999.toInt()
                 cm == MapCheckmark.GREEN -> 0xFF55FF55.toInt()
                 cm == MapCheckmark.WHITE -> 0xFFFFFFFF.toInt()
                 cm == MapCheckmark.FAILED -> 0xFFFF5555.toInt()
                 else -> 0xFFEEEEEE.toInt()
+            }
+            val secCol = when {
+                foundSec >= maxSec && maxSec > 0 -> 0xFF55FF55.toInt()
+                foundSec > 0 -> 0xFFFFFF55.toInt()
+                else -> 0xFFAAAAAA.toInt()
             }
             var sx = 0f
             var sz = 0f
@@ -432,16 +459,16 @@ object DungeonMap : Module(
             }
             val cx = sx / room.cells.size
             val cz = sz / room.cells.size
-            val lines = if (label.length > 10 && ' ' in label) label.split(' ', limit = 2) else listOf(label)
             g.pose().pushMatrix()
             try {
                 g.pose().translate(cx, cz)
                 g.pose().scale(scale, scale)
                 val totalH = lines.size * font.lineHeight
                 var ly = -totalH / 2
-                for (ln in lines) {
+                for ((li, ln) in lines.withIndex()) {
                     val tw = font.width(ln)
-                    g.text(font, ln, -tw / 2, ly, textCol, true)
+                    val col = if (option == RoomTextOption.SECRETS || (option == RoomTextOption.BOTH && li == lines.lastIndex && maxSec > 0)) secCol else textCol
+                    g.text(font, ln, -tw / 2, ly, col, true)
                     ly += font.lineHeight
                 }
             } finally {

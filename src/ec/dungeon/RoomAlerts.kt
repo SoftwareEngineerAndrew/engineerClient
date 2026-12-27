@@ -6,6 +6,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import adm.ec.events.CheckmarkUpdateEvent
 import adm.ec.events.LevelEvent
+import adm.ec.events.RoomEnterEvent
 import adm.ec.events.core.SubscribeWhile
 import adm.ec.events.core.on
 import adm.ec.skyblock.DungeonScan
@@ -40,6 +41,10 @@ object RoomAlerts {
             val before = marks.put(room, mark)
             mc.execute { onMark(room, before, mark) }
         }
+        on<RoomEnterEvent> {
+            val r = room ?: return@on
+            marks.putIfAbsent(r, r.checkmark)
+        }
         on<LevelEvent.Load> { marks.clear() }
         SubscribeWhile.add(this, { marks.clear() }) { ClearInfo.roomAlertsOn }
         EngineerHudCache.overlay("room alert vignette", { EngineerHudCache.tickWhile(vignetteLeft() > 0) }, ::drawVignette)
@@ -54,6 +59,7 @@ object RoomAlerts {
         val key = keyRoom(room)
         if ((ClearInfo.keyRooms == Rush.ONLY && !key) || (ClearInfo.keyRooms == Rush.NOT && key)) return
         val wasCleared = before == MapCheckmark.WHITE || before == MapCheckmark.GREEN
+        if (before == null && (mark == MapCheckmark.WHITE || mark == MapCheckmark.GREEN)) return
         val (text, color) = when {
             mark == MapCheckmark.WHITE && !wasCleared && ClearInfo.cleared -> "Room Cleared!" to ClearInfo.clearedColor
             mark == MapCheckmark.GREEN && before == MapCheckmark.WHITE && ClearInfo.secretsDone && (room.data?.maxSecrets ?: 0) > 0 -> "Secrets Done!" to ClearInfo.secretsColor
@@ -68,8 +74,8 @@ object RoomAlerts {
         } else {
             val hud = mc.gui.hud
             hud.setTimes(2, (ClearInfo.displayTime * 20).toInt().coerceAtLeast(10), 4)
-            hud.setSubtitle(Component.empty())
-            hud.setTitle(Component.literal(text).withColor(rgb))
+            hud.setTitle(Component.empty())
+            hud.setSubtitle(Component.literal(text).withColor(rgb))
         }
         ClearInfo.roomSound.play()
     }

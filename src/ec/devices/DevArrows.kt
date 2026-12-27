@@ -66,9 +66,12 @@ object DevArrows {
     private val isPlayerInRoom: Boolean
         get() = mc.player?.let { roomBoundingBox.contains(it.position()) } == true
 
+    internal fun isDeviceCompleteForTest(): Boolean = isDeviceComplete
+
     internal fun applyTargetTransitionForTest(index: Int, oldWasEmerald: Boolean, newIsEmerald: Boolean, newIsBlue: Boolean) {
         if (index !in 0 until TARGETS) return
         if (newIsEmerald) {
+            isDeviceComplete = false
             markedPositions[index] = false
             targetPosition = index
             drawnVer++
@@ -78,6 +81,9 @@ object DevArrows {
             drawnVer++
         }
     }
+
+    internal fun shouldCompleteFromChat(section: Int, inRoom: Boolean, isSelf: Boolean, markedCount: Int): Boolean =
+        section == 4 || (inRoom && isSelf && markedCount >= 7)
 
     internal fun isMarkedForTest(index: Int): Boolean = index in 0 until TARGETS && markedPositions[index]
     internal fun targetPositionForTest(): Int = targetPosition
@@ -99,6 +105,7 @@ object DevArrows {
                 drawnVer++
                 if (showAims) planAims(i)
             } else if (newIsEmerald) {
+                isDeviceComplete = false
                 markedPositions[i] = false
                 targetPosition = i
                 drawnVer++
@@ -149,14 +156,22 @@ object DevArrows {
         on<MessageEvent.Chat>(chat = adm.ec.events.core.ChatKeys.contains(" completed a device! (")) {
             if (isDeviceComplete || !text.contains(" completed a device! (") || !inP3) return@on
             val who = deviceCompleteRegex.find(text)?.groupValues?.get(1)
-            if (who == mc.player?.name?.string || isPlayerInRoom || P3Progress.section == 4) onComplete("Chat")
+            val isSelf = who == mc.player?.name?.string
+            if (shouldCompleteFromChat(P3Progress.section, isPlayerInRoom, isSelf, markedPositions.count { it })) {
+                onComplete("Chat")
+            }
         }
 
         // gate F7: inP3 needs getF7Phase() == P3
         on<EntityEvent.SetData>(gate = GateState.F7) {
             val stand = entity as? ArmorStand ?: return@on
             if (isDeviceComplete || !inP3 || !isPlayerInRoom) return@on
-            if (stand.customName?.string == "Active") onComplete("Entity")
+            if (stand.customName?.string == "Active" &&
+                stand.x in 58.0..72.0 && stand.y in 122.0..136.0 && stand.z in 30.0..54.0 &&
+                markedPositions.any { it }
+            ) {
+                onComplete("Entity")
+            }
         }
     }
 

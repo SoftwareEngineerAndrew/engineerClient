@@ -144,9 +144,23 @@ object ChatHider {
         return false
     }
 
+    fun wouldHide(message: Component): Boolean {
+        if (inSection && com.engineerclient.render.Visibility.cleansChat()) return true
+        val rawText = ChatRules.strip(message.string)
+        if (com.engineerclient.render.Visibility.hidesBossChat() && isBossDialogLine(rawText)) return true
+        if (!com.engineerclient.render.Visibility.cleansChat()) return false
+        if (!loaded) load(announce = false)
+        return rules.match(rawText, com.engineerclient.render.Visibility::isChatCategoryEnabled) != null
+    }
+
+    private fun isBossDialogLine(rawText: String): Boolean {
+        val trimmed = rawText.trimStart()
+        return trimmed.startsWith("[BOSS]") || trimmed.startsWith("[NPC] Mort:") || trimmed.startsWith("[Crowd]")
+    }
+
     private fun shouldHide(message: Component): Boolean {
         val rawText = ChatRules.strip(message.string)
-        if (com.engineerclient.render.Visibility.hidesBossChat() && rawText.trimStart().startsWith("[BOSS] ")) {
+        if (com.engineerclient.render.Visibility.hidesBossChat() && isBossDialogLine(rawText)) {
             return true
         }
         if (!com.engineerclient.render.Visibility.cleansChat()) return false

@@ -12,7 +12,7 @@ import net.minecraft.sounds.SoundEvents
 
 object StormInfo : Feature("storminfo") {
     val timerHud by toggle("Storm timer HUD", true, moveable = true)
-    val lightningAlert by toggle("Lightning alert", true)
+    val lightningAlert by toggle("Lightning alert", false)
 
     private const val LIGHTNING_PERIOD_TICKS = 400 // ~20s
     private var lastAlertTick = -1

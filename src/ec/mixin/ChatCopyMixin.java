@@ -10,8 +10,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChatScreen.class)
 public class ChatCopyMixin {
-    @Inject(method = "mouseClicked", at = @At("HEAD"))
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void ec$copyChat(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-        Visibility.INSTANCE.copyChat(event);
+        if (Visibility.INSTANCE.copyChat(event)) {
+            cir.setReturnValue(true);
+        }
     }
 }

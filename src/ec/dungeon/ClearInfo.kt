@@ -116,7 +116,12 @@ object ClearInfo : Module(
             adm.ec.skyblock.DungeonListener.dungeonStats.batsKilled++
         }
         on<adm.ec.events.ScoreUpdateEvent> {
-            if (mapInfoOn && scoreAlert && !alerted300 && score >= 300 && adm.ec.skyblock.DungeonUtils.inDungeons) {
+            if (mapInfoOn && scoreAlert && !alerted300 && score >= 300 &&
+                adm.ec.skyblock.DungeonUtils.inDungeons &&
+                adm.line.Run.reached("open") &&
+                !adm.line.Run.over &&
+                adm.line.DungeonScore.clearedPercent >= 50
+            ) {
                 alerted300 = true
                 com.engineerclient.EngineerClient.mc.execute {
                     showTitle(scoreAlertText, 1.8)

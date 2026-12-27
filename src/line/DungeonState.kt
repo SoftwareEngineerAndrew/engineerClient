@@ -104,7 +104,8 @@ object DungeonScore {
                 (clearedPercent / 100.0).coerceIn(0.0, 1.0)
             }
             val deathPenalty = (deaths * 2).coerceAtLeast(0)
-            val puzzlePenalty = puzzlesFailed * 10
+            val uncompletedPuzzles = maxOf(puzzlesFailed, (puzzlesTotal - puzzlesDone).coerceAtLeast(0))
+            val puzzlePenalty = uncompletedPuzzles * 10
             val raw = 20.0 + (80.0 * roomFactor) - puzzlePenalty - deathPenalty
             return raw.roundToInt().coerceIn(0, 100)
         }

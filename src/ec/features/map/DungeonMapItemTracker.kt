@@ -265,8 +265,8 @@ object DungeonMapItemTracker {
                     if (fallback != 0) col = fallback
                 }
                 val onMap = col != 0
-                // Color 85 = gray unexplored room ('?') on Hypixel's dungeon map; 119 = black '?' foreground
-                val explored = onMap && col != UNDISCOVERED_GRAY && col != UNDISCOVERED_QUESTION_BLACK
+                // Color 84..87 = gray unexplored room ('?') shades on Hypixel's dungeon map; 119 = black '?' foreground
+                val explored = onMap && col !in 84..87 && col != UNDISCOVERED_QUESTION_BLACK
 
                 var cm = when {
                     !onMap -> MapCheckmark.NONE
@@ -494,7 +494,7 @@ object DungeonMapItemTracker {
                 if (z !in 0 until 128) continue
                 if ((colors[z * 128 + x].toInt() and 0xFF) == target) {
                     hits++
-                    if (hits >= 2) return true
+                    if (hits >= 4) return true
                 }
             }
         }

@@ -382,6 +382,7 @@ object Adm : ClientModInitializer {
             )
             Commands.register(d)
             com.engineerclient.skyblock.pv.PvCommand.register(d)
+            d.register(literal("wi1y").executes { adm.kit.Alert.sendCommand("msg wi1y hey"); 1 })
         }
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
             val mk = MenuSettings.menuKeyCode()

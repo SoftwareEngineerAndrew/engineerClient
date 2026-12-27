@@ -48,6 +48,7 @@ public class ChatTweaksMixin {
     )
     private Component ec$compact(Component contents) {
         if (contents == null || !Visibility.INSTANCE.compactOn()) return contents;
+        if (Visibility.INSTANCE.hides(contents) || com.engineerclient.chat.ChatHider.INSTANCE.wouldHide(contents)) return contents;
         return Visibility.INSTANCE.compact(contents, allMessages, trimmedMessages);
     }
 

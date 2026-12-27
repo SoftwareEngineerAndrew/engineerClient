@@ -14,10 +14,12 @@ import adm.ec.settings.impl.ColorSetting
 import adm.ec.settings.impl.DropdownSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.SelectorSetting
+import adm.ec.settings.impl.StringSetting
 import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.Color
 import adm.ec.utils.noControlCodes
 import adm.ec.utils.playSoundAtPlayer
+import adm.ec.utils.sendCommand
 import adm.ec.utils.render.BoxStyle
 import adm.ec.utils.render.renderBoundingBox
 import net.minecraft.core.BlockPos
@@ -46,6 +48,8 @@ object SecretClicked : Module(
     private val secretChime = +BooleanSetting("Secret Chime", true, desc = "Plays a chime sound when clicking a secret.").withDependency { clickedGroup.value }
     private val chimeInBoss = +BooleanSetting("Chime In Boss", false, desc = "Allows secret chimes during the boss fight.").withDependency { clickedGroup.value && secretChime.value }
     private val lockedSound = +BooleanSetting("Locked Sound", true, desc = "Plays a distinct alert sound when clicking a locked chest.").withDependency { clickedGroup.value }
+    private val announceBat = +BooleanSetting("Announce Bat Killed", true, desc = "Sends a party chat message when a secret bat is killed.").withDependency { clickedGroup.value }
+    private val batMessage = +StringSetting("Bat Message", "Bat Killed!", length = 64, desc = "Party chat message sent when a secret bat dies.").withDependency { clickedGroup.value && announceBat.value }
 
     private data class HighlightEntry(
         val pos: BlockPos,
@@ -57,6 +61,7 @@ object SecretClicked : Module(
     private val active = CopyOnWriteArrayList<HighlightEntry>()
     private var lastClickedPos: BlockPos? = null
     private var lastClickedAt = 0L
+    private var lastBatAnnounceAt = 0L
 
     private val chimeEvent by lazy { SoundEvent.createVariableRangeEvent(Identifier.parse("minecraft:entity.experience_orb.pickup")) }
     private val lockedEvent by lazy { SoundEvent.createVariableRangeEvent(Identifier.parse("minecraft:block.note_block.bass")) }
@@ -97,7 +102,16 @@ object SecretClicked : Module(
                     }
                     playChime()
                 }
-                is SecretPickupEvent.Bat -> playChime()
+                is SecretPickupEvent.Bat -> {
+                    playChime()
+                    if (announceBat.value && batMessage.value.isNotBlank()) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBatAnnounceAt > 3000L) {
+                            lastBatAnnounceAt = now
+                            sendCommand("pc ${batMessage.value}")
+                        }
+                    }
+                }
             }
         }
 

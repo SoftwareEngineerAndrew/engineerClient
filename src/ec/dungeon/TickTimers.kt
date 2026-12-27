@@ -122,9 +122,9 @@ object TickTimers : Module(
         padTick(if (example) 13 else padTicks() ?: return@HUD 0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(padTicks() != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
-        if (example) timer("Lightning", 54, gigaTotal(), forcePrefix = true) else act(gigaStrike(), gigaTotal())?.let { timer("Lightning", it, gigaTotal(), forcePrefix = true) } ?: (0 to 0)
+        if (example) timer("Lightning", 54, gigaTotal(), forcePrefix = false) else act(gigaStrike(), gigaTotal())?.let { timer("Lightning", it, gigaTotal(), forcePrefix = false) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(gigaStrike(), gigaTotal()) != null) }.withPhase(adm.kit.HudPhase.BOSS).withDependency { stormDropdown }
-    private val lightningWarningTitle by BooleanSetting("Lightning Warning Title", true, desc = "Shows a warning title and thunder sound when Storm casts Giga Lightning.").withDependency { stormDropdown }
+    private val lightningWarningTitle by BooleanSetting("Lightning Warning Title", false, desc = "Shows a warning title and thunder sound when Storm casts Giga Lightning.").withDependency { stormDropdown }
     private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", false, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val gigaSecond: Boolean by BooleanSetting("Giga Second Strike", false, desc = "Counts down to the second strike, 0.5 s after the first.").withDependency { stormDropdown && gigaHud.enabled }
     private val stuckHud by HUD("Storm Stuck", "Counts down to the pillar exploding, 1 s after Storm is crushed.", true, 10, 220, 1.5f) { example ->

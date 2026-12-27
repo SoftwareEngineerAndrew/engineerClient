@@ -13,8 +13,9 @@ import net.minecraft.network.chat.Component
 internal fun showTitle(text: String, seconds: Double) {
     val hud = mc.gui.hud
     com.engineerclient.terminals.TermTitles.pass {
-        hud.setTimes(0, (seconds * 20).toInt().coerceAtLeast(1), 0)
-        hud.setTitle(Component.literal(text.replace('&', '§')))
+        hud.setTimes(2, (seconds * 20).toInt().coerceAtLeast(10), 4)
+        hud.setTitle(Component.empty())
+        hud.setSubtitle(Component.literal(text.replace('&', '§')))
     }
 }
 

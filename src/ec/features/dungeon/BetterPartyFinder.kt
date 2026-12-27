@@ -55,6 +55,12 @@ object BetterPartyFinder : Module(
     private val ignoreCataLevel = +BooleanSetting("Ignore Cata Level", false, desc = "Ignores Catacombs level requirement when highlighting joinable parties.")
     private val ignoreClassLevel = +BooleanSetting("Ignore Class Level", false, desc = "Ignores class level requirement when highlighting joinable parties.")
     private val ignoreOwnClass = +BooleanSetting("Ignore Own Class", false, desc = "Ignores duplicate class checks for your own class.")
+    private val ownClassOverride = +StringSelectorSetting(
+        "Own Class",
+        "Auto",
+        listOf("Auto", "Archer", "Berserk", "Healer", "Mage", "Tank"),
+        desc = "Class used for duplicate-class checks in Party Finder (Auto detects from Mort, tab list, chat, and dungeons).",
+    )
     private val persistedOwnClass = +StringSetting("Detected Own Class", "", length = 24, desc = "Saved dungeon class used for duplicate checks inside Party Finder.")
     private val showMissingList = +BooleanSetting("Show Missing List", true, desc = "Appends missing class initials to the party tooltip.")
     private val tooltipCataLevel = +BooleanSetting("Tooltip Cata Level", true, desc = "Shows cached Catacombs level on player tooltips.")
@@ -107,7 +113,9 @@ object BetterPartyFinder : Module(
     private val CATA_REQ_RE = Regex("""(?:Dungeon|Catacombs)\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val CLASS_REQ_RE = Regex("""Class\s+Level\s+Required:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val MEMBER_LINE_RE = Regex("""^\s*(?:[•\-\*]\s*)?(?:\[[^\]]+\]\s*)?([A-Za-z0-9_]{1,16})\s*:\s*(Archer|Berserk(?:er)?|Healer|Mage|Tank)\s*\((?:Level\s+)?(\d+)\)""", RegexOption.IGNORE_CASE)
-    private val SELECTED_CLASS_RE = Regex("""(?:Currently Selected|Selected Class|Your Class|Selected|Class):\s*(Archer|Berserk(?:er)?|Healer|Mage|Tank)""", RegexOption.IGNORE_CASE)
+    private val SELECTED_CLASS_RE = Regex("""(?:Currently Selected|Selected Class|Your Class|Dungeon Class|Selected|Class):\s*(Archer|Berserk(?:er)?|Healer|Mage|Tank)""", RegexOption.IGNORE_CASE)
+    private val CLASS_ICON_NAME_RE = Regex("""\b(Archer|Berserk(?:er)?|Healer|Mage|Tank)\b""", RegexOption.IGNORE_CASE)
+    private val CLASS_SELECTED_CHAT_RE = Regex("""You have selected the (Archer|Berserk(?:er)?|Healer|Mage|Tank) Dungeon Class!""", RegexOption.IGNORE_CASE)
     private val CORE_CLASSES = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
 
     internal fun syncPartySizeFromApi(count: Int) {
@@ -131,6 +139,10 @@ object BetterPartyFinder : Module(
         enabled && statsDisplay.value && !inDungeons && (inPfContext ?: isInPfOrDungeonHub()) && (currentPartySize() > 0 || lastJoinedName.isNotEmpty())
 
     internal fun effectiveOwnClass(): DungeonClass {
+        if (!ownClassOverride.value.equals("Auto", ignoreCase = true)) {
+            val forced = normalizeDungeonClass(ownClassOverride.value)
+            if (forced in CORE_CLASSES) return forced
+        }
         val cur = DungeonUtils.currentDungeonPlayer.clazz
         if (cur in CORE_CLASSES) return cur
         val last = DungeonUtils.lastKnownClass
@@ -139,40 +151,87 @@ object BetterPartyFinder : Module(
         return if (saved in CORE_CLASSES) saved else DungeonClass.UNKNOWN
     }
 
+    private fun recordOwnClass(found: DungeonClass) {
+        if (found !in CORE_CLASSES) return
+        val changed = DungeonUtils.lastKnownClass != found || !persistedOwnClass.value.equals(found.name, ignoreCase = true)
+        if (!changed) return
+        DungeonUtils.lastKnownClass = found
+        persistedOwnClass.value = found.name
+        slotEpochCounter++
+        TooltipCache.bumpEpoch()
+        runCatching { adm.ec.features.ModuleManager.saveConfig() }
+    }
+
     private fun normalizeDungeonClass(raw: String): DungeonClass =
         DungeonClass.fromName(if (raw.equals("Berserker", ignoreCase = true)) "Berserk" else raw)
 
-    internal fun detectOwnClassFromLore(lines: List<String>): DungeonClass? {
+    internal fun detectOwnClassFromLore(lines: List<String>, itemName: String = ""): DungeonClass? {
         for (line in lines) {
             SELECTED_CLASS_RE.find(line)?.groupValues?.get(1)?.let { name ->
                 val cls = normalizeDungeonClass(name)
                 if (cls in CORE_CLASSES) return cls
             }
         }
+        val iconClass = CLASS_ICON_NAME_RE.find(itemName)?.groupValues?.get(1)?.let(::normalizeDungeonClass)
+        if (iconClass != null && iconClass in CORE_CLASSES) {
+            val isSelected = lines.any { line ->
+                val l = line.trim()
+                l.contains("SELECTED", ignoreCase = true) && !l.contains("Click to select", ignoreCase = true)
+            }
+            if (isSelected) return iconClass
+        }
         return null
     }
 
+    private fun detectOwnClassFromTabList(): DungeonClass? {
+        val conn = runCatching { mc.connection }.getOrNull() ?: return null
+        for (info in conn.onlinePlayers) {
+            val display = info.tabListDisplayName?.string?.noControlCodes ?: continue
+            SELECTED_CLASS_RE.find(display)?.groupValues?.get(1)?.let { name ->
+                val cls = normalizeDungeonClass(name)
+                if (cls in CORE_CLASSES) {
+                    recordOwnClass(cls)
+                    return cls
+                }
+            }
+        }
+        return null
+    }
+
+    private fun isClassDetectMenu(screen: AbstractContainerScreen<*>): Boolean {
+        val title = screen.title.string.noControlCodes
+        return title.contains("Party Finder", ignoreCase = true) ||
+            title.contains("Catacombs", ignoreCase = true) ||
+            title.contains("Dungeon Class", ignoreCase = true) ||
+            title.contains("Mort", ignoreCase = true) ||
+            title.contains("Select Class", ignoreCase = true)
+    }
+
     internal fun detectOwnClassFromMenu(screen: AbstractContainerScreen<*>): DungeonClass {
+        if (!ownClassOverride.value.equals("Auto", ignoreCase = true)) {
+            return effectiveOwnClass()
+        }
         val menu = screen.menu ?: return effectiveOwnClass()
         val size = minOf(menu.slots.size, 54)
         val searchOrder = (45 until size) + (0 until minOf(45, size))
         for (idx in searchOrder) {
             val stack = menu.getSlot(idx).item
             if (stack.isEmpty) continue
+            val itemName = stack.hoverName.string.noControlCodes
             val lines = ArrayList<String>(stack.loreString.size + 1)
-            lines.add(stack.hoverName.string.noControlCodes)
+            lines.add(itemName)
             for (l in stack.loreString) lines.add(l.noControlCodes)
-            val found = detectOwnClassFromLore(lines)
+            val found = detectOwnClassFromLore(lines, itemName)
             if (found != null) {
-                if (DungeonUtils.lastKnownClass != found || !persistedOwnClass.value.equals(found.name, ignoreCase = true)) {
-                    DungeonUtils.lastKnownClass = found
-                    persistedOwnClass.value = found.name
-                    slotEpochCounter++
-                }
+                recordOwnClass(found)
                 return found
             }
         }
-        return effectiveOwnClass()
+        val current = effectiveOwnClass()
+        if (current == DungeonClass.UNKNOWN) {
+            detectOwnClassFromTabList()?.let { return it }
+        }
+        return current
     }
 
     internal fun resolveListingHighlightArgb(canJoin: Boolean, showUnjoinable: Boolean = highlightUnjoinable.value): Int? =
@@ -249,7 +308,11 @@ object BetterPartyFinder : Module(
             override val name = "BetterPartyFinder"
 
             override fun epoch(screen: AbstractContainerScreen<*>): Long {
-                if (!enabled || !isPartyFinderMenu(screen)) return 0L
+                if (!enabled) return 0L
+                if (!isPartyFinderMenu(screen)) {
+                    if (isClassDetectMenu(screen)) detectOwnClassFromMenu(screen)
+                    return 0L
+                }
                 val own = detectOwnClassFromMenu(screen)
                 var e = slotEpochCounter
                 e = e * 31L + (if (canJoinHighlight.value) 1 else 0)
@@ -299,15 +362,14 @@ object BetterPartyFinder : Module(
         on<TickEvent.End>(gate = GateState.DUNGEON) {
             if (!DungeonUtils.inDungeons) return@on
             val cur = DungeonUtils.currentDungeonPlayer.clazz
-            if (cur in CORE_CLASSES && (DungeonUtils.lastKnownClass != cur || !persistedOwnClass.value.equals(cur.name, ignoreCase = true))) {
-                DungeonUtils.lastKnownClass = cur
-                persistedOwnClass.value = cur.name
-                slotEpochCounter++
-            }
+            if (cur in CORE_CLASSES) recordOwnClass(cur)
         }
 
         on<MessageEvent> {
             val clean = text.noControlCodes.trim()
+            CLASS_SELECTED_CHAT_RE.find(clean)?.groupValues?.get(1)?.let { cls ->
+                recordOwnClass(normalizeDungeonClass(cls))
+            }
             PARTY_WITH_RE.matchEntire(clean)?.let { m ->
                 val count = m.groupValues[1].split(',').count { it.trim().isNotEmpty() }
                 if (count > 0) lastPartySize = (count + 1).coerceIn(1, 5)
@@ -329,6 +391,9 @@ object BetterPartyFinder : Module(
             val playerName = match.groupValues[1]
             val clazz = match.groupValues[2]
             val classLvl = match.groupValues[3].toIntOrNull() ?: 0
+            if (playerName.equals(mc.user.name, ignoreCase = true)) {
+                recordOwnClass(normalizeDungeonClass(clazz))
+            }
             lastJoinedName = playerName
             lastPartySize = maxOf(PartyUtils.memberCount, lastPartySize + 1).coerceIn(1, 5)
 
@@ -348,6 +413,12 @@ object BetterPartyFinder : Module(
         val out = ArrayList<Component>(original)
         if (showMissingList.value && info.missing.isNotEmpty()) {
             out.add(Component.literal("§7Missing: §e${info.missing.joinToString(", ") { it.name.lowercase().replaceFirstChar(Char::uppercase) }}"))
+        }
+        val own = effectiveOwnClass()
+        if (!ignoreOwnClass.value && own in CORE_CLASSES && own !in info.missing) {
+            out.add(Component.literal("§cDupe Class: ${own.name.lowercase().replaceFirstChar(Char::uppercase)}"))
+        } else if (!ignoreOwnClass.value && own !in CORE_CLASSES && info.members.isNotEmpty()) {
+            out.add(Component.literal("§eOwn class unknown — open Dungeon Classes or set Own Class in BPF"))
         }
         val canFetch = HypixelData.isConfigured()
         for (member in info.members) {
@@ -410,7 +481,10 @@ object BetterPartyFinder : Module(
             if (!ignoreCata && !ignoreClass && line.contains("You do not meet", ignoreCase = true)) canJoin = false
         }
         if (members.size >= 5) canJoin = false
-        if (!ignoreOwn && ownClass in CORE_CLASSES && ownClass in takenClasses) canJoin = false
+        if (!ignoreOwn) {
+            if (ownClass in CORE_CLASSES && ownClass in takenClasses) canJoin = false
+            else if (ownClass !in CORE_CLASSES && takenClasses.isNotEmpty()) canJoin = false
+        }
         val missing = CORE_CLASSES.filter { it !in takenClasses }
         return ListingInfo(cataReq, classReq, members, missing, canJoin)
     }

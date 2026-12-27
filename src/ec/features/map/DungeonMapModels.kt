@@ -336,11 +336,11 @@ object SampleMapLayout {
         MapDoorEntry(edge = (2 * 6 + 2) * 2, cellI = 2, cellJ = 2, isEast = false, kind = MapDoorKind.BLOOD),
     )
 
-    fun formatRoomLabel(option: RoomTextOption, name: String, secrets: Int): String? = when (option) {
+    fun formatRoomLabel(option: RoomTextOption, name: String, secrets: Int, foundSecrets: Int = -1): String? = when (option) {
         RoomTextOption.NONE -> null
         RoomTextOption.NAME -> name
-        RoomTextOption.SECRETS -> if (secrets > 0) "$secrets" else null
-        RoomTextOption.BOTH -> if (secrets > 0) "$name ($secrets)" else name
+        RoomTextOption.SECRETS -> if (secrets > 0) (if (foundSecrets >= 0) "$foundSecrets/$secrets" else "$secrets") else null
+        RoomTextOption.BOTH -> if (secrets > 0) (if (foundSecrets >= 0) "$name $foundSecrets/$secrets" else "$name ($secrets)") else name
     }
 
     fun classColor(clazz: String): Int {

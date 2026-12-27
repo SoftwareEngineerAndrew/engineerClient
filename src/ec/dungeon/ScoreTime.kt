@@ -19,13 +19,19 @@ object ScoreTime {
             saidS = false
             saidSecrets = false
         }
+        on<LevelEvent.Unload> {
+            saidS = false
+            saidSecrets = false
+        }
         // Secrets, needed secrets, boss state all move score -> score change = check trigger. S = 270.
         on<ScoreUpdateEvent> {
-            if (!saidS && score >= 270 && ClearInfo.showS && DungeonUtils.inDungeons) {
+            if (!DungeonUtils.inClear || !adm.line.Run.reached("open") || adm.line.Run.over) return@on
+            if (runSeconds(DungeonUtils.dungeonTime) < 10) return@on
+            if (!saidS && score >= 270 && ClearInfo.showS) {
                 saidS = true
                 mc.execute { say(ClearInfo.sText) }
             }
-            if (!saidSecrets && ClearInfo.showMinSecrets && DungeonUtils.inClear && secretsMet()) {
+            if (!saidSecrets && ClearInfo.showMinSecrets && secretsMet()) {
                 saidSecrets = true
                 mc.execute { say("&bMin Secrets") }
             }
@@ -50,8 +56,18 @@ object ScoreTime {
         ClearInfo.scoreSound.play()
     }
 
-    // "1h 2m 3s"; -1 if no number+h/m/s.
-    private fun runSeconds(time: String): Int {
+    // Supports both "MM:SS" (e.g. "03:15") and "1h 2m 3s"; -1 if unparseable.
+    internal fun runSeconds(time: String): Int {
+        val trimmed = time.trim()
+        if (':' in trimmed) {
+            val parts = trimmed.split(':')
+            val nums = parts.map { it.toIntOrNull() ?: return -1 }
+            return when (nums.size) {
+                2 -> nums[0] * 60 + nums[1]
+                3 -> nums[0] * 3600 + nums[1] * 60 + nums[2]
+                else -> -1
+            }
+        }
         var total = 0
         var value = 0
         var digits = false

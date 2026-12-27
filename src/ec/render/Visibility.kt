@@ -799,23 +799,46 @@ object Visibility : Module(
 
     fun compactOn(): Boolean = enabled && compactChat
 
+    private val STACK_SUFFIX = Regex("""\s+\((\d+)\)$""")
+    private val MULTI_SPACE = Regex("""\s+""")
+
+    internal fun normalizeStackKey(raw: String): String {
+        val stripped = ChatFormatting.stripFormatting(raw) ?: raw
+        val cleaned = INVISIBLE.replace(stripped, " ").replace(MULTI_SPACE, " ").trim()
+        return STACK_SUFFIX.replace(cleaned, "").trim()
+    }
+
     // Repeat within STACK_RANGE msgs: older copy removed, this one shows count.
     fun compact(contents: Component, all: MutableList<GuiMessage>, lines: MutableList<GuiMessage.Line>): Component {
-        val key = ChatFormatting.stripFormatting(contents.string) ?: ""
-        if (blank(key)) return contents
+        val key = normalizeStackKey(contents.string)
+        if (key.isEmpty()) return contents
         val prev = stacks.remove(key)
         var count = 1
+        var removedIndex = -1
         if (prev != null) {
             val prevText = prev.first.string
-            val i = (0 until minOf(STACK_RANGE, all.size)).firstOrNull {
+            removedIndex = (0 until minOf(STACK_RANGE, all.size)).firstOrNull {
                 val c = all[it].content()
-                c === prev.first || c.string == prevText
-            }
-            if (i != null) {
-                val old = all.removeAt(i)
-                lines.removeIf { it.parent() === old }
+                c === prev.first || c.string == prevText || normalizeStackKey(c.string) == key
+            } ?: -1
+            if (removedIndex >= 0) {
                 count = prev.second + 1
             }
+        }
+        if (removedIndex < 0) {
+            val fallbackIdx = (0 until minOf(STACK_RANGE, all.size)).firstOrNull {
+                normalizeStackKey(all[it].content().string) == key
+            }
+            if (fallbackIdx != null) {
+                removedIndex = fallbackIdx
+                val oldPlain = ChatFormatting.stripFormatting(all[fallbackIdx].content().string)?.trim() ?: ""
+                val oldCount = STACK_SUFFIX.find(oldPlain)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                count = oldCount + 1
+            }
+        }
+        if (removedIndex >= 0) {
+            val old = all.removeAt(removedIndex)
+            lines.removeIf { it.parent() === old }
         }
         // Wrapped so counter doesn't inherit line style (Hypixel separators are strikethrough).
         val out = if (count > 1) Component.empty().append(contents).append(Component.literal(" ($count)").withStyle(ChatFormatting.GRAY)) else contents
@@ -824,23 +847,31 @@ object Visibility : Module(
         return out
     }
 
-    fun copyChat(event: MouseButtonEvent) {
-        if (!enabled || !copyChat || event.button() != InputConstants.MOUSE_BUTTON_RIGHT) return
+    fun copyChat(event: MouseButtonEvent): Boolean {
+        if (!enabled || !copyChat || event.button() != InputConstants.MOUSE_BUTTON_RIGHT) return false
         val chat = mc.gui.hud.chat as ChatCopyAccessor
-        if (chat.`ec$width`() + 4 < event.x()) return
-        val lineHeight = (9 * (mc.options.chatLineSpacing().get() + 1.0) * chat.`ec$scale`()).toInt()
-        if (lineHeight <= 0) return
-        val index = ((Mth.floor(mc.window.guiScaledHeight - 40.0) - event.y()) / lineHeight).toInt() + chat.`ec$scroll`()
+        val scale = chat.`ec$scale`()
+        val maxX = maxOf(chat.`ec$width`(), (chat.`ec$width`() * scale).toInt()) + 12
+        if (event.x() < 0 || event.x() > maxX) return false
+        val lineHeight = 9.0 * (mc.options.chatLineSpacing().get() + 1.0) * scale
+        if (lineHeight <= 0.0) return false
+        val index = Mth.floor((mc.window.guiScaledHeight - 40.0 - event.y()) / lineHeight) + chat.`ec$scroll`()
         val lines = chat.`ec$lines`()
-        if (index !in lines.indices) return
+        if (index !in lines.indices) return false
 
         val clicked = lines[index]
-        val sb = StringBuilder()
-        if (copyLineOnly || event.hasShiftDown()) appendPlain(sb, clicked.content())
-        else for (i in lines.indices.reversed()) if (lines[i].parent() === clicked.parent()) appendPlain(sb, lines[i].content())
-
-        mc.keyboardHandler.clipboard = sb.toString().replace(Regex("§."), "")
+        val copied = if (copyLineOnly || event.hasShiftDown()) {
+            val sb = StringBuilder()
+            appendPlain(sb, clicked.content())
+            sb.toString()
+        } else {
+            clicked.parent().content().string
+        }
+        val clean = (ChatFormatting.stripFormatting(copied) ?: copied).replace(Regex("§."), "").trim()
+        if (clean.isEmpty()) return false
+        mc.keyboardHandler.clipboard = clean
         EngineerClient.msg("§7Copied chat message.")
+        return true
     }
 
     private fun appendPlain(sb: StringBuilder, text: FormattedCharSequence) {
