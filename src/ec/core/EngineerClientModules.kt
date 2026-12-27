@@ -128,6 +128,7 @@ object EngineerClientModules {
             adm.ec.features.player.ChatCommands,
             adm.ec.features.player.Etherwarp,
             adm.ec.features.player.GyroWand,
+            adm.ec.features.player.ItemAbilityCooldown,
             adm.ec.features.player.MenuKeybinds,
             adm.ec.features.player.PetDisplay,
             adm.ec.features.player.PlayerDisplay,

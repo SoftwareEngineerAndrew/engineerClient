@@ -3502,4 +3502,88 @@ class FeaturesTest {
             adm.ec.features.map.SampleMapLayout.classColor("Mage"),
         )
     }
+
+    @Test
+    fun cleanChatCategoriesHideSelectivelyAndKeepCountdownVisibleByDefault() {
+        val raw = com.engineerclient.chat.ChatRules.bundledText()
+        assertNotNull(raw, "res/chat/hidden.json must be bundled")
+        val root = com.google.gson.JsonParser.parseString(raw).asJsonObject
+        for (sec in listOf("custom", "block")) {
+            val arr = root.getAsJsonArray(sec)
+            assertTrue(arr.size() > 0)
+            for (el in arr) {
+                val catId = el.asJsonObject.get("category")?.asString
+                assertNotNull(
+                    com.engineerclient.chat.ChatCategory.fromId(catId),
+                    "Invalid or missing category '$catId' in $sec: $el",
+                )
+            }
+        }
+
+        val rules = com.engineerclient.chat.ChatRules.bundled()
+        assertTrue(rules.invalid.isEmpty(), "Bundled rules must have zero invalid regexes: ${rules.invalid}")
+
+        // Countdown visible by default, hidden when enabled
+        assertFalse(com.engineerclient.chat.ChatCategory.COUNTDOWN.defaultHide)
+        for (line in listOf("Starting in 5 seconds.", "Starting in 1 second.")) {
+            val m = rules.match(line) { true }
+            assertNotNull(m, "Expected '$line' to match a rule")
+            assertEquals(com.engineerclient.chat.ChatCategory.COUNTDOWN, m.category)
+            assertTrue(rules.match(line) { it.defaultHide } == null, "'$line' must remain visible under default toggles")
+        }
+
+        // Disabling BOSS_DIALOGUE allows [BOSS] lines through while other categories still hide
+        assertTrue(rules.match("[BOSS] Storm: Pathetic Maxor, just like expected.") { it != com.engineerclient.chat.ChatCategory.BOSS_DIALOGUE } == null)
+        assertNotNull(rules.match("Creeper Veil Activated!") { it != com.engineerclient.chat.ChatCategory.BOSS_DIALOGUE })
+
+        // Disabling ABILITIES allows Creeper Veil through while BLESSINGS still hides dungeon buff
+        assertTrue(rules.match("Creeper Veil Activated!") { it != com.engineerclient.chat.ChatCategory.ABILITIES } == null)
+        assertNotNull(rules.match("DUNGEON BUFF! You found a Blessing of Power IV!") { it != com.engineerclient.chat.ChatCategory.ABILITIES })
+
+        // Huge Explosive Shot "show" exception still passes even with COMBAT enabled
+        assertTrue(rules.match("Your Explosive Shot hit 5 enemies for 1,234,567,890 damage.") { true } == null)
+
+        // User custom rules default to CUSTOM and obey the CUSTOM toggle
+        val user = com.engineerclient.chat.ChatRules.parse("""{"custom":[{"regex":"^Hello test$","action":"block"}]}""")
+        assertNotNull(user.match("Hello test") { it == com.engineerclient.chat.ChatCategory.CUSTOM })
+        assertTrue(user.match("Hello test") { it != com.engineerclient.chat.ChatCategory.CUSTOM } == null)
+    }
+
+    @Test
+    fun itemAbilityCooldownParsingCdrFormattingAndChatSync() {
+        val cd = adm.ec.features.player.ItemAbilityCooldown
+        cd.clearAllForTest()
+
+        assertEquals(5.0, cd.parseLoreCooldownSeconds(listOf("§6Ability: Ice Spray §e§lRIGHT CLICK", "§8Cooldown: §a5s"))!!, 1e-6)
+        assertEquals(1.5, cd.parseLoreCooldownSeconds(listOf("Cooldown: 1.5s"))!!, 1e-6)
+        assertTrue(cd.parseLoreCooldownSeconds(listOf("No cooldown here")) == null)
+
+        val hyp = cd.resolveSpec("HYPERION", emptyList())
+        assertNotNull(hyp)
+        assertEquals(5.0, hyp.baseSeconds, 1e-6)
+
+        val custom = cd.resolveSpec("MY_TEST_WAND", listOf("Cooldown: 8s"))
+        assertNotNull(custom)
+        assertEquals(8.0, custom.baseSeconds, 1e-6)
+
+        // Mage CDR: level 30 -> 25% + 15% = 40% solo, 20% dupe
+        assertEquals(6.0, cd.effectiveCooldownSeconds(10.0, mageCdrAllowed = true, inDungeon = true, clazz = adm.ec.skyblock.DungeonClass.MAGE, classLvl = 30, dupeMage = false, applyCdr = true), 1e-6)
+        assertEquals(8.0, cd.effectiveCooldownSeconds(10.0, mageCdrAllowed = true, inDungeon = true, clazz = adm.ec.skyblock.DungeonClass.MAGE, classLvl = 30, dupeMage = true, applyCdr = true), 1e-6)
+        assertEquals(10.0, cd.effectiveCooldownSeconds(10.0, mageCdrAllowed = false, inDungeon = true, clazz = adm.ec.skyblock.DungeonClass.MAGE, classLvl = 30, dupeMage = false, applyCdr = true), 1e-6)
+
+        assertEquals("24", cd.formatCountdown(23.2))
+        assertEquals("4.2", cd.formatCountdown(4.2))
+
+        val now = 1_000_000L
+        assertTrue(cd.handleChatLine("This ability is on cooldown for 3.2s.", heldItemId = "ICE_SPRAY_WAND", nowMs = now))
+        assertEquals(3.2, cd.remainingSeconds("ICE_SPRAY_WAND", now), 0.05)
+
+        assertTrue(cd.handleChatLine("Bonzo's Mask saved your life!", nowMs = now))
+        assertEquals(180.0, cd.remainingSeconds("BONZO_MASK", now), 0.1)
+
+        assertTrue(cd.handleChatLine("Ice Spray is now available!", heldItemId = "ICE_SPRAY_WAND", nowMs = now))
+        assertEquals(0.0, cd.remainingSeconds("ICE_SPRAY_WAND", now), 1e-6)
+
+        cd.clearAllForTest()
+    }
 }

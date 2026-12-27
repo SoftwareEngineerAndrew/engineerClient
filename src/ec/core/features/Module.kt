@@ -366,7 +366,7 @@ object ModuleManager {
             "Player" to listOf(
                 "fresh:commands", "fresh:keybinds",
                 "Etherwarp", "Legit Zpew", "Camera", "Item Animations",
-                "Item Tweaks", "Item Protection", "Enchant Colors", "Arrows",
+                "Item Tweaks", "Ability Cooldown", "Item Protection", "Enchant Colors", "Arrows",
                 "Ragnarock", "GyroWand", "Mage Beam", "PlayerDisplay",
                 "PlayerSize", "PetDisplay", "SlotBinds", "SpringBoots",
                 "MenuKeybinds", "AbilityKeybind", "ChatCommands", "Command Aliases",

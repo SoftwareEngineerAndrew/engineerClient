@@ -245,8 +245,17 @@ object Visibility : Module(
     private val compactHoppity by BooleanSetting("Compact Hoppity Messages", true, desc = "Joins the two lines of a Hoppity rabbit find into one.").withDependency { chatDropdown }
     private val copyChat by BooleanSetting("Copy On Right Click", true, desc = "Right click a chat message to copy it, shift for one line.").withDependency { chatDropdown }
     private val copyLineOnly by BooleanSetting("Copy Line Only", false, desc = "Always copies just the clicked line.").withDependency { chatDropdown && copyChat }
-    private val cleanChat by BooleanSetting("Clean Chat", true, desc = "Hides the lines its rules block (config/engineerclient/chat-hider.json).").withDependency { chatDropdown }
-    private val hideBossChat by BooleanSetting("Hide Boss Chat", true, desc = "Hides [BOSS] dialogue lines in chat without affecting dungeon timers or solvers.").withDependency { chatDropdown }
+    private val cleanChat by BooleanSetting("Clean Chat", true, desc = "Hides cluttered chat lines using the category toggles below (plus config/engineerclient/chat-hider.json).").withDependency { chatDropdown }
+    private val hideCountdown by BooleanSetting("Hide Dungeon Countdown", false, desc = "Hides \"Starting in 5/4/3/2/1 seconds.\", ready lines, and queue attempts.").withDependency { chatDropdown && cleanChat }
+    private val hideBossChat by BooleanSetting("Hide Boss Chat", true, desc = "Hides [BOSS], Mort, Oruo, Skull, Thorn crowd, and boss phase dialogue without affecting dungeon timers or solvers.").withDependency { chatDropdown }
+    private val hideAbilities by BooleanSetting("Hide Abilities & Cooldowns", true, desc = "Hides ability ready/used, cooldown, Creeper Veil, Bone Plating, Wish, and usage errors.").withDependency { chatDropdown && cleanChat }
+    private val hideCombat by BooleanSetting("Hide Combat & Damage", true, desc = "Hides incoming/outgoing mob hit damage lines and Charm messages.").withDependency { chatDropdown && cleanChat }
+    private val hideBlessings by BooleanSetting("Hide Blessings & Milestones", true, desc = "Hides dungeon blessings, buffs, class milestones, essence, and XP/GEXP.").withDependency { chatDropdown && cleanChat }
+    private val hideDoorsAndTerms by BooleanSetting("Hide Doors & Terminals", true, desc = "Hides door/key/chest/lever/terminal status, puzzle solved, bat/prince, and Extra Stats.").withDependency { chatDropdown && cleanChat }
+    private val hideLootAndSacks by BooleanSetting("Hide Loot & Sacks", true, desc = "Hides Rare Drops, chest rewards, Sacks, item stash, Bazaar instant, and potion trades.").withDependency { chatDropdown && cleanChat }
+    private val hideLobbySpam by BooleanSetting("Hide Lobby & Server Spam", true, desc = "Hides join/warp/profile/lobby messages, Watchdog banners, seasonal tips, and dividers.").withDependency { chatDropdown && cleanChat }
+    private val hideModAndParty by BooleanSetting("Hide Mod & Party Spam", true, desc = "Hides teammate mod callouts, leap/revive/potion notices, and party refresh spam.").withDependency { chatDropdown && cleanChat }
+    private val hideCustomChat by BooleanSetting("Hide Custom Rules", true, desc = "Applies your own rules from config/engineerclient/chat-hider.json (/adm chathide).").withDependency { chatDropdown && cleanChat }
     private val logHidden by BooleanSetting("Log Hidden Lines", false, desc = "Logs each hidden line and its rule to the session log.").withDependency { chatDropdown && cleanChat }
     private val reloadChatRules by ActionSetting("Reload Rules", desc = "Re-reads the chat rules.") { ChatHider.reload() }.withDependency { chatDropdown && cleanChat }
 
@@ -875,6 +884,19 @@ object Visibility : Module(
 
     fun cleansChat(): Boolean = enabled && cleanChat
     @JvmStatic fun hidesBossChat(): Boolean = enabled && hideBossChat
+
+    fun isChatCategoryEnabled(category: com.engineerclient.chat.ChatCategory): Boolean = when (category) {
+        com.engineerclient.chat.ChatCategory.COUNTDOWN -> hideCountdown
+        com.engineerclient.chat.ChatCategory.BOSS_DIALOGUE -> hideBossChat
+        com.engineerclient.chat.ChatCategory.ABILITIES -> hideAbilities
+        com.engineerclient.chat.ChatCategory.COMBAT -> hideCombat
+        com.engineerclient.chat.ChatCategory.BLESSINGS -> hideBlessings
+        com.engineerclient.chat.ChatCategory.DOORS_AND_TERMS -> hideDoorsAndTerms
+        com.engineerclient.chat.ChatCategory.LOOT_AND_SACKS -> hideLootAndSacks
+        com.engineerclient.chat.ChatCategory.LOBBY_SPAM -> hideLobbySpam
+        com.engineerclient.chat.ChatCategory.MOD_AND_PARTY -> hideModAndParty
+        com.engineerclient.chat.ChatCategory.CUSTOM -> hideCustomChat
+    }
 
     fun logsHiddenChat(): Boolean = logHidden
 

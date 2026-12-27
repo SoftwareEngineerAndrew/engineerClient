@@ -1,5 +1,6 @@
 package com.engineerclient.mixin;
 
+import adm.ec.features.player.ItemAbilityCooldown;
 import adm.ec.features.player.PlayerDisplay;
 import com.engineerclient.render.Visibility;
 import com.engineerclient.skyblock.ItemTweaks;
@@ -93,5 +94,6 @@ public class HudOverlayMixin {
     @Inject(method = "extractSlot", at = @At("TAIL"))
     private void ec$hotbarBowBadge(GuiGraphicsExtractor graphics, int x, int y, DeltaTracker delta, Player player, ItemStack stack, int seed, CallbackInfo ci) {
         ItemTweaks.drawHotbarBadge(graphics, stack, x, y);
+        ItemAbilityCooldown.drawHotbarText(graphics, stack, x, y);
     }
 }

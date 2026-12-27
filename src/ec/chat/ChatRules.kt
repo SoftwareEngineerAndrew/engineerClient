@@ -4,16 +4,63 @@ import com.google.gson.GsonBuilder
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
+enum class ChatCategory(
+    val id: String,
+    val label: String,
+    val defaultHide: Boolean,
+    val desc: String,
+) {
+    COUNTDOWN("countdown", "Dungeon Countdown", false, "Hides \"Starting in 5/4/3/2/1 seconds.\", ready lines, and queue attempts."),
+    BOSS_DIALOGUE("boss_dialogue", "Boss & NPC Dialogue", true, "Hides [BOSS], Mort, Oruo, Skull, Thorn crowd, and boss phase dialogue."),
+    ABILITIES("abilities", "Abilities & Cooldowns", true, "Hides ability ready/used, cooldown, Creeper Veil, Bone Plating, Wish, and usage errors."),
+    COMBAT("combat", "Combat & Damage", true, "Hides incoming/outgoing mob hit damage lines and Charm messages."),
+    BLESSINGS("blessings", "Blessings & Milestones", true, "Hides dungeon blessings, buffs, class milestones, essence, and XP/GEXP."),
+    DOORS_AND_TERMS("doors_and_terms", "Doors, Keys & Terminals", true, "Hides door/key/chest/lever/terminal status, puzzle solved, bat/prince, and Extra Stats."),
+    LOOT_AND_SACKS("loot_and_sacks", "Loot, Stash & Sacks", true, "Hides Rare Drops, chest rewards, Sacks, item stash, Bazaar instant, and potion trades."),
+    LOBBY_SPAM("lobby_spam", "Lobby & Server Spam", true, "Hides join/warp/profile/lobby messages, Watchdog banners, seasonal tips, and dividers."),
+    MOD_AND_PARTY("mod_and_party", "Mod & Party Spam", true, "Hides teammate mod callouts, leap/revive/potion notices, and party refresh spam."),
+    CUSTOM("custom", "Custom User Rules", true, "Applies your own rules from config/engineerclient/chat-hider.json (/adm chathide).");
+
+    companion object {
+        fun fromId(id: String?): ChatCategory? {
+            if (id.isNullOrBlank()) return null
+            val norm = id.trim().lowercase()
+            return entries.firstOrNull { it.id == norm }
+        }
+    }
+}
+
 // chat/hidden.json: custom[] = hand regex + show|block, matched anywhere, first match wins; then block[] = msg templates, regex anchored over whole msg.
 // § codes stripped first; multi-line msg matched as one string with \n. Plain Kotlin: loads/tests headless.
-class ChatRules(val custom: List<Custom>, val block: List<Block>) {
+class ChatRules(
+    val custom: List<Custom>,
+    val block: List<Block>,
+    defaultCategory: ChatCategory = ChatCategory.CUSTOM,
+) {
 
-    data class Custom(val regex: String = "", val action: String = "block", val untilBlank: Boolean = false)
-    data class Block(val regex: String = "", val template: String = "", val family: String = "")
+    data class Custom(
+        val regex: String = "",
+        val action: String = "block",
+        val untilBlank: Boolean = false,
+        val category: String = "",
+    )
+    data class Block(
+        val regex: String = "",
+        val template: String = "",
+        val family: String = "",
+        val category: String = "",
+    )
 
-    class Match(val label: String, val untilBlank: Boolean)
-    private class Compiled(val pattern: Pattern, val block: Boolean, label: String, val anchored: Boolean, untilBlank: Boolean = false) {
-        val match = Match(label, untilBlank)
+    class Match(val label: String, val untilBlank: Boolean, val category: ChatCategory = ChatCategory.CUSTOM)
+    private class Compiled(
+        val pattern: Pattern,
+        val block: Boolean,
+        label: String,
+        val anchored: Boolean,
+        val category: ChatCategory,
+        untilBlank: Boolean = false,
+    ) {
+        val match = Match(label, untilBlank, category)
         val prefix: String
         val needs: String?
 
@@ -41,11 +88,13 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
         val ok = ArrayList<Compiled>()
         val bad = ArrayList<String>()
         for (c in custom) {
-            try { ok += Compiled(Pattern.compile(c.regex), c.action == "block", "custom ${c.regex}", anchored = false, c.untilBlank) }
+            val cat = ChatCategory.fromId(c.category) ?: defaultCategory
+            try { ok += Compiled(Pattern.compile(c.regex), c.action == "block", "custom ${c.regex}", anchored = false, category = cat, untilBlank = c.untilBlank) }
             catch (e: PatternSyntaxException) { bad += c.regex }
         }
         for (b in block) {
-            try { ok += Compiled(Pattern.compile(b.regex), true, b.template, anchored = true) }
+            val cat = ChatCategory.fromId(b.category) ?: defaultCategory
+            try { ok += Compiled(Pattern.compile(b.regex), true, b.template, anchored = true, category = cat) }
             catch (e: PatternSyntaxException) { bad += b.regex }
         }
         compiled = ok
@@ -61,9 +110,10 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
     val size: Int get() = compiled.size
 
-    fun hides(text: String): String? = match(text)?.label
+    fun hides(text: String, categoryEnabled: (ChatCategory) -> Boolean = { true }): String? =
+        match(text, categoryEnabled)?.label
 
-    fun match(text: String): Match? {
+    fun match(text: String, categoryEnabled: (ChatCategory) -> Boolean = { true }): Match? {
         val keyed = if (text.isEmpty()) EMPTY else byFirst[text[0]] ?: EMPTY
         var a = 0
         var k = 0
@@ -71,7 +121,10 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
         while (a < always.size || k < keyed.size) {
             val i = if (k >= keyed.size || (a < always.size && always[a] < keyed[k])) always[a++] else keyed[k++]
             val r = compiled[i]
-            if (r.test(text)) return if (r.block) r.match else null
+            if (r.test(text)) {
+                if (!r.block) return null
+                if (categoryEnabled(r.category)) return r.match
+            }
         }
         return null
     }
@@ -211,15 +264,15 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
             return prefix.toString() to best
         }
 
-        fun parse(json: String): ChatRules {
+        fun parse(json: String, defaultCategory: ChatCategory = ChatCategory.CUSTOM): ChatRules {
             val file = gson.fromJson(json, RulesFile::class.java) ?: RulesFile()
-            return ChatRules(file.custom, file.block)
+            return ChatRules(file.custom, file.block, defaultCategory)
         }
 
         // user rules first: player's own rule wins
-        fun merged(user: ChatRules, base: ChatRules) = ChatRules(user.custom + base.custom, user.block + base.block)
+        fun merged(user: ChatRules, base: ChatRules) = ChatRules(user.custom + base.custom, user.block + base.block, ChatCategory.LOBBY_SPAM)
 
-        fun bundled(): ChatRules = bundledText()?.let(::parse) ?: ChatRules(emptyList(), emptyList())
+        fun bundled(): ChatRules = bundledText()?.let { parse(it, ChatCategory.LOBBY_SPAM) } ?: ChatRules(emptyList(), emptyList(), ChatCategory.LOBBY_SPAM)
 
         fun bundledText(): String? = ChatRules::class.java.getResourceAsStream("/chat/hidden.json")?.bufferedReader()?.use { it.readText() }
     }

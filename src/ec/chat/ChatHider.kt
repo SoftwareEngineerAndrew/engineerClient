@@ -90,7 +90,7 @@ object ChatHider {
             for (key in listOf("version", "updatedAt", "source")) root.remove(key)
             write(root)
         }
-        return ChatRules.parse(root.toString())
+        return ChatRules.parse(root.toString(), ChatCategory.CUSTOM)
     }
 
     private fun load(announce: Boolean) {
@@ -151,9 +151,9 @@ object ChatHider {
         }
         if (!com.engineerclient.render.Visibility.cleansChat()) return false
         if (!loaded) load(announce = false)
-        val rule = rules.match(rawText) ?: return false
+        val rule = rules.match(rawText, com.engineerclient.render.Visibility::isChatCategoryEnabled) ?: return false
         inSection = rule.untilBlank
-        if (com.engineerclient.render.Visibility.logsHiddenChat()) EcLog.log("CHAT-HIDE", "${rule.label} ⇐ ${rawText.replace("\n", "\\n")}")
+        if (com.engineerclient.render.Visibility.logsHiddenChat()) EcLog.log("CHAT-HIDE", "[${rule.category.id}] ${rule.label} ⇐ ${rawText.replace("\n", "\\n")}")
         return true
     }
 }
