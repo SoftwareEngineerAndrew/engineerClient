@@ -315,6 +315,34 @@ object LeapMenu : Module(
         return title.equals("Spirit Leap", ignoreCase = true) || title.contains("Spirit Leap", ignoreCase = true)
     }
 
+    fun orderTeammates(raw: List<DungeonPlayer>): List<DungeonPlayer> {
+        val ordered = when (sorting.value) {
+            Sorting.CLASS -> raw.sortedBy { classOrder(it.clazz) }
+            Sorting.NAME -> raw.sortedBy { it.name.lowercase() }
+            Sorting.CUSTOM -> {
+                val custom = DungeonUtils.customLeapOrder
+                raw.sortedBy { player ->
+                    val idx = custom.indexOfFirst { it.equals(player.name, ignoreCase = true) }
+                    if (idx >= 0) idx else Int.MAX_VALUE
+                }
+            }
+            Sorting.DEFAULT -> raw
+        }
+        if (fixedClassCorners.value) {
+            val out = ArrayList<DungeonPlayer>(4)
+            val cornerOrder = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.MAGE, DungeonClass.TANK, DungeonClass.HEALER)
+            for (c in cornerOrder) {
+                ordered.firstOrNull { it.clazz == c && it !in out }?.let { out.add(it) }
+                if (out.size >= 4) break
+            }
+            for (p in ordered) {
+                if (p !in out && out.size < 4) out.add(p)
+            }
+            return out
+        }
+        return ordered.take(4)
+    }
+
     fun sortedTeammates(backing: AbstractContainerScreen<*>): List<Pair<DungeonPlayer, Int>> {
         val raw = ArrayList<Pair<DungeonPlayer, Int>>()
         val roster = DungeonUtils.dungeonTeammatesNoSelf
@@ -329,33 +357,11 @@ object LeapMenu : Module(
             if (match.isDead) continue
             raw.add(match to idx)
         }
-
-        val ordered = when (sorting.value) {
-            Sorting.CLASS -> raw.sortedBy { classOrder(it.first.clazz) }
-            Sorting.NAME -> raw.sortedBy { it.first.name.lowercase() }
-            Sorting.CUSTOM -> {
-                val custom = DungeonUtils.customLeapOrder
-                raw.sortedBy { pair ->
-                    val idx = custom.indexOfFirst { it.equals(pair.first.name, ignoreCase = true) }
-                    if (idx >= 0) idx else Int.MAX_VALUE
-                }
-            }
-            Sorting.DEFAULT -> raw
+        val slotByName = raw.associate { it.first.name.lowercase() to it.second }
+        return orderTeammates(raw.map { it.first }).mapNotNull { player ->
+            val slotIdx = slotByName[player.name.lowercase()] ?: return@mapNotNull null
+            player to slotIdx
         }
-
-        if (fixedClassCorners.value) {
-            val out = ArrayList<Pair<DungeonPlayer, Int>>(4)
-            val cornerOrder = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.MAGE, DungeonClass.TANK, DungeonClass.HEALER)
-            for (c in cornerOrder) {
-                ordered.firstOrNull { it.first.clazz == c && it !in out }?.let { out.add(it) }
-                if (out.size >= 4) break
-            }
-            for (p in ordered) {
-                if (p !in out && out.size < 4) out.add(p)
-            }
-            return out
-        }
-        return ordered.take(4)
     }
 
     fun executeLeap(backing: AbstractContainerScreen<*>, slotIndex: Int, target: DungeonPlayer) {

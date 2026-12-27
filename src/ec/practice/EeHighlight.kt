@@ -279,7 +279,7 @@ object EeHighlight : Module(
         }
         if (section !in 1..3 || hideThere && selfThere) return emptyList()
         val now = System.currentTimeMillis()
-        val on = DungeonUtils.leapTeammates.withIndex().mapNotNull { (i, m) ->
+        val on = adm.ec.features.dungeon.LeapMenu.orderTeammates(DungeonUtils.leapTeammates.filter { !it.isDead }).withIndex().mapNotNull { (i, m) ->
             if (i > 3 || m.name == "Empty") return@mapNotNull null
             val w = presence.sureAt(m.name.lowercase(), now) ?: return@mapNotNull null
             val poi = PointsOfInterest.byId(w.poi)?.takeIf { it.during == section && poiOn(it) } ?: return@mapNotNull null

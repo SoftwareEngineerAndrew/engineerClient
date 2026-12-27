@@ -85,7 +85,7 @@ object Recore : Module(
                 if (allInCore) LeapHighlightLook.Target(2, "Teammate", "archer", self.skin, since) else null,
             )
         } else {
-            val mates = DungeonUtils.leapTeammates
+            val mates = adm.ec.features.dungeon.LeapMenu.orderTeammates(DungeonUtils.leapTeammates.filter { !it.isDead })
             // earliest first: Side or Top/Bottom half shared by two drawn once, as first one's
             val inOrder = inCoreSince.entries.sortedBy { it.value }
             (if (allInCore) inOrder else inOrder.take(1)).mapNotNull { (n, since) ->

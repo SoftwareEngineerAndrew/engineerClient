@@ -712,6 +712,7 @@ object ModuleManager {
 
         if (applied > 0) {
             runCatching { adm.ec.features.map.DungeonMap.sanitizeLegacyPendingColor() }
+            runCatching { com.engineerclient.practice.LeapHighlightLook.clearPreviews() }
             SubscribeWhile.changed()
             HudEngine.invalidateAll()
             if (persistToDisk) {
@@ -796,6 +797,7 @@ object ModuleManager {
 
         if (applied > 0) {
             runCatching { adm.ec.features.map.DungeonMap.sanitizeLegacyPendingColor() }
+            runCatching { com.engineerclient.practice.LeapHighlightLook.clearPreviews() }
             SubscribeWhile.changed()
             HudEngine.invalidateAll()
             if (persistToDisk) {
@@ -870,6 +872,7 @@ object ModuleManager {
                 }
             }
             runCatching { adm.ec.features.map.DungeonMap.sanitizeLegacyPendingColor() }
+            runCatching { com.engineerclient.practice.LeapHighlightLook.clearPreviews() }
             SubscribeWhile.changed()
         } finally {
             loaded = true

@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component
 
 class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("ADM")) {
     private var g: GuiGraphicsExtractor? = null
+    private var lockedScale: Float? = null
     private val canvas = object : Canvas {
         override fun fill(x1: Int, y1: Int, x2: Int, y2: Int, colour: Int) = g!!.fill(x1, y1, x2, y2, colour)
         override fun text(s: String, x: Int, y: Int, colour: Int, shadow: Boolean) = g!!.text(font, s, x, y, colour, shadow && !com.engineerclient.render.Visibility.noTextShadow())
@@ -25,6 +26,20 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
         override fun unclip() = g!!.disableScissor()
     }
 
+    private fun activeScale(): Float {
+        if (MenuHost.current !== ColumnsMenu) {
+            lockedScale = null
+            return 1f
+        }
+        if (InlineSettings.draggingKitNum === adm.features.admmeta.MenuSettings.columnsScale) {
+            val s = lockedScale ?: adm.features.admmeta.MenuSettings.columnsScaleFactor()
+            lockedScale = s
+            return s
+        }
+        lockedScale = null
+        return adm.features.admmeta.MenuSettings.columnsScaleFactor()
+    }
+
     override fun init() {
         EditorUi.copy = { minecraft.keyboardHandler.setClipboard(it) }
         MenuHost.active.open()
@@ -35,7 +50,22 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
 
     override fun extractRenderState(g: GuiGraphicsExtractor, mx: Int, my: Int, delta: Float) {
         this.g = g
-        MenuHost.current.draw(canvas, width, height, mx, my)
+        val s = activeScale()
+        val vw = (width / s).toInt().coerceAtLeast(1)
+        val vh = (height / s).toInt().coerceAtLeast(1)
+        val vmx = (mx / s).toInt()
+        val vmy = (my / s).toInt()
+        if (s != 1f) {
+            g.pose().pushMatrix()
+            try {
+                g.pose().scale(s, s)
+                MenuHost.current.draw(canvas, vw, vh, vmx, vmy)
+            } finally {
+                g.pose().popMatrix()
+            }
+        } else {
+            MenuHost.current.draw(canvas, width, height, mx, my)
+        }
         this.g = null
     }
 
@@ -43,22 +73,27 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
         EditorUi.shift = e.hasShiftDown()
         EditorUi.ctrl = e.hasControlDown()
         if (MenuHost.current.mouseButton(e.button())) return true
-        MenuHost.current.click(e.x().toInt(), e.y().toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
+        val s = activeScale()
+        MenuHost.current.click((e.x() / s).toInt(), (e.y() / s).toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
         return true
     }
 
     override fun mouseDragged(e: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
-        MenuHost.current.drag(e.x().toInt(), e.y().toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
+        val s = activeScale()
+        MenuHost.current.drag((e.x() / s).toInt(), (e.y() / s).toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
         return true
     }
 
     override fun mouseReleased(e: MouseButtonEvent): Boolean {
-        MenuHost.current.release(e.x().toInt(), e.y().toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
+        val s = activeScale()
+        MenuHost.current.release((e.x() / s).toInt(), (e.y() / s).toInt(), e.button() == InputConstants.MOUSE_BUTTON_RIGHT)
+        lockedScale = null
         return true
     }
 
     override fun mouseScrolled(x: Double, y: Double, h: Double, v: Double): Boolean {
-        MenuHost.current.scroll(x.toInt(), y.toInt(), v)
+        val s = activeScale()
+        MenuHost.current.scroll((x / s).toInt(), (y / s).toInt(), v)
         return true
     }
 
@@ -89,6 +124,8 @@ class MenuScreen(private val initial: Menu? = null) : Screen(Component.literal("
 
     override fun removed() {
         minecraft.textInputManager().stopTextInput(this)
+        lockedScale = null
+        com.engineerclient.practice.LeapHighlightLook.clearPreviews()
         MenuHost.clearStack()
         MenuHost.active.close()
         adm.ec.features.ModuleManager.saveConfig()

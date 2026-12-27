@@ -31,6 +31,15 @@ object HudSettings : Feature("hud") {
 
 object MenuSettings : Feature("menu") {
     val layout by choice("Layout", listOf("columns", "panel"), "columns")
+    val columnsScale = numVal(
+        "columnsScale",
+        "Columns Scale",
+        1.0,
+        0.5,
+        2.0,
+        0.05,
+        visible = true,
+    )
     val menuKeyCodeSetting = numVal(
         "menuKey",
         "Menu Key",
@@ -43,6 +52,8 @@ object MenuSettings : Feature("menu") {
     val apiProxyUrlSetting: adm.kit.Text = textVal("apiProxyUrl", "API Proxy URL", "", visible = false)
     val hypixelApiKeySetting: adm.kit.Text = textVal("hypixelApiKey", "Hypixel API Key", "", visible = false)
     private var syncing = false
+
+    fun columnsScaleFactor(): Float = columnsScale.value.toFloat().coerceIn(0.5f, 2.0f)
 
     fun menuKeyCode(): Int = menuKeyCodeSetting.value.toInt().coerceAtLeast(0)
 

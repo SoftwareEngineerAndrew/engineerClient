@@ -3270,4 +3270,43 @@ class FeaturesTest {
         ed.open()
         assertEquals("", ed.searchFilter, "EcModuleEditor.open() must not retain stale search text")
     }
+
+    @Test
+    fun recorePreviewClearsOutsideMenuAndColumnsScaleClamps() {
+        val dummyMod = object : adm.ec.features.Module("TestRecoreLook", adm.ec.features.Category.DUNGEON) {}
+        val look = com.engineerclient.practice.LeapHighlightLook(
+            module = dummyMod,
+            dropdownName = "Look",
+            shown = { true },
+            there = "test",
+            previewDesc = "test",
+            color = adm.ec.utils.Color(255, 170, 0, 0.5f),
+        )
+        val prevOverride = com.engineerclient.practice.LeapHighlightLook.previewMenuCheckOverride
+        val ms = adm.features.admmeta.MenuSettings
+        val prevScale = ms.columnsScale.value
+        try {
+            var menuOpen = true
+            com.engineerclient.practice.LeapHighlightLook.previewMenuCheckOverride = { menuOpen }
+            look.setPreviewForTest(true)
+            assertTrue(look.preview, "Preview should render while menu is open")
+            menuOpen = false
+            assertFalse(look.preview, "Preview must not render once menu is closed")
+            menuOpen = true
+            assertTrue(look.preview)
+            com.engineerclient.practice.LeapHighlightLook.clearPreviews()
+            assertFalse(look.preview, "clearPreviews() must turn Preview back off")
+
+            ms.columnsScale.value = 1.25
+            assertEquals(1.25f, ms.columnsScaleFactor(), 1e-4f)
+            ms.columnsScale.value = 5.0
+            assertEquals(2.0f, ms.columnsScaleFactor(), 1e-4f)
+            ms.columnsScale.value = 0.1
+            assertEquals(0.5f, ms.columnsScaleFactor(), 1e-4f)
+        } finally {
+            com.engineerclient.practice.LeapHighlightLook.previewMenuCheckOverride = prevOverride
+            com.engineerclient.practice.LeapHighlightLook.clearPreviews()
+            ms.columnsScale.value = prevScale
+        }
+    }
 }

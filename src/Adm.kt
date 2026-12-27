@@ -240,6 +240,7 @@ object Adm : ClientModInitializer {
                     .then(literal("config").executes { ImportFeature.reportConfigPath(); 1 })
                     .then(buildImportCommand())
                     .then(buildMenuKeyCommand())
+                    .then(buildScaleCommand())
                     .then(buildApiCommand())
                     .then(buildEwpCommand("ewp"))
                     .then(
@@ -451,6 +452,20 @@ object Adm : ClientModInitializer {
                 }
                 MenuSettings.setMenuKey(code)
                 adm.kit.Alert.chat("Menu key set to §e${MenuSettings.menuKeyName()}§f.")
+                1
+            })
+
+    private fun buildScaleCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("scale")
+            .executes {
+                adm.kit.Alert.chat("Columns Menu scale: §e${"%.2f".format(MenuSettings.columnsScaleFactor())}x§f. Use §e/adm scale <0.5-2.0>§f.")
+                1
+            }
+            .then(argument("factor", DoubleArgumentType.doubleArg(0.5, 2.0)).executes { ctx ->
+                val factor = DoubleArgumentType.getDouble(ctx, "factor")
+                val snapped = (Math.round(factor / 0.05) * 0.05).coerceIn(0.5, 2.0)
+                MenuSettings.columnsScale.value = snapped
+                adm.kit.Alert.chat("Columns Menu scale set to §e${"%.2f".format(MenuSettings.columnsScaleFactor())}x§f.")
                 1
             })
 

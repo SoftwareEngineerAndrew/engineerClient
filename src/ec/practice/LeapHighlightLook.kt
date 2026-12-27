@@ -24,7 +24,7 @@ import net.minecraft.util.ARGB
 class LeapHighlightLook(module: Module, dropdownName: String, private val shown: () -> Boolean, there: String, previewDesc: String, color: Color) {
     private val dropdown = module.registerSetting(DropdownSetting(dropdownName, desc = "").withDependency { shown() })
     val open get() = shown() && dropdown.value
-    private val previewS = module.registerSetting(BooleanSetting("Preview", false, desc = previewDesc).withDependency { open })
+    private val previewS = module.registerSetting(BooleanSetting("Preview", false, desc = "$previewDesc Automatically turns off when closing the menu.").withDependency { open })
     private val styleS = module.registerSetting(SelectorSetting("Style", Style.EDGE_GLOW, desc = "Quadrant: the quarter of the screen with their box. Side: the whole left or right half. Top / Bottom: the whole top or bottom half. Edge Glow: a glow along that quarter's two outer edges. Corner Bracket: an L near the crosshair pointing at it. Leap Box: their leap menu box, as ADM draws it.").withDependency { open })
     private val colorS = module.registerSetting(ColorSetting("Color", color, true, desc = "The highlight's colour and opacity.").withDependency { open })
     private val fillS = module.registerSetting(SelectorSetting("Fill", Fill.SOLID, desc = "Solid, or fading out toward the crosshair (strongest at the screen's edge), or the other way round. Quadrant, Side and Top / Bottom.").withDependency { open && style.area })
@@ -47,7 +47,22 @@ class LeapHighlightLook(module: Module, dropdownName: String, private val shown:
     private val overScreensS = module.registerSetting(BooleanSetting("Over Screens", true, desc = "Also shown while a screen is open (terminals, chat, your inventory), in the background behind it: the screen always draws over it, so it never hides or recolours a terminal. Off: only with no screen open.").withDependency { open })
     private val overLeapS = module.registerSetting(BooleanSetting("Over Leap Menu", true, desc = "Keeps showing once the leap menu is open, behind it.").withDependency { open && overScreens })
 
-    val preview get() = previewS.value
+    val preview: Boolean
+        get() = previewS.value && (previewMenuCheckOverride?.invoke() ?: (mc.gui.screen() is adm.kit.menu.MenuScreen))
+
+    init {
+        instances.add(this)
+    }
+
+    internal fun clearPreview(): Boolean {
+        if (!previewS.value) return false
+        previewS.value = false
+        return true
+    }
+
+    internal fun setPreviewForTest(value: Boolean) {
+        previewS.value = value
+    }
     private val style get() = styleS.value
     private val outline get() = outlineS.value
     private val showName get() = showNameS.value
@@ -212,6 +227,17 @@ class LeapHighlightLook(module: Module, dropdownName: String, private val shown:
     }
 
     companion object {
+        private val instances = java.util.concurrent.CopyOnWriteArrayList<LeapHighlightLook>()
+        internal var previewMenuCheckOverride: (() -> Boolean)? = null
+
+        fun clearPreviews() {
+            var any = false
+            for (inst in instances) {
+                if (inst.clearPreview()) any = true
+            }
+            if (any) io.github.aeterna.gui.HudVersions.overlay++
+        }
+
         fun isLeapScreen(screen: Screen) = adm.ec.features.impl.dungeon.LeapMenu.isLeapScreen(screen)
     }
 }
