@@ -38,6 +38,7 @@ object PuzzleSolvers : Module(
     name = "Puzzle Solvers",
     category = Category.DUNGEON,
     description = "Clean-room dungeon puzzle solvers backed by extracted JSON assets.",
+    toggled = true,
 ) {
     // --- TP Maze group (1 + 7 = 8) ---
     val tpMazeGroup = +DropdownSetting("TP Maze", false, desc = "Teleport Maze puzzle solver settings.")

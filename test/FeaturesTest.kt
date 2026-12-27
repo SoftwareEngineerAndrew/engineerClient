@@ -3778,4 +3778,30 @@ class FeaturesTest {
             tmpAdmDir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun blazePuzzleMatchesHigherLowerRoomNamesParsesHpAndOrder() {
+        val bp = adm.ec.features.puzzles.BlazePuzzle
+        assertTrue(bp.isBlazeRoomName("Higher Blaze"))
+        assertTrue(bp.isBlazeRoomName("Lower Blaze"))
+        assertTrue(bp.isBlazeRoomName("Higher Or Lower"))
+        assertTrue(bp.isBlazeRoomName("Blaze"))
+        assertFalse(bp.isBlazeRoomName("Boulder"))
+        assertFalse(bp.isBlazeRoomName(null))
+
+        assertEquals(54123L, bp.parseHp("§8[§7Lv15§8] §cBlaze §a54,123§f/§a54,123§c❤"))
+        assertEquals(54123L, bp.parseHp("Blaze 12,000/54,123❤"))
+        assertEquals(5500L, bp.parseHp("Blaze 5.5k/5.5k❤"))
+        assertEquals(3200L, bp.parseHp("Blaze 3,200❤"))
+        assertTrue(bp.parseHp("Blaze 0/54,123❤") == null)
+
+        assertTrue(bp.resolveDescending("Higher Blaze", topChestFound = true, bottomChestFound = false, avgBlazeY = null))
+        assertFalse(bp.resolveDescending("Higher Blaze", topChestFound = false, bottomChestFound = true, avgBlazeY = null))
+        assertTrue(bp.resolveDescending("Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = 92.0))
+        assertFalse(bp.resolveDescending("Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = 42.0))
+        assertTrue(bp.resolveDescending("Higher Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = null))
+        assertFalse(bp.resolveDescending("Lower Blaze", topChestFound = false, bottomChestFound = false, avgBlazeY = null))
+
+        assertTrue(adm.ec.features.puzzles.PuzzleSolvers.enabled)
+    }
 }

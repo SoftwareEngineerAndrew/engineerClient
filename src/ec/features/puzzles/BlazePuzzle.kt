@@ -1,5 +1,6 @@
 package adm.ec.features.puzzles
 
+import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.Color
 import adm.ec.utils.render.BoxStyle
 import adm.kit.Alert
@@ -16,20 +17,25 @@ import net.minecraft.world.phys.Vec3
 
 /**
  * Clean-room Higher or Lower (Blaze) solver.
- * Detects room variant (higher vs lower) by checking the elevated chest/platform,
- * sorts live Blaze armor stands by HP, highlights top 3 + remaining, draws chain lines,
- * standing spot, tracer, hides non-target blazes, and blocks wrong shots.
+ * Matches Higher Blaze / Lower Blaze room names, detects shooting order from
+ * top/bottom chest & iron bars (with Blaze Y-level & room-name fallback),
+ * sorts live Blaze armor stands by max HP, highlights top 3 + remaining, draws
+ * order labels, chain lines, standing spot, tracer, hides non-target blazes,
+ * and blocks wrong shots.
  */
 object BlazePuzzle {
-    private const val ROOM_HIGHER = "Higher Or Lower"
-    private const val ROOM_BLAZE = "Blaze"
-
-    private val HP_RE = Regex("""Blaze\s+([\d,]+(?:\.\d+)?)([kKmM]?)\s*/""", RegexOption.IGNORE_CASE)
+    private val HP_RE = Regex(
+        """Blaze\s+([\d,]+(?:\.\d+)?)([kKmM]?)(?:\s*/\s*([\d,]+(?:\.\d+)?)([kKmM]?))?""",
+        RegexOption.IGNORE_CASE,
+    )
 
     data class BlazeEntry(val stand: ArmorStand, val hp: Long)
 
     private var entries: List<BlazeEntry> = emptyList()
-    private var descending = false // true = shoot highest first ("Lower"), false = lowest first ("Higher")
+    private var descending = false // true = shoot highest first (top chest), false = lowest first (bottom chest)
+    private var variantResolved = false
+    private var topChestFound = false
+    private var bottomChestFound = false
     private var standingSpot: BlockPos? = null
     private var completed = false
     private var sentComplete = false
@@ -38,22 +44,29 @@ object BlazePuzzle {
     fun reset() {
         entries = emptyList()
         descending = false
+        variantResolved = false
+        topChestFound = false
+        bottomChestFound = false
         standingSpot = null
         completed = false
         sentComplete = false
         activeFrame = null
     }
 
-    fun isInRoom(): Boolean {
-        val name = RoomFrame.currentRoom()?.kind?.name ?: return false
-        return name.equals(ROOM_HIGHER, ignoreCase = true) || name.equals(ROOM_BLAZE, ignoreCase = true)
+    internal fun isBlazeRoomName(name: String?): Boolean {
+        if (name == null) return false
+        return name.equals("Higher Or Lower", ignoreCase = true) || name.contains("Blaze", ignoreCase = true)
     }
 
-    fun parseHp(raw: String): Long? {
-        val clean = TextPlain.strip(raw)
-        val m = HP_RE.find(clean) ?: return null
-        val base = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
-        val mult = when (m.groupValues[2].lowercase()) {
+    private fun currentRoomName(): String? =
+        RoomFrame.currentRoom()?.kind?.name ?: DungeonUtils.currentRoom?.name
+
+    fun isInRoom(): Boolean =
+        isBlazeRoomName(RoomFrame.currentRoom()?.kind?.name) || isBlazeRoomName(DungeonUtils.currentRoom?.name)
+
+    private fun parseNumberWithSuffix(raw: String, suffix: String): Long? {
+        val base = raw.replace(",", "").toDoubleOrNull() ?: return null
+        val mult = when (suffix.lowercase()) {
             "k" -> 1_000.0
             "m" -> 1_000_000.0
             else -> 1.0
@@ -61,25 +74,84 @@ object BlazePuzzle {
         return (base * mult).toLong()
     }
 
+    fun parseHp(raw: String): Long? {
+        val clean = TextPlain.strip(raw)
+        val m = HP_RE.find(clean) ?: return null
+        val curHp = parseNumberWithSuffix(m.groupValues[1], m.groupValues[2]) ?: return null
+        if (curHp <= 0L) return null
+        val maxRaw = m.groupValues[3]
+        if (maxRaw.isNotEmpty()) {
+            val maxHp = parseNumberWithSuffix(maxRaw, m.groupValues[4])
+            if (maxHp != null && maxHp > 0L) return maxHp
+        }
+        return curHp
+    }
+
+    internal fun resolveDescending(
+        roomName: String?,
+        topChestFound: Boolean,
+        bottomChestFound: Boolean,
+        avgBlazeY: Double?,
+    ): Boolean = when {
+        topChestFound -> true
+        bottomChestFound -> false
+        avgBlazeY != null && avgBlazeY > 70.0 -> true
+        avgBlazeY != null && avgBlazeY < 68.0 -> false
+        else -> roomName?.contains("Higher", ignoreCase = true) == true
+    }
+
+    private fun isChestOrBars(block: net.minecraft.world.level.block.Block): Boolean =
+        block === Blocks.CHEST || block === Blocks.TRAPPED_CHEST || block === Blocks.IRON_BARS
+
+    private fun scanChestVariant(mc: Minecraft, frame: RoomFrame) {
+        val level = mc.level ?: return
+        var foundTop = false
+        var foundBottom = false
+        for (rx in 13..17) {
+            for (rz in 13..17) {
+                for (ry in listOf(117, 118, 119)) {
+                    val p = frame.toWorld(rx, ry, rz)
+                    if (level.isLoaded(p) && isChestOrBars(level.getBlockState(p).block)) {
+                        foundTop = true
+                    }
+                }
+                for (ry in listOf(18, 19, 20)) {
+                    val p = frame.toWorld(rx, ry, rz)
+                    if (level.isLoaded(p) && isChestOrBars(level.getBlockState(p).block)) {
+                        foundBottom = true
+                    }
+                }
+            }
+        }
+        topChestFound = foundTop
+        bottomChestFound = foundBottom
+        variantResolved = foundTop || foundBottom
+    }
+
     fun onTick(mc: Minecraft, sendComplete: Boolean) {
         val level = mc.level ?: return
-        val room = RoomFrame.currentRoom()
-        if (room == null || !isInRoom()) return
-        val frame = RoomFrame.fromRoom(room) ?: return
+        if (!isInRoom()) return
+        val roomName = currentRoomName()
+        val frame = RoomFrame.fromRoom(RoomFrame.currentRoom())
 
-        if (activeFrame != frame) {
+        if (frame != null && activeFrame != frame) {
             reset()
             activeFrame = frame
-            val ironBlock = frame.toWorld(15, 118, 15)
-            descending = level.getBlockState(ironBlock).`is`(Blocks.IRON_BARS) ||
-                level.getBlockState(frame.toWorld(15, 117, 15)).`is`(Blocks.CHEST)
             standingSpot = frame.toWorld(15, 69, 15)
         }
+        if (frame != null && !variantResolved) {
+            scanChestVariant(mc, frame)
+        }
 
+        val player = mc.player
         val found = ArrayList<BlazeEntry>(10)
         for (entity in level.entitiesForRendering()) {
             if (entity !is ArmorStand) continue
-            if (!frame.contains(entity.x, entity.z)) continue
+            if (frame != null) {
+                if (!frame.contains(entity.x, entity.z)) continue
+            } else if (player != null && entity.distanceToSqr(player) > 36.0 * 36.0) {
+                continue
+            }
             val name = entity.customName?.string ?: continue
             val hp = parseHp(name) ?: continue
             found += BlazeEntry(entity, hp)
@@ -98,6 +170,8 @@ object BlazePuzzle {
         }
 
         completed = false
+        val avgBlazeY = found.map { it.stand.y }.average()
+        descending = resolveDescending(roomName, topChestFound, bottomChestFound, avgBlazeY)
         found.sortBy { if (descending) -it.hp else it.hp }
         entries = found
     }
@@ -154,7 +228,16 @@ object BlazePuzzle {
                 else -> otherColor
             }
             val box = AABB(e.x - 0.5, e.y - 1.9, e.z - 0.5, e.x + 0.5, e.y, e.z + 0.5)
-            PuzzleDraw.box(ctx, box, col, style, depth = true, lineWidth = lineWidth)
+            PuzzleDraw.box(ctx, box, col, style, depth = (i != 0), lineWidth = lineWidth)
+
+            if (i < 3) {
+                val label = when (i) {
+                    0 -> "§a§l#1"
+                    1 -> "§e#2"
+                    else -> "§6#3"
+                }
+                ctx.label(e.x, e.y + 0.45, e.z, label)
+            }
 
             if (i == 0 && showTracer) {
                 PuzzleDraw.tracer(ctx, Vec3(e.x, e.y - 0.9, e.z), tracerColor, lineWidth)
