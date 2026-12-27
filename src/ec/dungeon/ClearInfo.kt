@@ -21,6 +21,7 @@ import adm.ec.features.impl.dungeon.MapInfo
 import adm.ec.utils.Color.Companion.withAlpha
 import adm.ec.utils.Colors
 
+// Visual style credit: Map Info HUD look ("as LCM shows them") inspired by dtMap (DTM) by rice.who (ricedotwho, github.com/ricedotwho/dtMap). Clean-room implementation.
 object ClearInfo : Module(
     name = "Clear Info",
     key = null,

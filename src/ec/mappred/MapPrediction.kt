@@ -36,6 +36,7 @@ import kotlin.math.roundToInt
 // Per-kind sliders: Dead End (always from ALWAYS_DEAD_END%) -> ADM guess tile; Blood&Fairy -> room colour; Big Room/1x1 -> grey at size; Door -> ADM door spots (black->blood, red blood, pink fairy).
 // Endgame: when tab secret total leaves one layout, last rooms drawn in full w/ names. Recomputed on worker thread on map change. Uses map only, never world scan of unseen rooms.
 // Settings registered into ADM DungeonMap module, saved with it. render() called by MapRenderer (replaces ADM drawUnknowns) and LcmStyle (lcm=true). certainDoors() read by DoorHighlight.
+// Visual style credit: Map prediction tile/door looks inspired by Odin by odtheking (github.com/odtheking/Odin) and dtMap (DTM / LCM Style) by rice.who (ricedotwho, github.com/ricedotwho/dtMap). Clean-room implementation.
 object MapPrediction {
 
     private enum class Mode { ADM, BASIC, OFF }

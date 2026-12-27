@@ -13,6 +13,7 @@ import adm.kit.HudEngine
 import adm.kit.Settings
 import adm.kit.menu.MenuHost
 import adm.kit.menu.MenuTheme
+import com.engineerclient.misc.ImportTables
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mojang.blaze3d.platform.InputConstants
@@ -222,6 +223,17 @@ object UpdateFeature : Feature("update") {
 object ImportFeature : Feature("import") {
     val keepBackup by toggle("Backup config before import", true)
 
+    enum class Source(val id: String, val label: String, val hint: String) {
+        LEGACY("legacy", "Legacy ADM / EC", "adm/adm-config.json, adm/addons/engineerclient.json"),
+        ODIN("odin", "Odin", "odin/odin-config.json"),
+        DEVONIAN("devonian", "Devonian", "devonianConfig.json"),
+        BLADE("blade", "Blade Addons", "blade-addons.json"),
+    }
+
+    init {
+        editor(ImportEditor)
+    }
+
     private data class LegacyHud(
         val x: Int,
         val y: Int,
@@ -253,12 +265,37 @@ object ImportFeature : Feature("import") {
         return null
     }
 
-    fun importIfFirstRun() {
-        val current = Settings.configDir.resolve("adm.json")
-        if (Files.isRegularFile(current)) return
-        val count = importLegacyConfig(Settings.configDir)
-        if (count > 0) {
-            Alert.chat("Imported §e$count §fsettings and HUD positions from your previous config.")
+    fun isAvailable(source: Source, configDir: Path = Settings.configDir): Boolean = when (source) {
+        Source.LEGACY -> Files.isRegularFile(configDir.resolve("adm/adm-config.json")) ||
+            Files.isRegularFile(configDir.resolve("adm-config.json")) ||
+            Files.isRegularFile(configDir.resolve("adm/addons/engineerclient.json"))
+        Source.ODIN -> ImportTables.odinConfigFile(configDir) != null
+        Source.DEVONIAN -> ImportTables.devonianConfigFile(configDir) != null
+        Source.BLADE -> ImportTables.bladeConfigFile(configDir) != null
+    }
+
+    fun importSource(source: Source, configDir: Path = Settings.configDir): Int = when (source) {
+        Source.LEGACY -> importLegacyConfig(configDir)
+        Source.ODIN -> importOdin(configDir)
+        Source.DEVONIAN -> importDevonian(configDir)
+        Source.BLADE -> importBlade(configDir)
+    }
+
+    private fun backupCurrentConfigs(configDir: Path) {
+        if (!keepBackup) return
+        val existing = configDir.resolve("adm.json")
+        if (Files.isRegularFile(existing)) {
+            runCatching {
+                val backup = configDir.resolve("adm.json.bak")
+                Files.copy(existing, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+        val existingEc = configDir.resolve("adm/ec-modules.json")
+        if (Files.isRegularFile(existingEc)) {
+            runCatching {
+                val backupEc = configDir.resolve("adm/ec-modules.json.bak")
+                Files.copy(existingEc, backupEc, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 
@@ -285,22 +322,7 @@ object ImportFeature : Feature("import") {
         }
         if (modules.isEmpty()) return 0
 
-        if (keepBackup) {
-            val existing = configDir.resolve("adm.json")
-            if (Files.isRegularFile(existing)) {
-                runCatching {
-                    val backup = configDir.resolve("adm.json.bak")
-                    Files.copy(existing, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                }
-            }
-            val existingEc = configDir.resolve("adm/ec-modules.json")
-            if (Files.isRegularFile(existingEc)) {
-                runCatching {
-                    val backupEc = configDir.resolve("adm/ec-modules.json.bak")
-                    Files.copy(existingEc, backupEc, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                }
-            }
-        }
+        backupCurrentConfigs(configDir)
 
         var applied = 0
         for ((name, obj) in modules) {
@@ -321,7 +343,94 @@ object ImportFeature : Feature("import") {
 
         if (applied > 0) {
             HudEngine.invalidateAll()
-            Settings.save()
+            if (configDir == Settings.configDir) Settings.save()
+        }
+        return applied
+    }
+
+    fun importOdin(configDir: Path = Settings.configDir): Int {
+        val file = ImportTables.odinConfigFile(configDir) ?: return 0
+        LEGACY_MODULE_MAP.size
+        StormInfo.id
+
+        val root = runCatching { JsonParser.parseString(Files.readString(file)) }.getOrNull() ?: return 0
+        if (!root.isJsonArray) return 0
+        val modules = LinkedHashMap<String, JsonObject>()
+        for (elem in root.asJsonArray) {
+            if (!elem.isJsonObject) continue
+            val obj = elem.asJsonObject
+            val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+            modules[name] = obj
+        }
+        if (modules.isEmpty()) return 0
+
+        backupCurrentConfigs(configDir)
+
+        var applied = 0
+        for ((name, obj) in modules) {
+            val en = obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+            if (en != null) {
+                LEGACY_MODULE_MAP[name]?.let { f ->
+                    f.enabled = en
+                    applied++
+                }
+            }
+            val s = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            applied += applyLegacySettings(name, s)
+        }
+
+        applied += importLegacyKeybinds(modules)
+        applied += runCatching {
+            adm.ec.features.ModuleManager.importModuleMap(modules, persistToDisk = configDir == Settings.configDir)
+        }.getOrDefault(0)
+        applied += applyLegacyHuds(modules)
+        applied += applyExternalSteps(ImportTables.planOdin(configDir), configDir, backup = false)
+
+        if (applied > 0) {
+            HudEngine.invalidateAll()
+            if (configDir == Settings.configDir) Settings.save()
+        }
+        return applied
+    }
+
+    fun importDevonian(configDir: Path = Settings.configDir): Int {
+        if (ImportTables.devonianConfigFile(configDir) == null) return 0
+        return applyExternalSteps(ImportTables.planDevonian(configDir), configDir, backup = true)
+    }
+
+    fun importBlade(configDir: Path = Settings.configDir): Int {
+        if (ImportTables.bladeConfigFile(configDir) == null) return 0
+        return applyExternalSteps(ImportTables.planBlade(configDir), configDir, backup = true)
+    }
+
+    private fun applyExternalSteps(
+        steps: List<ImportTables.Step>,
+        configDir: Path,
+        backup: Boolean,
+    ): Int {
+        if (steps.isEmpty()) return 0
+        if (backup) backupCurrentConfigs(configDir)
+
+        var applied = 0
+        for (step in steps) {
+            val modName = step.to.substringBefore('>')
+            val isFalse = step.value?.let { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && !it.asBoolean } == true
+            if (!isFalse) {
+                LEGACY_MODULE_MAP[modName]?.let { f ->
+                    if (!f.enabled) {
+                        f.enabled = true
+                        applied++
+                    }
+                }
+            }
+        }
+        applied += runCatching {
+            adm.ec.features.ModuleManager.applyImportSteps(steps, persistToDisk = configDir == Settings.configDir)
+        }.getOrDefault(0)
+
+        if (applied > 0) {
+            HudEngine.invalidateAll()
+            if (configDir == Settings.configDir) Settings.save()
         }
         return applied
     }
@@ -431,6 +540,13 @@ object ImportFeature : Feature("import") {
             place("performance.perf_hud", h)
             setToggle(Performance, "performanceHud", h.enabled)
         }
+        place("ec_tick_timers.storm_death_time", readHud(modules, "Tick Timers", "Storm Death Time"))
+        place("ec_tick_timers.giga_lightning", readHud(modules, "Tick Timers", "Giga Lightning"))
+        place("ec_tick_timers.storm_hud", readHud(modules, "Tick Timers", "Storm HUD"))
+        place("ec_tick_timers.combined_timer", readHud(modules, "Tick Timers", "Combined Timer"))
+        place("ec_tick_timers.purple_pad", readHud(modules, "Tick Timers", "Purple Pad"))
+        place("ec_tick_timers.pad_ticks", readHud(modules, "Tick Timers", "Pad Ticks"))
+        place("ec_tick_timers.storm_stuck", readHud(modules, "Tick Timers", "Storm Stuck"))
         place("storminfo.storm", pickHud(modules, "Tick Timers" to "Storm Death Time", "Tick Timers" to "Storm HUD", "Tick Timers" to "Combined Timer"))
 
         place("ec_dungeon_map_hud.ec_dungeon_map", pickHud(modules, "Dungeon Map" to "Dungeon Map"))
@@ -444,6 +560,7 @@ object ImportFeature : Feature("import") {
         place("ec_chunk_culling.culling_hud", pickHud(modules, "Chunk Culling" to "Chunk Culling"))
         place("ec_rabbits.rabbits", pickHud(modules, "Rabbits" to "Rabbit Countdown"))
         place("ec_mob_counter.mob_counter", pickHud(modules, "Mob Counter" to "Overkill Counter"))
+        place("ec_springboots_hud.spring_boots", pickHud(modules, "Spring Boots" to "Spring Boots"))
 
         return count
     }

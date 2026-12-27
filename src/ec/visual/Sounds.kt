@@ -95,8 +95,9 @@ object Sounds : Module(
         fun ecRecentre()
     }
 
-    private val recentSounds = Collections.synchronizedSet(LinkedHashSet<Identifier>())
-    @Volatile var recentSoundsVersion = 0L
+    private val historyLock = Any()
+    private val playedHistory = ArrayDeque<Identifier>(64)
+    @Volatile var historyEpoch = 0L
         private set
 
     private fun interface Drop {
@@ -152,10 +153,12 @@ object Sounds : Module(
         m
     }
 
-    private val MOB_DEATHS = listOf(
-        SoundEvents.ZOMBIE_DEATH, SoundEvents.SKELETON_DEATH, SoundEvents.WITHER_SKELETON_DEATH, SoundEvents.ENDERMAN_DEATH, SoundEvents.PLAYER_DEATH,
-        SoundEvents.SPIDER_DEATH, SoundEvents.SILVERFISH_DEATH, SoundEvents.BLAZE_DEATH, SoundEvents.HOSTILE_DEATH,
-    )
+    private val MOB_DEATHS by lazy {
+        listOf(
+            SoundEvents.ZOMBIE_DEATH, SoundEvents.SKELETON_DEATH, SoundEvents.WITHER_SKELETON_DEATH, SoundEvents.ENDERMAN_DEATH, SoundEvents.PLAYER_DEATH,
+            SoundEvents.SPIDER_DEATH, SoundEvents.SILVERFISH_DEATH, SoundEvents.BLAZE_DEATH, SoundEvents.HOSTILE_DEATH,
+        )
+    }
 
     private fun customDeath(p: ClientboundSoundPacket): Boolean {
         if (!mobDeath || p.volume != 1f || !DungeonUtils.inDungeons) return false
@@ -243,7 +246,12 @@ object Sounds : Module(
     }
 
     init {
-        on<LevelEvent.Load> { recentSounds.clear(); drawTicks = 0; syncBalance() }
+        on<LevelEvent.Load> {
+            synchronized(historyLock) { playedHistory.clear() }
+            historyEpoch++
+            drawTicks = 0
+            syncBalance()
+        }
         SubscribeWhile.watch { if (mc.level != null) syncBalance() }
 
         // Every route Drop and dropInBoss is false with all these off.
@@ -349,24 +357,38 @@ object Sounds : Module(
     }
 
     @JvmStatic
-    fun recordPlayedSound(sound: SoundInstance) {
+    fun trackPlayback(instance: SoundInstance) {
         if (!enabled || mc.gui.screen() is SoundManagerScreen) return
-        synchronized(recentSounds) {
-            recentSounds.remove(sound.identifier)
-            recentSounds.add(sound.identifier)
-            if (recentSounds.size > 100) recentSounds.remove(recentSounds.first())
+        val id = instance.identifier
+        synchronized(historyLock) {
+            playedHistory.remove(id)
+            playedHistory.addFirst(id)
+            while (playedHistory.size > 64) playedHistory.removeLast()
         }
-        recentSoundsVersion++
+        historyEpoch++
     }
 
-    fun getVolumePercent(id: String): Int = ((volumes[id] ?: 1f) * 100f).roundToInt()
+    fun recentIdentifiers(): List<Identifier> = synchronized(historyLock) { playedHistory.toList() }
 
-    fun setVolumePercent(id: String, percent: Int) {
-        val normalized = ((percent / 5f).roundToInt() * 5).coerceIn(0, 200)
-        if (normalized == 100) volumes.remove(id) else volumes[id] = normalized / 100f
+    fun gainFor(id: String): Float = volumes[id] ?: 1f
+
+    fun setGain(id: String, gain: Float) {
+        val snapped = (gain.coerceIn(0f, 2f) * 100f).roundToInt() / 100f
+        if (abs(snapped - 1f) < 0.005f) volumes.remove(id) else volumes[id] = snapped
     }
 
-    fun playPreview(sound: SoundEvent) = mc.soundManager.play(SimpleSoundInstance.forUI(sound, 1f, 0.25f))
+    fun resetGain(id: String) {
+        volumes.remove(id)
+    }
 
-    fun getRecentSoundIds(): List<String> = synchronized(recentSounds) { recentSounds.map(Identifier::toString).asReversed() }
+    fun hasCustomGain(id: String): Boolean = id in volumes
+
+    fun customGainCount(): Int = volumes.size
+
+    fun isBalanceEnabled(): Boolean = balance
+
+    fun audition(event: SoundEvent, id: String) {
+        val vol = (0.5f * gainFor(id)).coerceIn(0.15f, 1.0f)
+        mc.soundManager.play(SimpleSoundInstance.forUI(event, 1f, vol))
+    }
 }

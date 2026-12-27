@@ -23,7 +23,7 @@ object StormInfo : Feature("storminfo") {
                 lastAlertTick = -1
                 return@tick
             }
-            if (lightningAlert && BossState.stormThunderTick > 0 && lastAlertTick != BossState.stormThunderTick) {
+            if (lightningAlert && !ecOn("tick timers") && BossState.stormThunderTick > 0 && lastAlertTick != BossState.stormThunderTick) {
                 lastAlertTick = BossState.stormThunderTick
                 Alert.title("§eStorm Lightning!", "§7Get under a pillar")
                 Alert.sound(SoundEvents.LIGHTNING_BOLT_THUNDER, 0.7f, 1.0f)
@@ -37,7 +37,7 @@ object StormInfo : Feature("storminfo") {
             bossPhase = BossPhase.P2,
             x = 240,
             y = 140,
-            enabledWhen = { timerHud },
+            enabledWhen = { timerHud && !ecOn("tick timers") },
             stateHash = {
                 if (!Core.inDungeon || Run.over || Run.phase != "storm") 0L
                 else {

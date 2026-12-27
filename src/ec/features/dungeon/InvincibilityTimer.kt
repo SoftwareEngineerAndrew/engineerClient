@@ -15,7 +15,9 @@ import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.Color
 import adm.ec.utils.Colors
 import adm.ec.utils.itemId
+import adm.ec.utils.lore
 import adm.ec.utils.noControlCodes
+import adm.ec.utils.playSoundAtPlayer
 import adm.ec.utils.sendCommand
 import adm.ec.utils.setTitle
 import adm.ec.utils.toFixed
@@ -24,7 +26,12 @@ import adm.kit.Feature
 import adm.kit.HudElement
 import adm.kit.HudEngine
 import adm.kit.HudPhase
+import com.engineerclient.gui.SlotPlan
+import com.engineerclient.misc.MasksUsed
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import java.util.concurrent.ConcurrentHashMap
 
@@ -33,7 +40,7 @@ object InvincibilityTimer : Module(
     category = Category.DUNGEON,
     description = "Tracks Spirit Mask, Bonzo's Mask, and Phoenix Pet invincibility procs and cooldowns.",
 ) {
-    private val invincibilityAlert = +BooleanSetting("Invincibility Alert", true, desc = "Shows a title when an invincibility item activates.")
+    private val invincibilityAlert = +BooleanSetting("Invincibility Alert", true, desc = "Shows a title and plays a sound when an invincibility item activates.")
     private val announceInvincibility = +BooleanSetting("Announce Invincibility", true, desc = "Sends a party chat message when a mask or Phoenix procs.")
     private val readyAlert = +BooleanSetting("Ready Alert", true, desc = "Alerts you when an invincibility cooldown finishes.")
     private val onlyInDungeons = +BooleanSetting("Only In Dungeons", true, desc = "Restricts HUD and alerts to dungeon runs.")
@@ -56,14 +63,36 @@ object InvincibilityTimer : Module(
     private val cooldownColor = +ColorSetting("Cooldown Color", Colors.MINECRAFT_RED, allowAlpha = true, desc = "Color used for active cooldown indicators.").withDependency { cooldownOnItemGroup.value && showOnItem.value }
 
     enum class ProcType(val label: String, val cooldownMs: Long, val defaultItemIds: Set<String>) {
-        SPIRIT_MASK("Spirit Mask", 30_000L, setOf("SPIRIT_MASK")),
+        SPIRIT_MASK("Spirit Mask", 30_000L, setOf("SPIRIT_MASK", "STARRED_SPIRIT_MASK")),
         BONZO_MASK("Bonzo's Mask", 180_000L, setOf("BONZO_MASK", "STARRED_BONZO_MASK")),
         PHOENIX("Phoenix Pet", 60_000L, emptySet()),
     }
 
+    private const val ACTIVE_DURATION_MS = 3_000L
+    private const val COOLDOWN_PREFIX = "Cooldown: "
+
+    private val SPIRIT_RE = Regex("""^Second Wind Activated!\s*Your\s+(?:[^\n:]{1,24}\s+)?Spirit Mask\s+saved your life!$""", RegexOption.IGNORE_CASE)
+    private val BONZO_RE = Regex("""^Your\s+(?:[^\n:]{1,24}\s+)?Bonzo's Mask\s+saved your life!$""", RegexOption.IGNORE_CASE)
+    private val PHOENIX_RE = Regex("""^Your\s+(?:[^\n:]{1,24}\s+)?Phoenix Pet\s+saved you from certain death!$""", RegexOption.IGNORE_CASE)
+
+    private val savedEndsAt = ConcurrentHashMap<ProcType, Long>()
     private val cooldownEndsAt = ConcurrentHashMap<ProcType, Long>()
     private val alertedReady: MutableSet<ProcType> = ConcurrentHashMap.newKeySet()
     private val hudFeature = object : Feature("ec_invincibility_timer_hud", enabled) {}
+
+    // Test seam to observe alerts without a live Minecraft HUD instance.
+    internal var alertHookForTest: ((ProcType, String, String) -> Unit)? = null
+
+    internal fun matchProcMessage(raw: String): ProcType? {
+        val clean = raw.noControlCodes.trim()
+        if (clean.isEmpty()) return null
+        return when {
+            SPIRIT_RE.matches(clean) -> ProcType.SPIRIT_MASK
+            BONZO_RE.matches(clean) -> ProcType.BONZO_MASK
+            PHOENIX_RE.matches(clean) -> ProcType.PHOENIX
+            else -> null
+        }
+    }
 
     init {
         onToggle { hudFeature.enabled = it }
@@ -96,13 +125,46 @@ object InvincibilityTimer : Module(
         )
         runCatching { HudEngine.register(hud) }
 
+        SlotPlan.register(object : SlotPlan.Provider {
+            override val name = "Invincibility Timer"
+            override fun epoch(screen: AbstractContainerScreen<*>): Long {
+                if (!enabled || !showOnItem.value) return 0L
+                val s = (remainingSeconds(ProcType.SPIRIT_MASK) * 10.0).toLong()
+                val b = (remainingSeconds(ProcType.BONZO_MASK) * 10.0).toLong()
+                if (s <= 0L && b <= 0L) return 0L
+                var e = (s shl 32) or (b and 0xFFFFFFFFL)
+                e = e * 31L + (if (displayAsDurability.value) 1L else 0L)
+                return e * 31L + cooldownColor.value.rgba
+            }
+
+            override fun decorate(
+                screen: AbstractContainerScreen<*>,
+                slot: Slot,
+                stack: ItemStack,
+                out: SlotPlan.Deco,
+            ) {
+                if (!enabled || !showOnItem.value || stack.isEmpty) return
+                val frac = cooldownFraction(stack)
+                if (frac <= 0f) return
+                val done = 1f - frac
+                out.hide = true
+                out.itemNoDecorations()
+                if (displayAsDurability.value) {
+                    out.fill(2, 13, 14, 15, Colors.BLACK.rgba)
+                    out.fill(2, 13, 14 - (done * 12f).toInt(), 14, cooldownColor.value.rgba)
+                } else {
+                    out.fill(0, (done * 16f).toInt(), 16, 16, cooldownColor.value.rgba)
+                }
+            }
+        })
+
         on<LevelEvent.Load> {
-            cooldownEndsAt.clear()
-            alertedReady.clear()
+            resetTimers()
+            MasksUsed.clearUsed()
         }
         on<LevelEvent.Unload> {
-            cooldownEndsAt.clear()
-            alertedReady.clear()
+            resetTimers()
+            MasksUsed.clearUsed()
         }
 
         on<TickEvent.End> {
@@ -116,28 +178,53 @@ object InvincibilityTimer : Module(
         }
 
         on<MessageEvent> {
-            if (onlyInDungeons.value && !DungeonUtils.inDungeons) return@on
-            val clean = text.noControlCodes.trim()
-            val proc = when {
-                clean.contains("Second Wind Activated! Your Spirit Mask saved your life!", ignoreCase = true) -> ProcType.SPIRIT_MASK
-                clean.contains("Bonzo's Mask saved your life!", ignoreCase = true) -> ProcType.BONZO_MASK
-                clean.contains("Your Phoenix Pet saved you from certain death!", ignoreCase = true) -> ProcType.PHOENIX
-                else -> return@on
-            }
+            if (overlay) return@on
+            if (onlyInDungeons.value && !DungeonUtils.inDungeons && !inSimSafe()) return@on
+            val proc = matchProcMessage(text) ?: return@on
             triggerProc(proc)
         }
     }
 
+    private fun helmetCooldownMs(proc: ProcType): Long? {
+        if (proc != ProcType.BONZO_MASK) return null
+        val lines = runCatching { mc.player?.getItemBySlot(EquipmentSlot.HEAD)?.lore }.getOrNull() ?: return null
+        for (i in lines.indices.reversed()) {
+            val line = lines[i].string.noControlCodes.trim()
+            if (line.length <= COOLDOWN_PREFIX.length + 1 || !line.startsWith(COOLDOWN_PREFIX) || !line.endsWith('s')) continue
+            val digits = line.substring(COOLDOWN_PREFIX.length, line.length - 1)
+            if (digits.all { it in '0'..'9' }) {
+                digits.toLongOrNull()?.let { return it * 1_000L }
+            }
+        }
+        return null
+    }
+
     fun triggerProc(proc: ProcType) {
         val now = System.currentTimeMillis()
-        cooldownEndsAt[proc] = now + proc.cooldownMs
+        val cdMs = helmetCooldownMs(proc) ?: proc.cooldownMs
+        savedEndsAt[proc] = now + ACTIVE_DURATION_MS
+        cooldownEndsAt[proc] = now + cdMs
         alertedReady.remove(proc)
+        MasksUsed.markUsed(proc.ordinal)
         if (invincibilityAlert.value) {
-            setTitle("§c${proc.label}", "§ePROCCED!", fadeIn = 2, stay = 30, fadeOut = 6)
+            val title = "§c${proc.label}"
+            val sub = "§ePROCCED!"
+            alertHookForTest?.invoke(proc, title, sub)
+            setTitle(title, sub, fadeIn = 2, stay = 35, fadeOut = 6)
+            if (adm.line.Encoder.live) {
+                playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 1.5f)
+            }
         }
         if (announceInvincibility.value) {
-            sendCommand("pc ${proc.label} Procced!")
+            val usedCount = ProcType.entries.count { (cooldownEndsAt[it] ?: 0L) > now }
+            sendCommand("pc ${proc.label} Procced! ($usedCount/${ProcType.entries.size})")
         }
+    }
+
+    fun activeRemainingSeconds(proc: ProcType): Double {
+        val end = savedEndsAt[proc] ?: return 0.0
+        val rem = end - System.currentTimeMillis()
+        return if (rem > 0L) rem / 1000.0 else 0.0
     }
 
     fun remainingSeconds(proc: ProcType): Double {
@@ -161,29 +248,35 @@ object InvincibilityTimer : Module(
         return (rem * 1000.0 / proc.cooldownMs.toDouble()).toFloat().coerceIn(0f, 1f)
     }
 
-    fun isWearingMask(): Boolean {
-        val helmet = mc.player?.getItemBySlot(EquipmentSlot.HEAD) ?: return false
-        val id = helmet.itemId
-        return id in ProcType.SPIRIT_MASK.defaultItemIds || id in ProcType.BONZO_MASK.defaultItemIds
-    }
+    fun isWearingMask(): Boolean = wearingMask()
+
+    private fun inSimSafe(): Boolean =
+        runCatching { com.engineerclient.p3sim.P3Sim.inSim }.getOrDefault(false)
 
     private fun shouldDisplayHud(): Boolean {
-        if (onlyInDungeons.value && !DungeonUtils.inDungeons) return false
+        if (onlyInDungeons.value && !DungeonUtils.inDungeons && !inSimSafe()) return false
         if (showMode.value == "In Boss" && !DungeonUtils.inBoss) return false
         return true
     }
 
     private fun visibleEntries(example: Boolean): List<Pair<String, Color>> {
-        val helmetId = if (equippedMask.value) mc.player?.getItemBySlot(EquipmentSlot.HEAD)?.itemId.orEmpty() else ""
+        val helmetId = if (equippedMask.value) {
+            runCatching { mc.player?.getItemBySlot(EquipmentSlot.HEAD)?.itemId.orEmpty() }.getOrDefault("")
+        } else ""
         val out = ArrayList<Pair<String, Color>>(3)
         fun add(on: Boolean, proc: ProcType, sampleSec: Double) {
-            if (!on) return
+            if (!example && !MasksUsed.shows(proc.ordinal, on)) return
+            if (example && !on) return
+            val activeRem = if (example) 0.0 else activeRemainingSeconds(proc)
             val rem = if (example) sampleSec else remainingSeconds(proc)
-            if (!example && showMode.value == "On Cooldown" && rem <= 0.0) return
+            if (!example && showMode.value == "On Cooldown" && rem <= 0.0 && activeRem <= 0.0) return
             val worn = equippedMask.value && helmetId in proc.defaultItemIds
             val prefix = if (worn) "§e★ " else ""
-            val text = if (rem > 0.0) "$prefix${proc.label}: ${rem.toFixed(1)}s" else "$prefix${proc.label}: READY"
-            val col = if (rem > 0.0) cooldownColor.value else Colors.MINECRAFT_GREEN
+            val (text, col) = when {
+                activeRem > 0.0 -> "$prefix${proc.label}: ${activeRem.toFixed(1)}s" to Colors.MINECRAFT_GOLD
+                rem > 0.0 -> "$prefix${proc.label}: ${rem.toFixed(1)}s" to cooldownColor.value
+                else -> "$prefix${proc.label}: READY" to Colors.MINECRAFT_GREEN
+            }
             out.add(text to col)
         }
         add(showSpiritMask.value, ProcType.SPIRIT_MASK, 14.2)
@@ -205,11 +298,12 @@ object InvincibilityTimer : Module(
     }
 
     fun wearingMask(): Boolean {
-        val helmetId = mc.player?.getItemBySlot(EquipmentSlot.HEAD)?.itemId.orEmpty()
+        val helmetId = runCatching { mc.player?.getItemBySlot(EquipmentSlot.HEAD)?.itemId.orEmpty() }.getOrDefault("")
         return helmetId in ProcType.BONZO_MASK.defaultItemIds || helmetId in ProcType.SPIRIT_MASK.defaultItemIds
     }
 
     fun resetTimers() {
+        savedEndsAt.clear()
         cooldownEndsAt.clear()
         alertedReady.clear()
     }

@@ -13,6 +13,7 @@ import adm.ec.utils.PersonalBest
 import adm.ec.utils.createSoundSettings
 import net.minecraft.world.inventory.Slot
 
+// Visual style credit: Custom terminal GUI styles inspired by Odin by odtheking (github.com/odtheking/Odin), NoammAddons by Noamm9 (github.com/Noamm9/NoammAddons), and Soshimee Addons by soshimee (github.com/soshimee/soshimeeaddons). Clean-room implementation.
 object Terminals : Module(
     name = "Terminal GUIs",
     key = null,

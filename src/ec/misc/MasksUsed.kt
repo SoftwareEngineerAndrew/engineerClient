@@ -16,7 +16,7 @@ object MasksUsed {
     // ADM InvincibilityTimer HUD calls this where it reads Show Spirit/Bonzo/Phoenix; hidden in P3 Sim while stopped
     @JvmStatic
     fun shows(index: Int, setting: Boolean): Boolean = setting && (!onlyUsed.value || used[index]) &&
-        !(com.engineerclient.p3sim.P3Sim.inSim && com.engineerclient.p3sim.PartyClient.phase.isEmpty())
+        !runCatching { com.engineerclient.p3sim.P3Sim.inSim && com.engineerclient.p3sim.PartyClient.phase.isEmpty() }.getOrDefault(false)
 
     // P3 Sim Masks.reset (every start): ADM timers back to ready, nothing used. client thread
     fun resetTimers() {

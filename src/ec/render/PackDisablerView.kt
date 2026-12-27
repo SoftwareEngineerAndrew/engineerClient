@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Replaces TextShaderMixin, which post-filtered only listResources, for a hard-coded text shader prefix, and left Hypixel's
  * tooltip sprites (its default tooltip art) in place.
  */
+// Credit: Resource-pack view for the Pack Disabler port, originally by Noamm9 (github.com/Noamm9/PackDisabler, CC0).
 object PackDisablerView {
     private const val HYPIXEL_NS = "hypixel_skyblock"
     private const val MINECRAFT = "minecraft"

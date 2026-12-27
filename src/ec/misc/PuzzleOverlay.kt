@@ -21,6 +21,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
 // "Puzzles(N):" + line/puzzle: green done, orange+cross failed, red else, "???" unfound. Tab-list order kept -> later-found puzzle fills own "???". Classic style = ADM Puzzle HUD look/order
+// Visual style credit: Compact puzzle list look inspired by dtMap (DTM) by rice.who (ricedotwho, github.com/ricedotwho/dtMap); Classic style inspired by Odin's Puzzle HUD by odtheking (github.com/odtheking/Odin). Clean-room implementation.
 object PuzzleOverlay {
     private val mc: Minecraft get() = Minecraft.getInstance()
     private val dropdown = DropdownSetting("Overlay", desc = "Shows settings for the puzzle overlay.")

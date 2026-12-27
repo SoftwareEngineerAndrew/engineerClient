@@ -29,9 +29,11 @@ object Alert {
         val mc = runCatching { Minecraft.getInstance() }.getOrNull() ?: return
         mc.execute {
             if (mc.player == null) return@execute
-            mc.gui.hud.setTimes(fadeIn, stay, fadeOut)
-            mc.gui.hud.setSubtitle(Component.literal(sub))
-            mc.gui.hud.setTitle(Component.literal(main))
+            com.engineerclient.terminals.TermTitles.pass {
+                mc.gui.hud.setTimes(fadeIn, stay, fadeOut)
+                mc.gui.hud.setSubtitle(Component.literal(sub))
+                mc.gui.hud.setTitle(Component.literal(main))
+            }
         }
     }
 

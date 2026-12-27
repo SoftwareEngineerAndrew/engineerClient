@@ -41,6 +41,7 @@ import net.minecraft.network.chat.Style as TextStyle
 // ADM Mob Highlight (only mob highlight; lives in/saved with ADM Highlight). Kinds: starred, tanks, minibosses, Fels, SAs, secret bats,
 // boss withers. Mob from name tag by entity id (spawned just before tag: id-1, Withermancer id-3), verified under tag, else only mob
 // under it. Depth-tested. Shadow Assassins have no tag: fake players holding "Silent Death" in leather boots.
+// Visual style credit: Dungeon mob highlight visual style (per-kind boxes/colors) inspired by Blade Addons by BladeMasterGabe (github.com/BladeMasterGabe/blade-addons). Clean-room implementation.
 object HighlightLook {
 
     private enum class Style { OUTLINE, FILLED, BOTH }

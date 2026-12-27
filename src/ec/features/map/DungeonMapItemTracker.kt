@@ -1,27 +1,49 @@
 package adm.ec.features.map
 
 import adm.ec.AdmMod.mc
+import adm.ec.events.LevelEvent
+import adm.ec.events.core.on
+import adm.ec.events.core.onReceive
 import adm.ec.skyblock.DungeonListener
 import adm.ec.skyblock.DungeonScan
 import adm.ec.skyblock.DungeonUtils
 import adm.ec.skyblock.MapCheckmark
 import adm.ec.skyblock.RoomType
+import adm.line.Core
+import adm.line.Dungeon
+import adm.line.DungeonParty
 import net.minecraft.core.component.DataComponents
+import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket
+import net.minecraft.world.level.saveddata.maps.MapDecoration
+import net.minecraft.world.level.saveddata.maps.MapDecorationTypes
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.hypot
 
 /**
- * Reads Hypixel's hotbar slot 8 dungeon map item (`MapItemSavedData.colors`) to track:
+ * Reads Hypixel's hotbar slot 8 dungeon map item (`MapItemSavedData.colors` & decorations) to track:
  * - Which grid cells are visible on the map (`onMap`) and explored (`explored`)
  * - Room checkmark states (`WHITE`, `GREEN`, `FAILED`, `UNEXPLORED`)
  * - Which doors are visible on the map (`doorOnMap`)
+ * - Remote teammate positions/yaws from map decorations when entities are outside client tracking distance
  *
  * Syncs these states onto `DungeonScan.rooms` so `DungeonMap`, `DoorHighlight`,
  * `SecretWaypoints`, and `BrWaypoints2` all share a single legit map visibility source.
  */
 object DungeonMapItemTracker {
+    data class TrackedTeammate(val name: String, val worldX: Double, val worldZ: Double, val yaw: Float)
+    internal data class RawDecoration(val x: Int, val y: Int, val rot: Int, val isSelfFrame: Boolean)
+
+    private const val LIVE_MATCH_RANGE = 28.0
+    private const val LAST_MATCH_RANGE = 36.0
+    private const val UNDISCOVERED_GRAY = 85
+    private const val UNDISCOVERED_QUESTION_BLACK = 119
+
     @Volatile var hasMapData: Boolean = false
         private set
     @Volatile var version: Int = 0
+        private set
+    @Volatile var decorationsVersion: Int = 0
         private set
 
     // Indexed by cell = i * 6 + j (matching adm.line.Dungeon)
@@ -33,25 +55,65 @@ object DungeonMapItemTracker {
     // Indexed by edge = (i * 6 + j) * 2 + (1 if east else 0) (matching adm.line.Dungeon.doors)
     private val doorOnMap = BooleanArray(72)
 
+    private val trackedByName = ConcurrentHashMap<String, TrackedTeammate>()
+    private val livePositions = ConcurrentHashMap<String, Pair<Double, Double>>()
+    private val lastKnownPositions = ConcurrentHashMap<String, Pair<Double, Double>>()
+
     private var startX = -1
     private var startZ = -1
     private var roomSize = 16
+    private var entrancePixelX = -1
+    private var entrancePixelZ = -1
     private var calibrated = false
+    private var calibratedWithEntrance = false
     private var lastTick = -1
+    private var installed = false
+
+    internal val currentStartX: Int get() = startX
+    internal val currentStartZ: Int get() = startZ
+    internal val currentRoomSize: Int get() = roomSize
+
+    fun install() {
+        if (installed) return
+        installed = true
+        on<LevelEvent.Load> { reset() }
+        onReceive<ClientboundMapItemDataPacket> {
+            if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@onReceive
+            val id = mapId().id
+            if ((id and 1000) != 0) return@onReceive
+            val marks = decorations().orElse(null)
+            val patch = colorPatch().orElse(null)?.mapColors()
+            val pixelsCopy = if (patch != null && patch.size >= 128 * 128 && patch[0].toInt() == 0) patch.copyOf() else null
+            if (marks == null && pixelsCopy == null) return@onReceive
+            val rawMarks = marks?.let { extractRawDecorations(it) }
+            mc.execute {
+                if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@execute
+                if (pixelsCopy != null) processPixels(pixelsCopy)
+                if (rawMarks != null && calibrated) applyDecorations(rawMarks)
+            }
+        }
+    }
 
     fun reset() {
         hasMapData = false
         calibrated = false
+        calibratedWithEntrance = false
         startX = -1
         startZ = -1
         roomSize = 16
+        entrancePixelX = -1
+        entrancePixelZ = -1
         lastTick = -1
         cellOnMap.fill(false)
         cellExplored.fill(false)
         cellCheckmark.fill(MapCheckmark.NONE)
         cellColor.fill(0)
         doorOnMap.fill(false)
+        trackedByName.clear()
+        livePositions.clear()
+        lastKnownPositions.clear()
         version++
+        decorationsVersion++
     }
 
     fun isCellOnMap(cell: Int): Boolean = cell in 0..35 && cellOnMap[cell]
@@ -77,6 +139,15 @@ object DungeonMapItemTracker {
         return best
     }
 
+    fun recordLiveTeammate(name: String, worldX: Double, worldZ: Double, yaw: Float) {
+        val key = name.lowercase()
+        livePositions[key] = worldX to worldZ
+        lastKnownPositions[key] = worldX to worldZ
+        trackedByName[key] = TrackedTeammate(name, worldX, worldZ, yaw)
+    }
+
+    fun trackedTeammate(name: String): TrackedTeammate? = trackedByName[name.lowercase()]
+
     fun updateIfDue(tickCount: Int) {
         if (tickCount == lastTick || tickCount % 4 != 0) return
         lastTick = tickCount
@@ -84,11 +155,21 @@ object DungeonMapItemTracker {
         DungeonListener.syncPuzzlesFromScore()
         val data = findMapData() ?: return
         val colors = data.colors
-        if (colors.size < 128 * 128) return
+        if (colors.size >= 128 * 128) {
+            processPixels(colors)
+        }
+        if (calibrated) {
+            updateDecorations(data.getDecorations())
+        }
+    }
 
+    internal fun processPixels(colors: ByteArray): Boolean {
+        if (colors.size < 128 * 128) return false
         if (!calibrated) {
-            if (!calibrate(colors)) return
+            if (!calibrate(colors)) return false
             calibrated = true
+        } else if (!calibratedWithEntrance) {
+            tryAnchorToEntrance()
         }
 
         hasMapData = true
@@ -101,12 +182,18 @@ object DungeonMapItemTracker {
                 val px = startX + i * stride
                 val pz = startZ + j * stride
                 if (px !in 0 until 128 || pz !in 0 until 128) continue
-                val sampleX = (px + 2).coerceIn(0, 127)
-                val sampleZ = (pz + 2).coerceIn(0, 127)
-                val col = colors[sampleZ * 128 + sampleX].toInt() and 0xFF
+                val sx2 = (px + 2).coerceIn(0, 127)
+                val sz2 = (pz + 2).coerceIn(0, 127)
+                var col = colors[sz2 * 128 + sx2].toInt() and 0xFF
+                if (col == 0 || col == UNDISCOVERED_QUESTION_BLACK) {
+                    val sx1 = (px + 1).coerceIn(0, 127)
+                    val sz1 = (pz + 1).coerceIn(0, 127)
+                    val fallback = colors[sz1 * 128 + sx1].toInt() and 0xFF
+                    if (fallback != 0) col = fallback
+                }
                 val onMap = col != 0
-                // Color 85 = gray unexplored room ('?') on Hypixel's dungeon map
-                val explored = onMap && col != 85
+                // Color 85 = gray unexplored room ('?') on Hypixel's dungeon map; 119 = black '?' foreground
+                val explored = onMap && col != UNDISCOVERED_GRAY && col != UNDISCOVERED_QUESTION_BLACK
 
                 var cm = when {
                     !onMap -> MapCheckmark.NONE
@@ -118,7 +205,6 @@ object DungeonMapItemTracker {
                     val cx = (px + roomSize / 2).coerceIn(0, 127)
                     val cz = (pz + roomSize / 2).coerceIn(0, 127)
                     val centerCol = colors[cz * 128 + cx].toInt() and 0xFF
-                    // Sample tiny cross at room center for checkmark pixel detection
                     val hasWhite = hasCheckColor(colors, cx, cz, 34)
                     val hasGreen = col != 30 && hasCheckColor(colors, cx, cz, 30)
                     val hasRed = col != 18 && hasCheckColor(colors, cx, cz, 18)
@@ -162,6 +248,162 @@ object DungeonMapItemTracker {
             version++
             syncToDungeonScan()
         }
+        return true
+    }
+
+    private fun extractRawDecorations(decorations: Iterable<MapDecoration>): List<RawDecoration> {
+        val frameType = MapDecorationTypes.FRAME.value()
+        val out = ArrayList<RawDecoration>(6)
+        for (d in decorations) {
+            out += RawDecoration(
+                x = d.x().toInt(),
+                y = d.y().toInt(),
+                rot = d.rot().toInt(),
+                isSelfFrame = d.type().value() === frameType,
+            )
+        }
+        return out
+    }
+
+    fun updateDecorations(decorations: Iterable<MapDecoration>) {
+        if (!calibrated) return
+        applyDecorations(extractRawDecorations(decorations))
+    }
+
+    private fun applyDecorations(rawMarks: List<RawDecoration>) {
+        val selfName = Core.youName.ifEmpty { runCatching { mc.player?.gameProfile?.name }.getOrNull().orEmpty() }
+        val livingMates = DungeonParty.members.values
+            .filter { !it.dead && !it.name.equals(selfName, ignoreCase = true) }
+            .map { it.name }
+        if (livingMates.isEmpty()) return
+
+        val matched = matchDecorationsToParty(
+            decorations = rawMarks,
+            livingMates = livingMates,
+            livePositions = livePositions,
+            lastKnown = lastKnownPositions,
+            startX = startX,
+            startZ = startZ,
+            roomSize = roomSize,
+        )
+        if (matched.isEmpty()) return
+        var changed = false
+        for ((name, t) in matched) {
+            val key = name.lowercase()
+            val prev = trackedByName[key]
+            trackedByName[key] = t
+            lastKnownPositions[key] = t.worldX to t.worldZ
+            if (prev == null || prev.worldX != t.worldX || prev.worldZ != t.worldZ || prev.yaw != t.yaw) {
+                changed = true
+            }
+        }
+        if (changed) decorationsVersion++
+    }
+
+    internal fun decorationToWorld(
+        decX: Int,
+        decY: Int,
+        decRot: Int,
+        startX: Int = this.startX,
+        startZ: Int = this.startZ,
+        roomSize: Int = this.roomSize,
+    ): Triple<Double, Double, Float> {
+        val stride = (roomSize + 4).coerceAtLeast(1)
+        val mapPxX = (decX + 128) / 2.0
+        val mapPxZ = (decY + 128) / 2.0
+        val worldX = MapGeometry.GRID_ORIGIN + ((mapPxX - startX) / stride.toDouble()) * MapGeometry.CELL_STRIDE
+        val worldZ = MapGeometry.GRID_ORIGIN + ((mapPxZ - startZ) / stride.toDouble()) * MapGeometry.CELL_STRIDE
+        val yaw = (decRot and 0xF) * (360f / 16f)
+        return Triple(worldX, worldZ, yaw)
+    }
+
+    internal fun matchDecorationsToParty(
+        decorations: List<RawDecoration>,
+        livingMates: List<String>,
+        livePositions: Map<String, Pair<Double, Double>>,
+        lastKnown: Map<String, Pair<Double, Double>> = emptyMap(),
+        startX: Int = this.startX,
+        startZ: Int = this.startZ,
+        roomSize: Int = this.roomSize,
+    ): Map<String, TrackedTeammate> {
+        val remoteMarks = decorations
+            .filter { !it.isSelfFrame }
+            .map { decorationToWorld(it.x, it.y, it.rot, startX, startZ, roomSize) }
+        if (remoteMarks.isEmpty() || livingMates.isEmpty()) return emptyMap()
+
+        val result = LinkedHashMap<String, TrackedTeammate>(livingMates.size)
+        val usedMarks = BooleanArray(remoteMarks.size)
+        val placedMates = HashSet<String>(livingMates.size)
+
+        // 1. Anchor any mate with a live loaded entity to their nearest decoration within 28 blocks.
+        var liveMismatch = false
+        for (name in livingMates) {
+            val live = livePositions[name.lowercase()] ?: continue
+            var bestIdx = -1
+            var bestDist = LIVE_MATCH_RANGE
+            for (i in remoteMarks.indices) {
+                if (usedMarks[i]) continue
+                val d = hypot(remoteMarks[i].first - live.first, remoteMarks[i].second - live.second)
+                if (d < bestDist) {
+                    bestDist = d
+                    bestIdx = i
+                }
+            }
+            if (bestIdx >= 0) {
+                usedMarks[bestIdx] = true
+                placedMates += name
+                result[name] = TrackedTeammate(name, live.first, live.second, remoteMarks[bestIdx].third)
+            } else {
+                liveMismatch = true
+            }
+        }
+
+        val unplacedMates = livingMates.filter { it !in placedMates }
+        val freeMarks = remoteMarks.indices.filter { !usedMarks[it] }
+
+        // 2. When total counts match cleanly (no live mismatch), Hypixel lists decorations in party order.
+        if (!liveMismatch && remoteMarks.size == livingMates.size && unplacedMates.size == freeMarks.size) {
+            for (k in unplacedMates.indices) {
+                val m = remoteMarks[freeMarks[k]]
+                val name = unplacedMates[k]
+                result[name] = TrackedTeammate(name, m.first, m.second, m.third)
+            }
+            return result
+        }
+
+        // 3. Otherwise greedily match remaining mates to decorations closest to their last known position.
+        val remMates = ArrayList(unplacedMates)
+        val remMarkIndices = ArrayList(freeMarks)
+        while (remMates.isNotEmpty() && remMarkIndices.isNotEmpty()) {
+            var bestM = -1
+            var bestK = -1
+            var bestDist = LAST_MATCH_RANGE
+            for (mi in remMates.indices) {
+                val last = lastKnown[remMates[mi].lowercase()] ?: continue
+                for (ki in remMarkIndices.indices) {
+                    val mark = remoteMarks[remMarkIndices[ki]]
+                    val d = hypot(mark.first - last.first, mark.second - last.second)
+                    if (d < bestDist) {
+                        bestDist = d
+                        bestM = mi
+                        bestK = ki
+                    }
+                }
+            }
+            if (bestM < 0) break
+            val name = remMates.removeAt(bestM)
+            val mark = remoteMarks[remMarkIndices.removeAt(bestK)]
+            result[name] = TrackedTeammate(name, mark.first, mark.second, mark.third)
+        }
+
+        // 4. Assign any still-unplaced living mate to any unclaimed decoration so nobody vanishes at run start.
+        val n = minOf(remMates.size, remMarkIndices.size)
+        for (i in 0 until n) {
+            val name = remMates[i]
+            val mark = remoteMarks[remMarkIndices[i]]
+            result[name] = TrackedTeammate(name, mark.first, mark.second, mark.third)
+        }
+        return result
     }
 
     private fun hasCheckColor(colors: ByteArray, cx: Int, cz: Int, target: Int): Boolean {
@@ -235,6 +477,25 @@ object DungeonMapItemTracker {
         return null
     }
 
+    private fun tryAnchorToEntrance(): Boolean {
+        if (entrancePixelX < 0 || entrancePixelZ < 0) return false
+        val ent = Dungeon.rooms.firstOrNull { it.kind.type.equals("entrance", ignoreCase = true) && it.cells.isNotEmpty() }
+            ?: return false
+        val cell = ent.cells[0]
+        val entI = cell / 6
+        val entJ = cell % 6
+        val stride = roomSize + 4
+        val newStartX = entrancePixelX - entI * stride
+        val newStartZ = entrancePixelZ - entJ * stride
+        if (newStartX in 0..32 && newStartZ in 0..32) {
+            startX = newStartX
+            startZ = newStartZ
+            calibratedWithEntrance = true
+            return true
+        }
+        return false
+    }
+
     internal fun calibrate(colors: ByteArray): Boolean {
         // Find a contiguous 14..20px horizontal run and matching 14..20px height of green (color 30 = Entrance room).
         // Avoids global min/max which gets corrupted when other rooms already have green checkmarks.
@@ -255,9 +516,14 @@ object DungeonMapItemTracker {
                 while (z + h < 128 && (colors[(z + h) * 128 + midX].toInt() and 0xFF) == 30) h++
                 if (h !in 14..20) continue
                 roomSize = if (w >= 17) 18 else 16
+                entrancePixelX = runStart
+                entrancePixelZ = z
                 val stride = roomSize + 4
-                startX = runStart % stride
-                startZ = z % stride
+                if (!tryAnchorToEntrance()) {
+                    startX = (runStart % stride).let { if (it == 0) stride else it }
+                    startZ = (z % stride).let { if (it == 0) stride else it }
+                    calibratedWithEntrance = false
+                }
                 return true
             }
         }

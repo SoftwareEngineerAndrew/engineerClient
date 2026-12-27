@@ -63,6 +63,7 @@ import java.util.Locale
 // script/taunts d40, crush d20); held up to 62t, so past the crumble. Timer starts from the check itself: Storm fits a lowered
 // pillar (StormCrush); line only when no check fit (Storm out of render range).
 // Necron DPS: damageable 89t after first line; no line marks it
+// Visual style credit: Fixed-width centered phase timer HUD look inspired by Blade Addons by BladeMasterGabe (github.com/BladeMasterGabe/blade-addons) and Odin by odtheking (github.com/odtheking/Odin). Clean-room implementation.
 object TickTimers : Module(
     name = "Tick Timers",
     category = Category.BOSS,
@@ -259,7 +260,7 @@ object TickTimers : Module(
     private var lightningAt: Int? = null
     private var crushes = 0
     private var necronDpsAt: Int? = null
-    private var gigaAt: Int? = null
+    @Volatile private var gigaAt: Int? = null
     private var breakAt: Int? = null
     // check tick of the crush last known, from a check fit or its line
     private var crushAt: Int? = null
@@ -465,8 +466,9 @@ object TickTimers : Module(
             message == STORM_ENRAGED -> {
                 val start = stormStart
                 if (stormDeathHud.enabled && start != null && !stormDead) {
-                    stormDiedTicks = serverTicks - start - 1
-                    stormShownUntil = serverTicks + STORM_SHOW
+                    val enragedTick = F7Boss.stormEnragedAt ?: serverTicks
+                    stormDiedTicks = (enragedTick - start - 1).coerceAtLeast(0)
+                    stormShownUntil = enragedTick + STORM_SHOW
                     EngineerClient.chat("§aStorm died at: §e" + String.format(java.util.Locale.ROOT, "%.2f", stormDiedTicks / 20.0) + "s§a.")
                 }
             }
@@ -536,12 +538,22 @@ object TickTimers : Module(
         lightningAt = null; crushes = 0
     }
 
+    internal fun resetForTest() = reset()
+    internal fun handleChatForTest(raw: String) = chat(raw.noControlCodes)
+    internal fun handleGigaTitleForTest(rawTitle: String) {
+        if (stormStart == null || !gigaHud.enabled) return
+        val n = rawTitle.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return
+        gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
+    }
+    internal fun stormDiedTicksForTest(): Int = stormDiedTicks
+    internal fun gigaTicksLeftForTest(): Int? = act(gigaStrike(), gigaTotal())
+
     init {
         clearHud.enabled = true; portalHud.enabled = true
         maxorMoveHud.enabled = true; crystalHud.enabled = true
         necronHud.enabled = true; purplePadHud.enabled = true; padTickHud.enabled = true; gigaHud.enabled = true; stuckHud.enabled = true; stormDeathHud.enabled = true; sectionHud.enabled = true
 
-        on<MessageEvent.Chat> { chat(text) }
+        on<MessageEvent.Chat> { F7Boss.drain(); chat(text) }
 
         on<TickEvent.ServerClient> {
             when (phase) {

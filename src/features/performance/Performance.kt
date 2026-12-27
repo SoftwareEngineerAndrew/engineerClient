@@ -177,8 +177,6 @@ object Performance : Feature("performance") {
         writeIdx = (writeIdx + 1) and MASK
         if (filled < CAP) filled++
 
-        val ecWantsPing = com.engineerclient.visual.Performance.wantsPing
-        if ((!enabled || !performanceHud) && !ecWantsPing) return
         if (now - lastUpdateNs >= UPDATE_INTERVAL_NS) {
             lastUpdateNs = now
             if (enabled && performanceHud && !ecOn("performance")) {

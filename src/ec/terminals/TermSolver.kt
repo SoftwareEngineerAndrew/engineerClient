@@ -18,6 +18,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.entity.player.Inventory
 
 // Draws open terminal's solution; maps your clicks to terminal clicks.
+// Visual style credit: Custom rounded-grid terminal GUI style inspired by Odin by odtheking (github.com/odtheking/Odin); Noamm and Soshimee styles delegated to TermStyles (Noamm9, soshimee). Clean-room implementation.
 object TermSolver {
     private const val CELL = 24
     private var hovered = -1

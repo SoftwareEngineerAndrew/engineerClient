@@ -70,6 +70,7 @@
     "PackDisablerViewMixin",
     "LivingEntityAccessor",
     "LocalPlayerDropMixin",
+    "AutoSprintMixin",
     "MinecraftAccessor",
     "P3SimFluidMixin",
     "PauseMenuMixin",

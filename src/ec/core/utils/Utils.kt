@@ -92,7 +92,7 @@ fun Module.createSoundSettings(
 }
 
 val net.minecraft.network.protocol.game.ClientboundSystemChatPacket.chatText: String
-    get() = content().string
+    get() = adm.line.TextPlain.strip(content().string)
 
 fun modMessage(message: Component, prefix: String = "§8[§6EC§8] §f", chatStyle: Boolean = true) {
     modMessage(message as Any?, prefix, chatStyle)

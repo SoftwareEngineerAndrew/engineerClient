@@ -8,7 +8,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-// Mod ids whose features EC has built in; ids also listed under "conflicts" in fabric.mod.json.
+// Conflicting performance / render-pipeline mod ids whose behavior EngineerClient replaces directly.
+// SkyBlock mods (Odin, Devonian, Blade Addons, Bird Addons, etc.) are intentionally excluded.
 // Jars in EC's own folder get renamed to .jar.disabled (the launchers' disabled-mod name); already loaded, so it applies next launch.
 object ModConflicts {
     val MODS = linkedMapOf(
@@ -20,13 +21,6 @@ object ModConflicts {
         "catharsis" to "Catharsis",
         "ixeris" to "Ixeris",
         "betterblockentities" to "Better Block Entities",
-        "odin" to "Odin",
-        "devonian" to "Devonian",
-        "lumen" to "Lumen",
-        "birdaddon" to "Bird Addons",
-        "birdaddons" to "Bird Addons",
-        "blade-addons" to "Blade Addons",
-        "bladeaddons" to "Blade Addons",
     )
 
     fun found(loaded: (String) -> Boolean): List<String> = MODS.filterKeys(loaded).values.toList()
@@ -51,7 +45,7 @@ object ModConflicts {
         jars.values.forEach(::disable)
         val off = ids.filter { it in jars }.map { MODS.getValue(it) }
         val left = ids.filter { it !in jars }.map { MODS.getValue(it) }
-        EngineerClient.logger.warn("[ec] conflicting mods loaded: {}; disabled: {}", (off + left).joinToString(), off.joinToString())
+        EngineerClient.logger.warn("[ec] conflicting performance mods loaded: {}; disabled: {}", (off + left).joinToString(), off.joinToString())
         ClientPlayConnectionEvents.JOIN.register { _, _, client ->
             client.execute { EngineerClient.safely("mod conflicts") { if (!told) { told = true; tell(off, left) } } }
         }
@@ -78,11 +72,11 @@ object ModConflicts {
 
     private fun tell(off: List<String>, left: List<String>) {
         if (off.isNotEmpty()) {
-            EngineerClient.msg("§c§lDisabled conflicting mods: §f${off.joinToString("§7, §f")}")
+            EngineerClient.msg("§c§lDisabled conflicting performance mods: §f${off.joinToString("§7, §f")}")
             EngineerClient.msg("§7EngineerClient already has these built in. Restart the game to finish.")
         }
         if (left.isNotEmpty()) {
-            EngineerClient.msg("§c§lConflicting mods: §f${left.joinToString("§7, §f")}")
+            EngineerClient.msg("§c§lConflicting performance mods: §f${left.joinToString("§7, §f")}")
             EngineerClient.msg("§7EngineerClient already has these built in. Remove them from your mods folder.")
         }
     }

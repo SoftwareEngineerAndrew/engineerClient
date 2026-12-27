@@ -15,6 +15,7 @@ class Row(
     fun copy() = Row(id, name, from, to, colour, on, where, clock)
 }
 
+// Visual style credit: Row color palettes inspired by Odin by odtheking (github.com/odtheking/Odin), Devonian by Synnerz (github.com/Synnerz/devonian), and Skytils by the Skytils team (github.com/Skytils/SkytilsMod). Clean-room implementation.
 object Rows {
     private val specials = mapOf("pace" to "pace", "lag" to "lag", "total" to "total")
 

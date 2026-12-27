@@ -13,6 +13,7 @@ class Line(
     val note: String = "", val clock: String = "", val sub: Boolean = false,
 )
 
+// Visual style credit: Plain-time splits formatting option inspired by Devonian by Synnerz (github.com/Synnerz/devonian). Clean-room implementation.
 object Look {
     private val s = Splits
     private const val DULL = 0xFF666666.toInt()

@@ -12,8 +12,10 @@ import net.minecraft.network.chat.Component
 
 internal fun showTitle(text: String, seconds: Double) {
     val hud = mc.gui.hud
-    hud.setTimes(0, (seconds * 20).toInt().coerceAtLeast(1), 0)
-    hud.setTitle(Component.literal(text.replace('&', '§')))
+    com.engineerclient.terminals.TermTitles.pass {
+        hud.setTimes(0, (seconds * 20).toInt().coerceAtLeast(1), 0)
+        hud.setTitle(Component.literal(text.replace('&', '§')))
+    }
 }
 
 internal class SoundOption(register: (adm.ec.settings.Setting<*>) -> Unit, default: String, pitch: Float = 1f, prefix: String = "", start: Boolean = true, shown: () -> Boolean = { true }) {

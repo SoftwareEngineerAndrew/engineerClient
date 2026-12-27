@@ -80,7 +80,7 @@ open class MessageEvent(
 ) : CancellableEvent() {
     private var cachedText: String? = null
     val text: String
-        get() = cachedText ?: message.string.also { cachedText = it }
+        get() = cachedText ?: adm.line.TextPlain.strip(message.string).also { cachedText = it }
     val component: Component get() = message
     val messageString: String get() = text
 
@@ -104,7 +104,7 @@ class MessageSentEvent(val message: String) : CancellableEvent()
 sealed class PacketEvent(val packet: Packet<*>) : CancellableEvent() {
     class Receive(packet: Packet<*>) : PacketEvent(packet) {
         val chatText: String
-            get() = (packet as? net.minecraft.network.protocol.game.ClientboundSystemChatPacket)?.content()?.string ?: ""
+            get() = adm.line.TextPlain.strip((packet as? net.minecraft.network.protocol.game.ClientboundSystemChatPacket)?.content()?.string ?: "")
         val overlay: Boolean
             get() = (packet as? net.minecraft.network.protocol.game.ClientboundSystemChatPacket)?.overlay() ?: false
     }
@@ -452,7 +452,7 @@ object EventDispatcher {
     }
 
     private var lastDungeonChanges = -1
-    private var tabPollTicks = 0
+    private var tabPollTicks = 10
 
     // Called from Adm.kt's single END_CLIENT_TICK listener to avoid duplicate Fabric tick registrations.
     fun onEndClientTick() {
@@ -477,7 +477,7 @@ object EventDispatcher {
                 }
             }
         } else {
-            tabPollTicks = 0
+            tabPollTicks = 10
         }
         val ch = adm.line.Dungeon.changes
         if (ch != lastDungeonChanges) {
@@ -519,7 +519,7 @@ object EventDispatcher {
     }
 
     fun chatText(packet: net.minecraft.network.protocol.game.ClientboundSystemChatPacket): String =
-        packet.content().string
+        adm.line.TextPlain.strip(packet.content().string)
 
     private val seenSecretItemIds = java.util.Collections.synchronizedSet(HashSet<Int>())
     private val seenSecretBatIds = java.util.Collections.synchronizedSet(HashSet<Int>())

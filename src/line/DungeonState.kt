@@ -327,7 +327,7 @@ object Blessings {
 object DungeonParty {
     data class Member(val name: String, var clazz: String = "", var level: Int = 0, var dead: Boolean = false)
 
-    private val TAB_MEMBER_RE = Regex("""^(?:\[\d+]\s*)?(?:\[[^\]]+]\s*)?([A-Za-z0-9_]{1,16})\b.*?\((Archer|Berserk|Healer|Mage|Tank|DEAD|EMPTY)(?:\s+([IVXLCDM]+|\d+))?\)""", RegexOption.IGNORE_CASE)
+    private val TAB_MEMBER_RE = Regex("""^(?:(?:\[[^\]]+]|[^\w\s]+)\s*)*([A-Za-z0-9_]{1,16})\b.*?\((Archer|Berserk|Healer|Mage|Tank|DEAD|EMPTY)(?:\s+([IVXLCDM]+|\d+))?\)""", RegexOption.IGNORE_CASE)
     private val DEATH_RE = Regex("""^☠\s+(\S{1,16})\s+.*became a ghost\.$""")
     private val REVIVE_RE = Regex("""^\s*(\S{1,16})\s+was revived by\s+\S+""", RegexOption.IGNORE_CASE)
 

@@ -8,14 +8,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class CleanRoomLicenseTest {
-    private val forbidden = listOf(
-        "odtheking",
+    private val alwaysForbidden = listOf(
         "com.odtheking",
-        "rice.who",
-        "dtmap",
         "OdinMod",
         "odtheking.com",
     )
+
+    private val codeForbidden = listOf(
+        "odtheking",
+        "rice.who",
+        "dtmap",
+    )
+
+    private fun isAttributionComment(line: String): Boolean {
+        val trimmed = line.trimStart()
+        return trimmed.startsWith("// Visual style credit:") || trimmed.startsWith("// Credit:")
+    }
 
     @Test
     fun noThirdPartyReferencesRemainInCodeOrResources() {
@@ -28,8 +36,21 @@ class CleanRoomLicenseTest {
                     val name = file.fileName.toString()
                     if (!name.endsWith(".kt") && !name.endsWith(".java") && !name.endsWith(".json") && !name.endsWith(".txt")) return@forEach
                     val text = Files.readString(file)
-                    for (bad in forbidden) {
+                    for (bad in alwaysForbidden) {
                         if (text.contains(bad, ignoreCase = true)) hits += "$file contains '$bad'"
+                    }
+                    val allowCreditLines = dirName == "src" && (name.endsWith(".kt") || name.endsWith(".java"))
+                    if (allowCreditLines) {
+                        text.lineSequence().forEachIndexed { idx, line ->
+                            if (isAttributionComment(line)) return@forEachIndexed
+                            for (bad in codeForbidden) {
+                                if (line.contains(bad, ignoreCase = true)) hits += "$file:${idx + 1} contains '$bad'"
+                            }
+                        }
+                    } else {
+                        for (bad in codeForbidden) {
+                            if (text.contains(bad, ignoreCase = true)) hits += "$file contains '$bad'"
+                        }
                     }
                 }
             }

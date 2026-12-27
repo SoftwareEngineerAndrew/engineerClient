@@ -26,6 +26,7 @@ import java.util.zip.GZIPInputStream
 // Old look per id: items.tsv.gz, built by tools/packdisabler/table.py from the mod's skyblock-items.json.
 // Fragged = STARRED_ id, falls back to the unfragged id. An id in neither (newer items) keeps Hypixel's model when Hypixel
 // draws it on paper (its base for converted items), else uses the vanilla item Hypixel sends.
+// Credit: Port of PackDisabler by Noamm9 (github.com/Noamm9/PackDisabler, CC0).
 object PackDisabler : Module(
     name = "Pack Disabler",
     category = Category.RENDER,

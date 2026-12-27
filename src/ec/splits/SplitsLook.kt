@@ -31,6 +31,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 
 // splits HUD: ADM Splits in ADM look + Pace/Lag + per-split switches. settings live in ADM Splits module (ADM saves them,
 // HUDs keep place); HudElementMixin calls render(). split set stays ADM's
+// Visual style credit: Splits HUD layout inspired by Odin by odtheking (github.com/odtheking/Odin) and Blade Addons by BladeMasterGabe (github.com/BladeMasterGabe/blade-addons). Clean-room implementation.
 object SplitsLook {
 
     private enum class PaceFloor { F7, M7 }

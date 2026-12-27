@@ -456,6 +456,7 @@ object ModuleManager {
         "ld wd pet keybinds" to "MenuKeybinds",
         "secrets" to "Secret Clicked",
         "highlights" to "Highlight",
+        "spirit bear" to "Bear Timer",
     )
 
     private val LEGACY_SETTING_ALIASES: Map<String, Map<String, String>> = mapOf(
@@ -479,6 +480,12 @@ object ModuleManager {
         ),
         "mob counter" to mapOf(
             "overkill counter" to "Mob Counter",
+        ),
+        "salvage overlay" to mapOf(
+            "highlight color" to "Salvageable Tint",
+            "50% stats color" to "Max Quality Tint",
+            "highlight junk" to "Mark Dungeon Junk",
+            "junk color" to "Dungeon Junk Tint",
         ),
         "puzzle solvers" to mapOf(
             "blaze solver next line" to "Next Line",
@@ -645,8 +652,21 @@ object ModuleManager {
         return ok
     }
 
-    fun importLegacyConfig(configDir: Path = AdmMod.configDir): Int {
-        val legacyModules = readLegacyModules(configDir)
+    private fun findModule(
+        name: String,
+        exactMap: Map<String, Module>,
+        normMap: Map<String, Module>,
+    ): Module? {
+        val lower = name.lowercase()
+        return exactMap[lower]
+            ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
+            ?: normMap[normKey(name)]
+    }
+
+    fun importLegacyConfig(configDir: Path = AdmMod.configDir): Int =
+        importModuleMap(readLegacyModules(configDir), persistToDisk = configDir == AdmMod.configDir)
+
+    fun importModuleMap(legacyModules: Map<String, JsonObject>, persistToDisk: Boolean = false): Int {
         if (legacyModules.isEmpty()) return 0
 
         val exactMap = HashMap<String, Module>(modulesList.size)
@@ -660,11 +680,7 @@ object ModuleManager {
         bulkImporting = true
         try {
             for ((legacyName, obj) in legacyModules) {
-                val lower = legacyName.lowercase()
-                val mod = exactMap[lower]
-                    ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
-                    ?: normMap[normKey(legacyName)]
-                    ?: continue
+                val mod = findModule(legacyName, exactMap, normMap) ?: continue
 
                 val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
                 if (settingsObj != null) {
@@ -697,7 +713,7 @@ object ModuleManager {
         if (applied > 0) {
             SubscribeWhile.changed()
             HudEngine.invalidateAll()
-            if (configDir == AdmMod.configDir) {
+            if (persistToDisk) {
                 val prevLoaded = loaded
                 loaded = true
                 try {
@@ -710,9 +726,8 @@ object ModuleManager {
         return applied
     }
 
-    internal fun backfillMissingFromLegacy(existingRoot: JsonObject, configDir: Path = AdmMod.configDir): Int {
-        val legacyModules = readLegacyModules(configDir)
-        if (legacyModules.isEmpty()) return 0
+    fun applyImportSteps(steps: List<com.engineerclient.misc.ImportTables.Step>, persistToDisk: Boolean = false): Int {
+        if (steps.isEmpty()) return 0
 
         val exactMap = HashMap<String, Module>(modulesList.size)
         val normMap = HashMap<String, Module>(modulesList.size)
@@ -721,44 +736,83 @@ object ModuleManager {
             normMap.putIfAbsent(normKey(mod.name), mod)
         }
 
-        var backfilled = 0
-        for ((legacyName, obj) in legacyModules) {
-            val lower = legacyName.lowercase()
-            val mod = exactMap[lower]
-                ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
-                ?: normMap[normKey(legacyName)]
-                ?: continue
-            val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
-            val savedSettings = existingRoot.get(mod.name)?.takeIf { it.isJsonObject }?.asJsonObject
-                ?.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+        var applied = 0
+        bulkImporting = true
+        try {
+            for (step in steps) {
+                val moduleName = step.to.substringBefore('>')
+                val mod = findModule(moduleName, exactMap, normMap) ?: continue
+                val settingName = step.to.substringAfter('>', "")
+                val v = step.value
+                val explicitFalse = v != null && v.isJsonPrimitive && v.asJsonPrimitive.isBoolean && !v.asBoolean
 
-            val sExact = HashMap<String, Setting<*>>(mod.settings.size)
-            val sNorm = HashMap<String, Setting<*>>(mod.settings.size)
-            for (s in mod.settings) {
-                sExact[s.name.lowercase()] = s
-                sNorm.putIfAbsent(normKey(s.name), s)
+                if (settingName.isNotEmpty()) {
+                    val sExact = HashMap<String, Setting<*>>(mod.settings.size)
+                    val sNorm = HashMap<String, Setting<*>>(mod.settings.size)
+                    for (s in mod.settings) {
+                        sExact[s.name.lowercase()] = s
+                        sNorm.putIfAbsent(normKey(s.name), s)
+                    }
+                    val s = resolveLegacySetting(mod, settingName, sExact, sNorm)
+                    if (s == null) {
+                        if (step.loose) continue
+                    } else {
+                        val settingApplied = runCatching {
+                            when {
+                                s is BooleanSetting && (v == null || (v.isJsonPrimitive && v.asJsonPrimitive.isBoolean)) -> {
+                                    s.value = v?.asBoolean ?: true
+                                    true
+                                }
+                                s is HUDSetting && v == null -> {
+                                    s.value.enabled = true
+                                    true
+                                }
+                                s is KeybindSetting && v != null -> {
+                                    s.read(v)
+                                    true
+                                }
+                                (s is SelectorSetting<*> || s is StringSelectorSetting) && v != null -> {
+                                    s.read(v)
+                                    true
+                                }
+                                step.loose -> false
+                                else -> false
+                            }
+                        }.getOrDefault(false)
+                        if (settingApplied) applied++
+                        else if (step.loose) continue
+                    }
+                }
+
+                if (!explicitFalse && !mod.alwaysActive && !mod.enabled) {
+                    mod.setEnabled(true)
+                    applied++
+                }
             }
-            for ((k, v) in settingsObj.entrySet()) {
-                val s = resolveLegacySetting(mod, k, sExact, sNorm) ?: continue
-                if (savedSettings != null && savedSettings.has(s.name)) continue
-                if (applyLegacySetting(mod, s, v)) backfilled++
+        } finally {
+            bulkImporting = false
+        }
+
+        if (applied > 0) {
+            SubscribeWhile.changed()
+            HudEngine.invalidateAll()
+            if (persistToDisk) {
+                val prevLoaded = loaded
+                loaded = true
+                try {
+                    saveConfig()
+                } finally {
+                    loaded = prevLoaded
+                }
             }
         }
-        return backfilled
+        return applied
     }
 
     fun loadConfig() {
         val enabledViaTransition = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
         try {
-            if (!Files.isRegularFile(configFile)) {
-                val migrated = runCatching { importLegacyConfig(AdmMod.configDir) }.getOrDefault(0)
-                if (migrated > 0) {
-                    AdmMod.logger.info("Migrated {} legacy EC settings/states into ec-modules.json", migrated)
-                    for (mod in modulesList) {
-                        if (mod.enabled) enabledViaTransition.add(mod)
-                    }
-                }
-            } else {
+            if (Files.isRegularFile(configFile)) {
                 val root = runCatching {
                     val text = Files.readString(configFile)
                     if (text.isBlank()) null else {
@@ -802,17 +856,6 @@ object ModuleManager {
                                     if (on) enabledViaTransition.add(mod)
                                 }
                             }
-                        }
-                    }
-                    val backfilled = runCatching { backfillMissingFromLegacy(root, AdmMod.configDir) }.getOrDefault(0)
-                    if (backfilled > 0) {
-                        AdmMod.logger.info("Backfilled {} missing EC setting(s) from legacy config", backfilled)
-                        val prevLoaded = loaded
-                        loaded = true
-                        try {
-                            saveConfig()
-                        } finally {
-                            loaded = prevLoaded
                         }
                     }
                 }

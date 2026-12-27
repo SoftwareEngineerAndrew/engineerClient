@@ -20,6 +20,7 @@ import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
 import java.util.IdentityHashMap
 
+// Visual style credit: "Noam" enchant color scheme inspired by NoammAddons by Noamm9 (github.com/Noamm9/NoammAddons); "Devonian" chroma scheme inspired by Devonian by Synnerz (github.com/Synnerz/devonian). Clean-room implementation.
 object EnchantColors : Module(
     name = "Enchant Colors",
     category = Category.SKYBLOCK,

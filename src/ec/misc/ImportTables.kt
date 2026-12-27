@@ -5,27 +5,38 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
 
-// Other mods' settings -> EC equivalents. No game classes: ModTakeover reads before game load.
+// Read-only mapping tables from other mods' config files to EC equivalents.
+// Only invoked on explicit user import requests; never writes or modifies source files.
 object ImportTables {
-    // ModTakeover's copies of other mods' configs (under config); PENDING exists until imported.
-    const val IMPORTED = "engineerclient/imported"
-    const val PENDING = "pending"
-
-    // "Module" enables module; "Module>Setting" also enables that switch/HUD.
+    // "Module" enables module; "Module>Setting" also enables/sets that setting.
     internal class Odin(val to: String, val renames: Map<String, String> = emptyMap())
 
-    // loose: skip if module lacks the setting.
-    internal class Step(val to: String, val value: JsonElement? = null, val loose: Boolean = false)
+    // loose: skip if module lacks the setting or the value type does not apply.
+    data class Step(val to: String, val value: JsonElement? = null, val loose: Boolean = false)
 
     // EC module = several Odin modules as switches; ones off in Odin stay off.
     private val PARTS = mapOf("LD WD Pet Keybinds" to listOf("Wardrobe Keybinds", "Loadout Keybinds", "Pet Keybinds"))
 
-    internal fun plan(dir: File): List<Step> {
+    fun odinConfigFile(configDir: Path): Path? =
+        listOf(
+            configDir.resolve("odin/odin-config.json"),
+            configDir.resolve("OdinClient/odin-config.json"),
+        ).firstOrNull { Files.isRegularFile(it) }
+
+    fun devonianConfigFile(configDir: Path): Path? =
+        configDir.resolve("devonianConfig.json").takeIf { Files.isRegularFile(it) }
+
+    fun bladeConfigFile(configDir: Path): Path? =
+        configDir.resolve("blade-addons.json").takeIf { Files.isRegularFile(it) }
+
+    fun planOdin(configDir: Path): List<Step> {
+        val file = odinConfigFile(configDir) ?: return emptyList()
         val steps = ArrayList<Step>()
         val odinOn = HashSet<String>()
-        (read(File(dir, "odin-config.json")) as? JsonArray)?.forEach { e ->
+        (read(file) as? JsonArray)?.forEach { e ->
             val m = e as? JsonObject ?: return@forEach
             val name = (m["name"] as? JsonPrimitive)?.asString ?: return@forEach
             if (!isTrue(m["enabled"])) return@forEach
@@ -40,18 +51,40 @@ object ImportTables {
                 else if (value is JsonPrimitive && value.isString && value.asString.startsWith("key.")) steps += Step(to, value, loose = true)
             }
         }
-        for ((module, parts) in PARTS) if (parts.any { it in odinOn }) for (p in parts) if (p !in odinOn) steps += Step("$module>$p", JsonPrimitive(false))
-        ((read(File(dir, "devonianConfig.json")) as? JsonObject)?.get("config") as? JsonObject)?.let { c -> DEVONIAN.forEach { (k, to) -> if (isTrue(c[k])) steps += Step(to) } }
-        (read(File(dir, "blade-addons.json")) as? JsonObject)?.let { c ->
+        for ((module, parts) in PARTS) {
+            if (parts.any { it in odinOn }) {
+                for (p in parts) if (p !in odinOn) steps += Step("$module>$p", JsonPrimitive(false))
+            }
+        }
+        return steps
+    }
+
+    fun planDevonian(configDir: Path): List<Step> {
+        val file = devonianConfigFile(configDir) ?: return emptyList()
+        val steps = ArrayList<Step>()
+        ((read(file) as? JsonObject)?.get("config") as? JsonObject)?.let { c ->
+            DEVONIAN.forEach { (k, to) -> if (isTrue(c[k])) steps += Step(to) }
+        }
+        return steps
+    }
+
+    fun planBlade(configDir: Path): List<Step> {
+        val file = bladeConfigFile(configDir) ?: return emptyList()
+        val steps = ArrayList<Step>()
+        (read(file) as? JsonObject)?.let { c ->
             BLADE.forEach { (k, to) -> if (isTrue(c[k])) steps += Step(to) }
-            if (isTrue(c["inDeathTicks"])) steps += Step("Tick Timers>Goldor Count", JsonPrimitive(if (isTrue(c["makeGoldorTickUp"])) "UP" else "DOWN"))
+            if (isTrue(c["inDeathTicks"])) {
+                steps += Step("Tick Timers>Goldor Count", JsonPrimitive(if (isTrue(c["makeGoldorTickUp"])) "UP" else "DOWN"))
+            }
         }
         return steps
     }
 
     private fun isTrue(v: JsonElement?) = v is JsonPrimitive && v.isBoolean && v.asBoolean
 
-    private fun read(file: File): JsonElement? = try { if (file.isFile) JsonParser.parseString(file.readText()) else null } catch (t: Throwable) { null }
+    private fun read(file: Path): JsonElement? =
+        try { if (Files.isRegularFile(file)) JsonParser.parseString(Files.readString(file)) else null }
+        catch (_: Throwable) { null }
 
     internal val ODIN = mapOf(
         "Simon Says" to Odin("Devices>Enable Simon Says"),

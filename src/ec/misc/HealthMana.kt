@@ -37,13 +37,13 @@ object HealthMana {
     private val healthBar = hudSetting("Health Bar HUD", "Your health as a filled bar, in ADM's Player Display Health Color.", true, 434, 501, 1.6f) { example ->
         val (current, max) = when {
             example -> 3000 to 4000
-            !LocationUtils.isInSkyblock || ActionBarListener.maxHealth == 0 -> return@hudSetting 0 to 0
+            !adm.ec.features.player.PlayerDisplay.inSkyblockContext() || ActionBarListener.maxHealth == 0 -> return@hudSetting 0 to 0
             aboveThreshold(ActionBarListener.currentHealth, ActionBarListener.maxHealth) -> return@hudSetting 0 to 0
             else -> ActionBarListener.currentHealth to ActionBarListener.maxHealth
         }
         statBar(current, max, playerDisplayColor("Health Color", Colors.MINECRAFT_RED), healthBarWidth.value, healthBarHeight.value)
     }.withStateHash {
-        if (!LocationUtils.isInSkyblock || ActionBarListener.maxHealth == 0 || aboveThreshold(ActionBarListener.currentHealth, ActionBarListener.maxHealth)) 0L
+        if (!adm.ec.features.player.PlayerDisplay.inSkyblockContext() || ActionBarListener.maxHealth == 0 || aboveThreshold(ActionBarListener.currentHealth, ActionBarListener.maxHealth)) 0L
         else {
             var h = com.engineerclient.hud.EngineerHudCache.mix(ActionBarListener.currentHealth.toLong(), ActionBarListener.maxHealth)
             h = com.engineerclient.hud.EngineerHudCache.mix(h, playerDisplayColor("Health Color", Colors.MINECRAFT_RED).rgba)
@@ -57,13 +57,13 @@ object HealthMana {
     private val manaBar = hudSetting("Mana Bar HUD", "Your mana as a filled bar, in ADM's Player Display Mana Color.", true, 434, 480, 1.6f) { example ->
         val (current, max) = when {
             example -> 2000 to 20000
-            !LocationUtils.isInSkyblock || ActionBarListener.maxMana == 0 -> return@hudSetting 0 to 0
+            !adm.ec.features.player.PlayerDisplay.inSkyblockContext() || ActionBarListener.maxMana == 0 -> return@hudSetting 0 to 0
             aboveThreshold(ActionBarListener.currentMana, ActionBarListener.maxMana) -> return@hudSetting 0 to 0
             else -> ActionBarListener.currentMana to ActionBarListener.maxMana
         }
         statBar(current, max, playerDisplayColor("Mana Color", Colors.MINECRAFT_AQUA), manaBarWidth.value, manaBarHeight.value)
     }.withStateHash {
-        if (!LocationUtils.isInSkyblock || ActionBarListener.maxMana == 0 || aboveThreshold(ActionBarListener.currentMana, ActionBarListener.maxMana)) 0L
+        if (!adm.ec.features.player.PlayerDisplay.inSkyblockContext() || ActionBarListener.maxMana == 0 || aboveThreshold(ActionBarListener.currentMana, ActionBarListener.maxMana)) 0L
         else {
             var h = com.engineerclient.hud.EngineerHudCache.mix(ActionBarListener.currentMana.toLong(), ActionBarListener.maxMana)
             h = com.engineerclient.hud.EngineerHudCache.mix(h, playerDisplayColor("Mana Color", Colors.MINECRAFT_AQUA).rgba)
@@ -74,20 +74,41 @@ object HealthMana {
     private val manaBarWidth = NumberSetting("Mana Bar Width", 60, 20..200, 5, desc = "Width of the mana bar.").withDependency { dropdown.value }
     private val manaBarHeight = NumberSetting("Mana Bar Height", 8, 2..30, 1, desc = "Height of the mana bar.").withDependency { dropdown.value }
 
+    private var installed = false
+
     fun install() {
-        healthBar.value.enabled = false; manaBar.value.enabled = false
-        // Note: adm.ec.features.impl.skyblock.PlayerDisplay is a stub object, not a Module (no registerSetting/enabled/settings).
+        if (installed) return
+        installed = true
+        healthBar.value.enabled = false
+        manaBar.value.enabled = false
+        for (s in listOf(dropdown, hideUnlessLowSetting, thresholdSetting, healthBar, healthBarWidth, healthBarHeight, manaBar, manaBarWidth, manaBarHeight)) {
+            PlayerDisplay.registerSetting(s)
+        }
     }
 
+    fun hidesHealth(): Boolean =
+        PlayerDisplay.enabled && hideUnlessLow && aboveThreshold(ActionBarListener.currentHealth, ActionBarListener.maxHealth)
+
+    fun hidesMana(): Boolean =
+        PlayerDisplay.enabled && hideUnlessLow && aboveThreshold(ActionBarListener.currentMana, ActionBarListener.maxMana)
+
     // read by CoreHuds for every ADM HUD element; only Health/Mana HUD ever skipped
-    fun hidesCoreHud(hud: HudElement): Boolean = false
+    fun hidesCoreHud(hud: HudElement): Boolean {
+        if (!PlayerDisplay.enabled || !hideUnlessLow) return false
+        return when {
+            hud === (PlayerDisplay.settings.firstOrNull { it.name == "Health HUD" } as? HUDSetting)?.value -> hidesHealth()
+            hud === (PlayerDisplay.settings.firstOrNull { it.name == "Mana HUD" } as? HUDSetting)?.value -> hidesMana()
+            else -> false
+        }
+    }
 
     internal fun hideThresholdHash(): Int = if (hideUnlessLow) (threshold shl 1) or 1 else 0
 
     private fun aboveThreshold(current: Int, max: Int): Boolean =
         hideUnlessLow && max > 0 && current.toFloat() / max >= threshold / 100f
 
-    private fun playerDisplayColor(name: String, fallback: Color): Color = fallback
+    private fun playerDisplayColor(name: String, fallback: Color): Color =
+        (PlayerDisplay.settings.firstOrNull { it.name.equals(name, ignoreCase = true) } as? ColorSetting)?.value ?: fallback
 
     private fun GuiGraphicsExtractor.statBar(current: Int, max: Int, color: Color, width: Int, height: Int): Pair<Int, Int> {
         val pct = if (max <= 0) 0f else (current.toFloat() / max).coerceIn(0f, 1f)

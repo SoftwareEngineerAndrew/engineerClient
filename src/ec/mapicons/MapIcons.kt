@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.resources.Identifier
 
 // ADM Dungeon Map reads these before drawing checkmarks/"?"; LCM Style checkmarks + Room Prediction "?" are drawn here w/ same settings.
+// Visual style credit: Checkmark and question-mark icon looks inspired by Odin by odtheking (github.com/odtheking/Odin) and dtMap (DTM / LCM Style) by rice.who (ricedotwho, github.com/ricedotwho/dtMap). Clean-room implementation.
 object MapIcons {
     private val checkmarks = BooleanSetting("Show Checkmarks", true,
         desc = "The check marks on rooms (green, white, the red cross for a failed puzzle), in ADM's look and LCM Style. Added by engineerClient.")

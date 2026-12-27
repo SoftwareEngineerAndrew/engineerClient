@@ -34,6 +34,7 @@ object Core {
 
     // Lockstep mirror of TextLog tables for the current log segment (reset on every dungeon entry).
     private val chatHistory = ArrayList<String>()
+    fun chatLine(id: Int): String? = chatHistory.getOrNull(id)
     private class TeamText(var pref: String = "", var suff: String = "", var addPref: String = "", var addSuff: String = "")
     private val teams = ArrayList<TeamText>()
     private val bosses = ArrayList<String>()

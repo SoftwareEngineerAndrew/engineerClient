@@ -68,6 +68,47 @@ object ItemWorth {
     @Volatile private var priceVersion = 0
 
     // Fetched only while something asks, at most every REFRESH_MS.
+    fun ensurePricesFresh() = ensureFresh(always = true)
+
+    suspend fun forceRefresh(): Boolean {
+        if (fetching) return lbin.isNotEmpty() || bazaarSell.isNotEmpty()
+        fetching = true
+        return try {
+            lastFetch = 0L
+            refresh()
+            lbin.isNotEmpty() || bazaarSell.isNotEmpty()
+        } finally {
+            lastFetch = System.currentTimeMillis()
+            fetching = false
+            priceVersion++
+            runCatching {
+                if (!io.github.aeterna.gui.GuiWaveStats.tooltipContributors) io.github.aeterna.gui.TooltipCache.bumpEpoch()
+            }
+        }
+    }
+
+    internal fun setTestPrices(
+        lbinMap: Map<String, Double> = emptyMap(),
+        bazaarMap: Map<String, Double> = emptyMap(),
+        itemsByName: Map<String, String> = emptyMap(),
+    ) {
+        lbin = lbinMap
+        bazaarSell = bazaarMap
+        idsByName = itemsByName
+        lastFetch = System.currentTimeMillis()
+        priceVersion++
+    }
+
+    internal fun clearTestPrices() {
+        lbin = emptyMap()
+        bazaarBuy = emptyMap()
+        bazaarSell = emptyMap()
+        npcSell = emptyMap()
+        idsByName = emptyMap()
+        lastFetch = 0L
+        priceVersion++
+    }
+
     private fun ensureFresh(always: Boolean = false) {
         if (fetching || System.currentTimeMillis() - lastFetch < REFRESH_MS) return
         if (!always && !Croesus.enabled || !LocationUtils.isInSkyblock) return
@@ -190,15 +231,44 @@ object ItemWorth {
 
     private fun bookPrice(stack: ItemStack): Double? {
         val enchants = stack.customData.getCompoundOrEmpty("enchantments")
+        if (enchants.size() == 0) return null
         var total = 0.0
-        for (name in enchants.keySet()) total += price("ENCHANTMENT_${name.uppercase(Locale.ROOT)}_${enchants.getInt(name).orElse(0)}") ?: return null
-        return total.takeIf { enchants.size() > 0 }
+        for (name in enchants.keySet()) {
+            val lvl = enchants.getInt(name).orElse(0)
+            val upper = name.uppercase(Locale.ROOT)
+            total += price("ENCHANTMENT_${upper}_$lvl") ?: lbin["$upper;$lvl"] ?: return null
+        }
+        return total
     }
 
-    // By pet type + tier, e.g. SPIRIT, LEGENDARY.
+    fun bookPriceByName(enchantName: String, level: Int, isUltimate: Boolean): Double? {
+        ensureFresh()
+        val upper = enchantName.trim().uppercase(Locale.ROOT).replace(' ', '_')
+        val prefix = if (isUltimate && !upper.startsWith("ULTIMATE_")) "ULTIMATE_" else ""
+        val key = "$prefix$upper"
+        return price("ENCHANTMENT_${key}_$level")
+            ?: lbin["$key;$level"]
+            ?: price("ENCHANTMENT_${upper}_$level")
+            ?: lbin["$upper;$level"]
+    }
+
+    private val PET_TIER_INDEX = mapOf(
+        "COMMON" to 0,
+        "UNCOMMON" to 1,
+        "RARE" to 2,
+        "EPIC" to 3,
+        "LEGENDARY" to 4,
+        "MYTHIC" to 5,
+    )
+
+    // By pet type + tier, e.g. SPIRIT, LEGENDARY. Checks both legacy and Moulberry lowestbin format.
     fun petPrice(type: String, tier: String): Double? {
         ensureFresh()
-        return lbin["PET-$type-$tier"]
+        val t = type.trim().uppercase(Locale.ROOT).replace(' ', '_')
+        val r = tier.trim().uppercase(Locale.ROOT)
+        lbin["PET-$t-$r"]?.let { return it }
+        val idx = PET_TIER_INDEX[r] ?: return null
+        return lbin["$t;$idx"]
     }
 
     fun petPrice(stack: ItemStack): Double? {

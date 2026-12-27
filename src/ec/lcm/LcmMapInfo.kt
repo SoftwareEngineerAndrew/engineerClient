@@ -16,6 +16,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 // Clear Info Map Info HUD: secrets found/needed for 300/total, unknown secrets, score, missing bonus (deaths, Mimic, Prince, bats, crypts); 1 line under map if fits else 2.
+// Visual style credit: Map Info HUD layout inspired by dtMap (DTM) by rice.who (ricedotwho, github.com/ricedotwho/dtMap) and Odin by odtheking (github.com/odtheking/Odin). Clean-room implementation.
 object LcmMapInfo {
 
     private val EXAMPLE = listOf("§b10§7-§e49§7-§c55     §a300", "§7D: §c1  §7M: §c✖  §7P: §c✖  §7B: §c✖  §c0§7/§a5")

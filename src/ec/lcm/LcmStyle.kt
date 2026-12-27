@@ -38,6 +38,7 @@ import net.minecraft.world.entity.player.PlayerSkin
 import java.util.IdentityHashMap
 
 // LCM look over ADM Dungeon Map's rooms/guesses/names.
+// Visual style credit: "LCM Style" map look inspired by dtMap (DTM) by rice.who (ricedotwho, github.com/ricedotwho/dtMap), overlaid on the dungeon map layout inspired by Odin by odtheking (github.com/odtheking/Odin). Clean-room implementation.
 object LcmStyle {
 
     private val style = BooleanSetting("LCM Style", false,

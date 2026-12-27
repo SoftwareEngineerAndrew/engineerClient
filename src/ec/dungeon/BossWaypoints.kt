@@ -229,22 +229,8 @@ object BossWaypoints {
 
     private fun load() {
         runCatching {
-            if (Files.exists(file)) {
-                gson.fromJson(Files.readString(file), Saved::class.java)?.waypoints?.let { waypoints += it; version.bump() }
-                return
-            }
-            // First run: import ADM waypoints (colours stored as 0..1 floats).
-            val legacy = dir.resolve("blade-addons-waypoints.json")
-            if (!Files.exists(legacy)) return
-            for (e in JsonParser.parseString(Files.readString(legacy)).asJsonObject.getAsJsonArray("waypoints")) {
-                val o = e.asJsonObject
-                fun f(k: String) = o.get(k).asDouble
-                fun c(k: String) = (o.get(k).asFloat * 255).toInt().coerceIn(0, 255)
-                val color = Color(c("r"), c("g"), c("b"), o.get("a").asFloat).hex
-                waypoints += Waypoint(f("x"), f("y"), f("z"), f("dx"), f("dy"), f("dz"), color, o.get("throughWall")?.asBoolean ?: false)
-                version.bump()
-            }
-            save()
+            if (!Files.exists(file)) return
+            gson.fromJson(Files.readString(file), Saved::class.java)?.waypoints?.let { waypoints += it; version.bump() }
         }.onFailure {
             EngineerClient.logger.error("[ec] Couldn't read boss waypoints", it)
             // Next save rewrites from what loaded: back up unreadable file.

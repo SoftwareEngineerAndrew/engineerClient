@@ -27,6 +27,8 @@ enum class Island(val displayName: String) {
     CrystalHollows("Crystal Hollows"),
     FarmingIsland("The Farming Islands"),
     ThePark("The Park"),
+    Galatea("Galatea"),
+    BackwaterBayou("Backwater Bayou"),
     Dungeon("Catacombs"),
     DungeonHub("Dungeon Hub"),
     Hub("Hub"),
@@ -67,7 +69,7 @@ object LocationUtils {
 
     val isOnHypixel: Boolean get() = Core.server.isNotEmpty()
     val isInSkyblock: Boolean
-        get() = simOverrideSkyblock ?: (Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true && currentArea != Island.Unknown)
+        get() = simOverrideSkyblock ?: (Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true)
     val lobbyId: String get() = Core.server
 
     fun isCurrentArea(vararg areas: Island): Boolean = currentArea in areas
@@ -89,6 +91,8 @@ object LocationUtils {
         "mineshaft" -> Island.Mineshaft
         "farming_1" -> Island.FarmingIsland
         "foraging_1" -> Island.ThePark
+        "foraging_2", "galatea" -> Island.Galatea
+        "fishing_1", "bayou", "backwater_bayou" -> Island.BackwaterBayou
         "rift" -> Island.Rift
         "dark_auction" -> Island.DarkAuction
         "winter" -> Island.JerryWorkshop
@@ -737,14 +741,460 @@ object DungeonUtils {
 val MORT_REGEX = Regex(".*")
 
 object ActionBarListener {
+    enum class Stat(val title: String) {
+        HEALTH("Health"),
+        DEFENSE("Defense"),
+        MANA("Mana"),
+        VITALITY("Vitality"),
+        SECRETS("Secrets"),
+        TRUE_DEFENSE("True Defense"),
+        ARMOR_STACKS("Armor Stacks"),
+        TERMINATOR("Terminator Stage"),
+        SKILL_XP("Skill XP"),
+        MANA_USE("Mana Use"),
+        ESSENCE("Essence"),
+        ABILITY("Ability Status"),
+        DRILL_FUEL("Drill Fuel"),
+        RIFT_TIME("Rift Time"),
+        WATER("Water"),
+        GECKO_COMBO("Gecko Combo"),
+        AURORA_RUNE("Aurora Rune"),
+        INVULNERABLE("Invulnerable"),
+        COOKIE_BITS("Cookie Bits"),
+        ZONE("Zone"),
+    }
+
+    data class Piece(val start: Int, val end: Int, val stat: Stat?)
+
+    private const val SHOWN_MS = 3000L
+    private const val SKYBLOCK_BAR_TTL_MS = 10_000L
+    private const val STACK_ICONS = "⁑ᝐ⚶Ѫ҉"
+    private val STATS = Stat.entries
+
+    private val HEALTH_GLYPHS = charArrayOf('\uE010', '❤')
+    private val MANA_GLYPHS = charArrayOf('\uE003', '✎')
+    private val OVERFLOW_GLYPHS = charArrayOf('\uE017', 'ʬ')
+    private val DEFENSE_GLYPHS = charArrayOf('\uE008', '❈')
+    private val VITALITY_GLYPHS = charArrayOf('\uE028', '♨')
+    private val TRUE_DEF_GLYPHS = charArrayOf('\uE027', '❂')
+    private val ZONE_GLYPHS = charArrayOf('\uE067', '⏣')
+
+    private val LEGACY_RGB = intArrayOf(
+        0x000000, 0x0000AA, 0x00AA00, 0x00AAAA,
+        0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
+        0x555555, 0x5555FF, 0x55FF55, 0x55FFFF,
+        0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
+    )
+    private const val LEGACY_CODES = "0123456789abcdef"
+
     @Volatile var currentHealth: Int = 0
+        internal set
     @Volatile var maxHealth: Int = 0
+        internal set
     @Volatile var currentMana: Int = 0
+        internal set
     @Volatile var maxMana: Int = 0
+        internal set
     @Volatile var currentDefense: Int = 0
+        internal set
     @Volatile var overflowMana: Int = 0
+        internal set
+    @Volatile var currentSpeed: Int = 0
+        internal set
+    @Volatile var effectiveHP: Int = 0
+        internal set
+    @Volatile var currentVitality: Int = 0
+        internal set
+    @Volatile var maxVitality: Int = 0
+        internal set
+    @Volatile var isVitalityShown: Boolean = false
+        internal set
+    @Volatile var trueDefense: Int = 0
+        internal set
+    @Volatile var armorStacks: Int = 0
+        internal set
     @Volatile var currentStack: Int = 0
+        internal set
+    @Volatile var terminatorStage: Int = 0
+        internal set
+    @Volatile var secretsFound: Int = 0
+        internal set
+    @Volatile var secretsTotal: Int = 0
+        internal set
     @Volatile var lastLine: String = ""
+        internal set
+    @Volatile var lastSkyblockBarMs: Long = 0L
+        internal set
+    @Volatile var version: Int = 0
+        internal set
+
+    private val texts = arrayOfNulls<String>(STATS.size)
+    private val seenAt = LongArray(STATS.size)
+    @Volatile private var lastPieces: List<Piece> = emptyList()
+    @Volatile private var lastPlain: String = ""
+
+    fun text(stat: Stat): String? = texts[stat.ordinal]
+
+    fun shown(stat: Stat, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val idx = stat.ordinal
+        return texts[idx] != null && nowMs - seenAt[idx] < SHOWN_MS
+    }
+
+    fun hasRecentSkyblockBar(nowMs: Long = System.currentTimeMillis()): Boolean =
+        lastSkyblockBarMs > 0L && nowMs - lastSkyblockBarMs < SKYBLOCK_BAR_TTL_MS
+
+    fun reset() {
+        currentHealth = 0
+        maxHealth = 0
+        currentMana = 0
+        maxMana = 0
+        currentDefense = 0
+        overflowMana = 0
+        currentSpeed = 0
+        effectiveHP = 0
+        currentVitality = 0
+        maxVitality = 0
+        isVitalityShown = false
+        trueDefense = 0
+        armorStacks = 0
+        currentStack = 0
+        terminatorStage = 0
+        secretsFound = 0
+        secretsTotal = 0
+        lastLine = ""
+        lastSkyblockBarMs = 0L
+        texts.fill(null)
+        seenAt.fill(0L)
+        lastPieces = emptyList()
+        lastPlain = ""
+        version++
+    }
+
+    fun onWorldLoad() {
+        seenAt.fill(0L)
+        texts.fill(null)
+        isVitalityShown = false
+        lastPieces = emptyList()
+        lastPlain = ""
+        version++
+    }
+
+    fun updateSpeedFromPlayer(mc: net.minecraft.client.Minecraft) {
+        val p = mc.player ?: return
+        val attr = p.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)
+        val raw = (attr?.baseValue ?: p.abilities.walkingSpeed.toDouble()) * 1000.0
+        val next = kotlin.math.round(raw).toInt().coerceAtLeast(0)
+        if (next != currentSpeed) {
+            currentSpeed = next
+            version++
+        }
+    }
+
+    fun parseComponent(message: net.minecraft.network.chat.Component, nowMs: Long = System.currentTimeMillis()) {
+        val plainSb = StringBuilder()
+        val styledSb = StringBuilder()
+        message.visit({ style, part ->
+            if (part.isNotEmpty()) {
+                plainSb.append(part)
+                appendStyleCodes(styledSb, style)
+                styledSb.append(part)
+            }
+            java.util.Optional.empty<Unit>()
+        }, net.minecraft.network.chat.Style.EMPTY)
+        val plain = plainSb.toString().noControlCodes
+        if (plain.isEmpty()) return
+        val styled = styledSb.toString()
+        parsePlain(plain, styled, nowMs)
+    }
+
+    fun parsePlain(plain: String, styled: String = plain, nowMs: Long = System.currentTimeMillis()) {
+        if (plain.isEmpty()) return
+        val prevHp = currentHealth
+        val prevMaxHp = maxHealth
+        val prevMana = currentMana
+        val prevMaxMana = maxMana
+        val prevDef = currentDefense
+        val prevOv = overflowMana
+        val prevVit = currentVitality
+        val prevMaxVit = maxVitality
+        val prevVitShown = isVitalityShown
+        val prevTrueDef = trueDefense
+        val prevStacks = armorStacks
+        val prevTerm = terminatorStage
+        val prevSecF = secretsFound
+        val prevSecT = secretsTotal
+
+        val pieces = splitPieces(plain)
+        val styledPieces = if (styled === plain || styled.noControlCodes == plain) {
+            if (styled === plain) pieces else splitPieces(styled)
+        } else {
+            emptyList()
+        }
+        val cleanStyledOk = styledPieces.size == pieces.size
+
+        var sawMana = false
+        var sawOverflow = false
+        var sawVitality = false
+        var sawSkyblock = false
+        var anyTextChanged = false
+        val newPieces = ArrayList<Piece>(pieces.size)
+
+        for (idx in pieces.indices) {
+            val (start, end) = pieces[idx]
+            val segPlain = plain.substring(start, end).trim()
+            if (segPlain.isEmpty()) {
+                newPieces += Piece(start, end, null)
+                continue
+            }
+            val stat = classify(segPlain)
+            newPieces += Piece(start, end, stat)
+            if (stat == null) continue
+
+            if (stat == Stat.HEALTH || stat == Stat.MANA || stat == Stat.DEFENSE || stat == Stat.VITALITY || stat == Stat.SECRETS) {
+                sawSkyblock = true
+            }
+            seenAt[stat.ordinal] = nowMs
+            val displayRaw = if (cleanStyledOk) {
+                val (ss, se) = styledPieces[idx]
+                styled.substring(ss, se).trim()
+            } else {
+                segPlain
+            }
+            if (texts[stat.ordinal] != displayRaw) {
+                texts[stat.ordinal] = displayRaw
+                anyTextChanged = true
+            }
+
+            when (stat) {
+                Stat.HEALTH -> {
+                    val slash = segPlain.indexOf('/')
+                    if (slash >= 0) {
+                        val cur = parseIntAt(segPlain, 0)
+                        val max = parseIntAt(segPlain, slash + 1)
+                        if (cur >= 0) currentHealth = cur
+                        if (max >= 0) maxHealth = max
+                    }
+                }
+                Stat.MANA -> {
+                    val manaIdx = indexOfAny(segPlain, MANA_GLYPHS)
+                    if (manaIdx >= 0) {
+                        sawMana = true
+                        val slash = segPlain.indexOf('/')
+                        if (slash in 0 until manaIdx) {
+                            val cur = parseIntAt(segPlain, 0)
+                            val max = parseIntAt(segPlain, slash + 1)
+                            if (cur >= 0) currentMana = cur
+                            if (max >= 0) maxMana = max
+                        }
+                    }
+                    val ovIdx = indexOfAny(segPlain, OVERFLOW_GLYPHS)
+                    if (ovIdx >= 0) {
+                        sawOverflow = true
+                        val ovStart = findNumberStartBefore(segPlain, ovIdx)
+                        val ov = if (ovStart >= 0) parseIntAt(segPlain, ovStart) else -1
+                        if (ov >= 0) overflowMana = ov
+                    }
+                }
+                Stat.DEFENSE -> {
+                    val v = parseIntAt(segPlain, 0)
+                    if (v >= 0) currentDefense = v
+                }
+                Stat.VITALITY -> {
+                    sawVitality = true
+                    val slash = segPlain.indexOf('/')
+                    if (slash >= 0) {
+                        val cur = parseIntAt(segPlain, 0)
+                        val max = parseIntAt(segPlain, slash + 1)
+                        if (cur >= 0) currentVitality = cur
+                        if (max >= 0) maxVitality = max
+                    } else {
+                        val v = parseIntAt(segPlain, 0)
+                        if (v >= 0) {
+                            currentVitality = v
+                            maxVitality = v
+                        }
+                    }
+                }
+                Stat.SECRETS -> {
+                    val slash = segPlain.indexOf('/')
+                    if (slash >= 0) {
+                        val f = parseIntAt(segPlain, 0)
+                        val t = parseIntAt(segPlain, slash + 1)
+                        if (f >= 0) secretsFound = f
+                        if (t >= 0) secretsTotal = t
+                    }
+                }
+                Stat.TRUE_DEFENSE -> {
+                    val v = parseIntAt(segPlain, 0)
+                    if (v >= 0) trueDefense = v
+                }
+                Stat.ARMOR_STACKS -> {
+                    val v = parseIntAt(segPlain, 0)
+                    if (v >= 0) {
+                        armorStacks = v
+                        currentStack = v
+                    }
+                }
+                Stat.TERMINATOR -> {
+                    if (segPlain.length >= 2) terminatorStage = segPlain[1] - '0'
+                }
+                else -> {}
+            }
+        }
+
+        if (sawMana && !sawOverflow) overflowMana = 0
+        if (sawSkyblock) {
+            lastSkyblockBarMs = nowMs
+            isVitalityShown = sawVitality
+            lastLine = plain
+        }
+        lastPlain = plain
+        lastPieces = newPieces
+
+        val nextEhp = if (maxHealth > 0) kotlin.math.round(currentHealth * (1.0 + currentDefense / 100.0)).toInt() else 0
+        val prevEhp = effectiveHP
+        effectiveHP = nextEhp
+
+        if (anyTextChanged || prevHp != currentHealth || prevMaxHp != maxHealth ||
+            prevMana != currentMana || prevMaxMana != maxMana || prevDef != currentDefense ||
+            prevOv != overflowMana || prevVit != currentVitality || prevMaxVit != maxVitality ||
+            prevVitShown != isVitalityShown || prevTrueDef != trueDefense || prevStacks != armorStacks ||
+            prevTerm != terminatorStage || prevSecF != secretsFound || prevSecT != secretsTotal ||
+            prevEhp != effectiveHP
+        ) {
+            version++
+        }
+    }
+
+    fun extraStatRanges(plain: String, extraHideMask: Int): List<IntRange> {
+        if (extraHideMask == 0) return emptyList()
+        val pieces = if (plain == lastPlain) lastPieces else splitPieces(plain).map { (s, e) ->
+            val seg = plain.substring(s, e).trim()
+            Piece(s, e, if (seg.isEmpty()) null else classify(seg))
+        }
+        val out = ArrayList<IntRange>()
+        for (p in pieces) {
+            val st = p.stat ?: continue
+            if (st < Stat.SECRETS) continue
+            if ((extraHideMask and (1 shl st.ordinal)) != 0 && p.end > p.start) {
+                out += p.start until p.end
+            }
+        }
+        return out
+    }
+
+    private fun splitPieces(s: String): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>(8)
+        val n = s.length
+        var start = 0
+        var i = 0
+        while (i < n) {
+            if (s[i] == ' ' && i + 1 < n && s[i + 1] == ' ') {
+                if (i > start) out += start to i
+                while (i < n && s[i] == ' ') i++
+                start = i
+            } else {
+                i++
+            }
+        }
+        if (start < n) out += start to n
+        return out
+    }
+
+    private fun classify(p: String): Stat? {
+        if (p.isEmpty()) return null
+        val last = p[p.lastIndex]
+        return when {
+            indexOfAny(p, HEALTH_GLYPHS) >= 0 -> Stat.HEALTH
+            indexOfAny(p, MANA_GLYPHS) >= 0 || indexOfAny(p, OVERFLOW_GLYPHS) >= 0 -> Stat.MANA
+            indexOfAny(p, DEFENSE_GLYPHS) >= 0 -> Stat.DEFENSE
+            indexOfAny(p, VITALITY_GLYPHS) >= 0 -> Stat.VITALITY
+            indexOfAny(p, TRUE_DEF_GLYPHS) >= 0 -> Stat.TRUE_DEFENSE
+            p.endsWith(" Secrets") -> Stat.SECRETS
+            STACK_ICONS.indexOf(last) >= 0 -> Stat.ARMOR_STACKS
+            p == "T1" || p == "T2" || p == "T3!" -> Stat.TERMINATOR
+            p.startsWith("CASTING") || p == "CANCELLED" || p.startsWith("NOT ENOUGH ") -> Stat.ABILITY
+            p[0] == '+' && p.endsWith(" Essence") -> Stat.ESSENCE
+            p.endsWith(" Bits from Cookie Buff!") -> Stat.COOKIE_BITS
+            p[0] == '-' && last == ')' && p.contains(" Mana (") -> Stat.MANA_USE
+            p[0] == '+' && last == ')' -> Stat.SKILL_XP
+            p.endsWith(" Drill Fuel") -> Stat.DRILL_FUEL
+            p.endsWith(" Left") -> Stat.RIFT_TIME
+            p.endsWith(" Water") -> Stat.WATER
+            p[0] == '[' && last == ']' -> Stat.GECKO_COMBO
+            p == "Defender" || p == "Virtuoso" || p == "Mediator" -> Stat.AURORA_RUNE
+            p.endsWith("INVULNERABLE") -> Stat.INVULNERABLE
+            p[0] == ZONE_GLYPHS[0] || p[0] == ZONE_GLYPHS[1] -> Stat.ZONE
+            else -> null
+        }
+    }
+
+    private fun indexOfAny(s: String, chars: CharArray): Int {
+        for (i in s.indices) {
+            val c = s[i]
+            for (g in chars) if (c == g) return i
+        }
+        return -1
+    }
+
+    private fun findNumberStartBefore(s: String, iconIdx: Int): Int {
+        var i = iconIdx - 1
+        while (i >= 0 && s[i] == ' ') i--
+        val end = i
+        while (i >= 0 && (s[i] in '0'..'9' || s[i] == ',')) i--
+        return if (end > i) i + 1 else -1
+    }
+
+    private fun parseIntAt(s: String, from: Int): Int {
+        var i = from
+        while (i < s.length && (s[i] == ' ' || s[i] == '+')) i++
+        var v = 0L
+        var any = false
+        while (i < s.length) {
+            val c = s[i]
+            if (c in '0'..'9') {
+                if (v < Int.MAX_VALUE) v = v * 10L + (c - '0')
+                any = true
+            } else if (c != ',') {
+                break
+            }
+            i++
+        }
+        return if (any) v.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
+    }
+
+    private fun appendStyleCodes(sb: StringBuilder, style: net.minecraft.network.chat.Style) {
+        val tc = style.color
+        if (tc != null) {
+            val code = nearestLegacyCode(tc.value)
+            sb.append('§').append(code)
+        }
+        if (style.isBold) sb.append("§l")
+        if (style.isItalic) sb.append("§o")
+        if (style.isUnderlined) sb.append("§n")
+        if (style.isStrikethrough) sb.append("§m")
+    }
+
+    private fun nearestLegacyCode(rgb: Int): Char {
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        var best = 15
+        var bestDist = Int.MAX_VALUE
+        for (i in LEGACY_RGB.indices) {
+            val c = LEGACY_RGB[i]
+            val dr = r - ((c shr 16) and 0xFF)
+            val dg = g - ((c shr 8) and 0xFF)
+            val db = b - (c and 0xFF)
+            val d = dr * dr + dg * dg + db * db
+            if (d < bestDist) {
+                bestDist = d
+                best = i
+                if (d == 0) break
+            }
+        }
+        return LEGACY_CODES[best]
+    }
 }
 
 // --- PartyUtils ---

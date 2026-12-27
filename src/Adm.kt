@@ -25,7 +25,9 @@ import adm.features.waypoints.Waypoints
 import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import adm.kit.Bus
 import adm.kit.Feature
 import adm.kit.HudEngine
@@ -81,11 +83,12 @@ object Adm : ClientModInitializer {
 
     override fun onInitializeClient() {
         FastLaunch.markInit()
-        val firstRun = !java.nio.file.Files.isRegularFile(Settings.configDir.resolve("adm.json"))
         Settings.load(features)
         Themes.applyTheme()
         runCatching { adm.ec.core.EngineerClientModules.registerAll() }
             .onFailure { adm.ec.AdmMod.logger.warn("EngineerClientModules register failed", it) }
+        runCatching { com.engineerclient.misc.HealthMana.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("HealthMana install failed", it) }
         runCatching {
             val admFile = Settings.configDir.resolve("adm.json")
             if (java.nio.file.Files.isRegularFile(admFile)) {
@@ -175,10 +178,6 @@ object Adm : ClientModInitializer {
         runCatching { adm.ec.features.dungeon.DungeonWaypoints.loadWaypoints() }
             .onFailure { adm.ec.AdmMod.logger.warn("DungeonWaypoints load failed", it) }
         adm.ec.features.ModuleManager.loadConfig()
-        if (firstRun) {
-            runCatching { ImportFeature.importIfFirstRun() }
-                .onFailure { adm.ec.AdmMod.logger.warn("Legacy config import failed on startup", it) }
-        }
         runCatching { io.github.aeterna.Aeterna.initFromEngineerClient() }
             .onFailure { adm.ec.AdmMod.logger.warn("Aeterna init failed", it) }
         runCatching { com.engineerclient.performance.AeternaModule.installEngineSync() }
@@ -199,6 +198,8 @@ object Adm : ClientModInitializer {
             .onFailure { adm.ec.AdmMod.logger.warn("BossWaypoints init failed", it) }
         runCatching { com.engineerclient.misc.UpdateCheck.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("UpdateCheck install failed", it) }
+        runCatching { com.engineerclient.misc.ModConflicts.install() }
+            .onFailure { adm.ec.AdmMod.logger.warn("ModConflicts install failed", it) }
         runCatching { com.engineerclient.skyblock.RunsLogger.install() }
             .onFailure { adm.ec.AdmMod.logger.warn("RunsLogger install failed", it) }
         adm.kit.WorldRender.register(ecRenderBridge) { ctx ->
@@ -230,11 +231,7 @@ object Adm : ClientModInitializer {
                     .then(literal("hud").executes { openHud = true; 1 })
                     .then(literal("launch").executes { FastLaunch.report(); 1 })
                     .then(literal("config").executes { ImportFeature.reportConfigPath(); 1 })
-                    .then(literal("import").executes {
-                        val n = ImportFeature.importLegacyConfig()
-                        adm.kit.Alert.chat("Imported §e$n §fsettings from previous config.")
-                        1
-                    })
+                    .then(buildImportCommand())
                     .then(
                         literal("perf")
                             .executes {
@@ -278,6 +275,8 @@ object Adm : ClientModInitializer {
                     literal(name)
                         .executes { open = true; 1 }
                         .then(literal("hud").executes { openHud = true; 1 })
+                        .then(literal("config").executes { ImportFeature.reportConfigPath(); 1 })
+                        .then(buildImportCommand())
                 )
             }
             d.register(
@@ -371,5 +370,34 @@ object Adm : ClientModInitializer {
                 FastReload.renderProgressBar(g, true)
             }
         }
+    }
+
+    private fun buildImportCommand(): LiteralArgumentBuilder<FabricClientCommandSource> {
+        fun runFor(src: ImportFeature.Source): Int {
+            if (!ImportFeature.isAvailable(src)) {
+                adm.kit.Alert.chat("No ${src.label} config found in §7${Settings.configDir}§f.")
+                return 1
+            }
+            val n = ImportFeature.importSource(src)
+            if (n > 0) {
+                adm.kit.Alert.chat("Imported §e$n §fsettings from §b${src.label}§f (source files untouched).")
+            } else {
+                adm.kit.Alert.chat("No matching settings imported from §b${src.label}§f.")
+            }
+            return 1
+        }
+        return literal("import")
+            .executes {
+                if (ImportFeature.isAvailable(ImportFeature.Source.LEGACY)) {
+                    runFor(ImportFeature.Source.LEGACY)
+                } else {
+                    adm.kit.Alert.chat("No legacy ADM/EC config found. Use §e/adm import <legacy|odin|devonian|blade> §for open §eClient -> Import§f.")
+                    1
+                }
+            }
+            .then(literal("legacy").executes { runFor(ImportFeature.Source.LEGACY) })
+            .then(literal("odin").executes { runFor(ImportFeature.Source.ODIN) })
+            .then(literal("devonian").executes { runFor(ImportFeature.Source.DEVONIAN) })
+            .then(literal("blade").executes { runFor(ImportFeature.Source.BLADE) })
     }
 }

@@ -2161,4 +2161,751 @@ class FeaturesTest {
             "Found case-insensitive class collisions that break Windows/macOS: $collisions",
         )
     }
+
+    @Test
+    fun springBootsTracksPlingsAndExposesEditableHud() {
+        val sb = adm.ec.features.player.SpringBoots
+        val prevEnabled = sb.enabled
+        val showHudSetting = sb.settings.first { it.name == "Spring Boots HUD" } as adm.ec.settings.impl.BooleanSetting
+        val showPercentSetting = sb.settings.first { it.name == "Show Percent" } as adm.ec.settings.impl.BooleanSetting
+        val prevShowHud = showHudSetting.value
+        val prevShowPercent = showPercentSetting.value
+        try {
+            sb.resetCharge()
+            showHudSetting.value = true
+            sb.setEnabled(true)
+
+            val hud = adm.kit.HudEngine.byKey("ec_springboots_hud.spring_boots")
+            assertNotNull(hud, "Expected Spring Boots HUD element to be registered")
+            assertTrue(hud.activeInGame(), "Expected Spring Boots HUD to be editable when enabled")
+            assertTrue(hud.matchesEditorTab(adm.kit.HudPhase.BOTH, adm.kit.BossPhase.ALL))
+            assertEquals(0L, hud.stateHash(), "Expected idle Spring Boots stateHash to be 0")
+
+            // Low pitch plings cap at 2 steps (3.0f -> 6.5f -> stays 6.5f)
+            assertTrue(sb.recordPling(0.6984127f))
+            assertEquals(3.0f, sb.currentHeight())
+            assertTrue(sb.recordPling(0.6984127f))
+            assertEquals(6.5f, sb.currentHeight())
+            assertTrue(sb.recordPling(0.6984127f))
+            assertEquals(6.5f, sb.currentHeight())
+
+            // High pitch pling advances past low steps
+            assertTrue(sb.recordPling(0.82539684f))
+            assertEquals(9.0f, sb.currentHeight())
+            assertTrue(hud.stateHash() != 0L, "Expected non-zero stateHash while charging")
+
+            // Advancing past the table length clamps at 61.0f
+            repeat(50) { sb.recordPling(1.7777778f) }
+            assertEquals(61.0f, sb.currentHeight())
+
+            // Non-matching pling/launch pitches are ignored
+            assertFalse(sb.recordPling(0.5f))
+            assertFalse(sb.recordLaunch(0.5f))
+            assertEquals(61.0f, sb.currentHeight())
+
+            // Launch pitch resets charge and stateHash
+            assertTrue(sb.recordLaunch(0.0952381f))
+            assertEquals(0.0f, sb.currentHeight())
+            assertEquals(0L, hud.stateHash())
+
+            // Tier colors match Odin thresholds
+            assertEquals(0xFFFF5555.toInt(), sb.tierColorArgb(13.5f))
+            assertEquals(0xFFFFFF55.toInt(), sb.tierColorArgb(22.5f))
+            assertEquals(0xFFFFAA00.toInt(), sb.tierColorArgb(33.0f))
+            assertEquals(0xFF55FF55.toInt(), sb.tierColorArgb(43.5f))
+            assertEquals(0xFF55FFFF.toInt(), sb.tierColorArgb(44.0f))
+        } finally {
+            sb.resetCharge()
+            showHudSetting.value = prevShowHud
+            showPercentSetting.value = prevShowPercent
+            sb.setEnabled(prevEnabled)
+        }
+    }
+
+    @Test
+    fun modTakeoverRemovedAndOptInConfigImportIsReadOnly() {
+        val loader = FeaturesTest::class.java.classLoader
+        for (removed in listOf(
+            "com.engineerclient.misc.ModImport",
+            "com.engineerclient.ModTakeover",
+        )) {
+            val present = runCatching { Class.forName(removed, false, loader) }.isSuccess
+            assertFalse(present, "Expected removed takeover class to be absent: $removed")
+        }
+
+        val conflictKeys = com.engineerclient.misc.ModConflicts.MODS.keys
+        assertEquals(
+            setOf(
+                "packdisabler",
+                "gnetum",
+                "exordium",
+                "entityculling",
+                "immediatelyfast",
+                "catharsis",
+                "ixeris",
+                "betterblockentities",
+            ),
+            conflictKeys,
+        )
+        for (skyblockMod in listOf("odin", "devonian", "lumen", "birdaddon", "birdaddons", "blade-addons", "bladeaddons", "noammaddons")) {
+            assertFalse(skyblockMod in conflictKeys, "SkyBlock mod '$skyblockMod' must not be auto-disabled")
+        }
+
+        // Touch ImportFeature so its init registers ImportEditor
+        assertEquals("import", ImportFeature.id)
+        assertTrue(adm.kit.menu.MenuHost.editors["import"] === adm.features.admmeta.ImportEditor)
+
+        val sb = adm.ec.features.player.SpringBoots
+        val mk = adm.ec.features.player.MenuKeybinds
+        val cam = adm.ec.features.player.Camera
+        val tt = com.engineerclient.dungeon.TickTimers
+        adm.ec.features.ModuleManager.register(sb, mk, cam, tt)
+
+        val prevSb = sb.enabled
+        val prevMk = mk.enabled
+        val prevCam = cam.enabled
+        val prevTt = tt.enabled
+        val prevSplits = adm.features.splits.Splits.enabled
+        val showPercentSetting = sb.settings.first { it.name == "Show Percent" } as adm.ec.settings.impl.BooleanSetting
+        val wardrobeSetting = mk.settings.first { it.name == "Wardrobe Keybinds" } as adm.ec.settings.impl.BooleanSetting
+        val loadoutSetting = mk.settings.first { it.name == "Loadout Keybinds" } as adm.ec.settings.impl.BooleanSetting
+        val petSetting = mk.settings.first { it.name == "Pet Keybinds" } as adm.ec.settings.impl.BooleanSetting
+        val hurtSetting = cam.settings.first { it.name == "No Hurt Camera" } as adm.ec.settings.impl.BooleanSetting
+        val goldorSetting = tt.settings.first { it.name == "Goldor Count" } as adm.ec.settings.impl.SelectorSetting<*>
+        val prevShowPercent = showPercentSetting.value
+        val prevWardrobe = wardrobeSetting.value
+        val prevLoadout = loadoutSetting.value
+        val prevPet = petSetting.value
+        val prevHurt = hurtSetting.value
+        val prevGoldor = goldorSetting.value.toString()
+
+        val dir = java.nio.file.Files.createTempDirectory("ec-optin-import-test")
+        try {
+            val odinFile = dir.resolve("odin/odin-config.json")
+            java.nio.file.Files.createDirectories(odinFile.parent)
+            val odinText = """
+                [
+                  { "name": "Spring Boots", "enabled": true, "settings": { "Show Percent": true } },
+                  { "name": "Wardrobe Keybinds", "enabled": true, "settings": {} }
+                ]
+            """.trimIndent()
+            java.nio.file.Files.writeString(odinFile, odinText)
+
+            val devFile = dir.resolve("devonianConfig.json")
+            val devText = """
+                { "config": { "noHurtCamera": true } }
+            """.trimIndent()
+            java.nio.file.Files.writeString(devFile, devText)
+
+            val bladeFile = dir.resolve("blade-addons.json")
+            val bladeText = """
+                { "enableSplits": true, "inDeathTicks": true, "makeGoldorTickUp": true }
+            """.trimIndent()
+            java.nio.file.Files.writeString(bladeFile, bladeText)
+
+            assertFalse(ImportFeature.isAvailable(ImportFeature.Source.LEGACY, dir))
+            assertTrue(ImportFeature.isAvailable(ImportFeature.Source.ODIN, dir))
+            assertTrue(ImportFeature.isAvailable(ImportFeature.Source.DEVONIAN, dir))
+            assertTrue(ImportFeature.isAvailable(ImportFeature.Source.BLADE, dir))
+
+            sb.setEnabled(false)
+            showPercentSetting.value = false
+            mk.setEnabled(false)
+            wardrobeSetting.value = false
+            loadoutSetting.value = true
+            petSetting.value = true
+            cam.setEnabled(false)
+            hurtSetting.value = false
+            tt.setEnabled(false)
+            adm.features.splits.Splits.enabled = false
+
+            val odinCount = ImportFeature.importSource(ImportFeature.Source.ODIN, dir)
+            assertTrue(odinCount > 0, "Expected Odin import to apply settings, got $odinCount")
+            assertTrue(sb.enabled)
+            assertTrue(showPercentSetting.value)
+            assertTrue(mk.enabled)
+            assertTrue(wardrobeSetting.value)
+            assertFalse(loadoutSetting.value)
+            assertFalse(petSetting.value)
+
+            val devCount = ImportFeature.importSource(ImportFeature.Source.DEVONIAN, dir)
+            assertTrue(devCount > 0, "Expected Devonian import to apply settings, got $devCount")
+            assertTrue(cam.enabled)
+            assertTrue(hurtSetting.value)
+
+            val bladeCount = ImportFeature.importSource(ImportFeature.Source.BLADE, dir)
+            assertTrue(bladeCount > 0, "Expected Blade import to apply settings, got $bladeCount")
+            assertTrue(adm.features.splits.Splits.enabled)
+            assertTrue(tt.enabled)
+            assertEquals("3s Up", goldorSetting.value.toString())
+
+            // Source files must remain byte-for-byte untouched and no takeover artifacts created.
+            assertEquals(odinText, java.nio.file.Files.readString(odinFile))
+            assertEquals(devText, java.nio.file.Files.readString(devFile))
+            assertEquals(bladeText, java.nio.file.Files.readString(bladeFile))
+            assertFalse(java.nio.file.Files.exists(dir.resolve("engineerclient/imported")))
+            var disabledFound = false
+            java.nio.file.Files.walk(dir).use { stream ->
+                disabledFound = stream.anyMatch { it.toString().endsWith(".disabled") }
+            }
+            assertFalse(disabledFound, "No .disabled files should ever be created")
+        } finally {
+            showPercentSetting.value = prevShowPercent
+            wardrobeSetting.value = prevWardrobe
+            loadoutSetting.value = prevLoadout
+            petSetting.value = prevPet
+            hurtSetting.value = prevHurt
+            goldorSetting.read(com.google.gson.JsonPrimitive(prevGoldor))
+            sb.setEnabled(prevSb)
+            mk.setEnabled(prevMk)
+            cam.setEnabled(prevCam)
+            tt.setEnabled(prevTt)
+            adm.features.splits.Splits.enabled = prevSplits
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun salvageOverlayCleanRoomClassificationAndLegacyAliases() {
+        val so = com.engineerclient.dungeon.SalvageOverlay
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.SALVAGE,
+            so.classifyDrop("SKELETON_GRUNT_CHESTPLATE", "Skeleton Grunt Chestplate", 32, 0, ignoreStarred = true, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.TOP_ROLL,
+            so.classifyDrop("SKELETON_MASTER_CHESTPLATE", "Skeleton Master Chestplate", 50, 0, ignoreStarred = true, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.NONE,
+            so.classifyDrop("SKELETON_MASTER_CHESTPLATE", "Skeleton Master Chestplate", 50, 0, ignoreStarred = true, skipTopRoll = true),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.NONE,
+            so.classifyDrop("ZOMBIE_KNIGHT_SWORD", "Zombie Knight Sword ✪", 35, 0, ignoreStarred = true, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.NONE,
+            so.classifyDrop("ZOMBIE_KNIGHT_SWORD", "Zombie Knight Sword", 35, 1, ignoreStarred = true, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.SALVAGE,
+            so.classifyDrop("ZOMBIE_KNIGHT_SWORD", "Zombie Knight Sword ✪", 35, 1, ignoreStarred = false, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.NONE,
+            so.classifyDrop("ICE_SPRAY_WAND", "Ice Spray Wand", 50, 0, ignoreStarred = false, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.NONE,
+            so.classifyDrop("STARRED_ICE_SPRAY_WAND", "⚚ Ice Spray Wand", 50, 0, ignoreStarred = false, skipTopRoll = false),
+        )
+        assertEquals(
+            com.engineerclient.dungeon.SalvageOverlay.Tag.NONE,
+            so.classifyDrop("SUPER_HEAVY_LEGGINGS", "Super Heavy Leggings", null, 0, ignoreStarred = true, skipTopRoll = false),
+        )
+
+        assertTrue(so.isDungeonJunkName("Inflatable Jerry x64"))
+        assertTrue(so.isDungeonJunkName("Defuse Kit"))
+        assertFalse(so.isDungeonJunkName("Hyperion"))
+
+        adm.ec.features.ModuleManager.register(so)
+        val prevEnabled = so.enabled
+        val salvageSetting = so.settings.first { it.name == "Salvageable Tint" } as adm.ec.settings.impl.ColorSetting
+        val topSetting = so.settings.first { it.name == "Max Quality Tint" } as adm.ec.settings.impl.ColorSetting
+        val junkToggle = so.settings.first { it.name == "Mark Dungeon Junk" } as adm.ec.settings.impl.BooleanSetting
+        val junkColorSetting = so.settings.first { it.name == "Dungeon Junk Tint" } as adm.ec.settings.impl.ColorSetting
+        val prevSalvage = salvageSetting.value
+        val prevTop = topSetting.value
+        val prevJunkOn = junkToggle.value
+        val prevJunkColor = junkColorSetting.value
+
+        val dir = java.nio.file.Files.createTempDirectory("ec-salvage-alias-test")
+        try {
+            val admDir = dir.resolve("adm")
+            java.nio.file.Files.createDirectories(admDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "Salvage Overlay",
+                    "enabled": true,
+                    "settings": {
+                      "Highlight Color": "#11223344",
+                      "50% Stats Color": "#55667788",
+                      "Highlight Junk": true,
+                      "Junk Color": "#99AABBCC"
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
+            assertTrue(count >= 4, "Expected >=4 migrated Salvage Overlay settings, got $count")
+            assertEquals(0x44112233, salvageSetting.value.rgba)
+            assertEquals(0x88556677.toInt(), topSetting.value.rgba)
+            assertTrue(junkToggle.value)
+            assertEquals(0xCC99AABB.toInt(), junkColorSetting.value.rgba)
+        } finally {
+            salvageSetting.value = prevSalvage
+            topSetting.value = prevTop
+            junkToggle.value = prevJunkOn
+            junkColorSetting.value = prevJunkColor
+            so.setEnabled(prevEnabled)
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun soundMixerCleanRoomGainHistoryAndCategorization() {
+        val sounds = com.engineerclient.visual.Sounds
+        val testId = "minecraft:test.mixer_clean_room"
+        val hadPrev = sounds.hasCustomGain(testId)
+        val prevGain = sounds.gainFor(testId)
+        try {
+            sounds.resetGain(testId)
+            assertFalse(sounds.hasCustomGain(testId))
+            assertEquals(1.0f, sounds.gainFor(testId))
+
+            sounds.setGain(testId, -0.5f)
+            assertTrue(sounds.hasCustomGain(testId))
+            assertEquals(0.0f, sounds.gainFor(testId))
+
+            sounds.setGain(testId, 3.5f)
+            assertEquals(2.0f, sounds.gainFor(testId))
+
+            sounds.setGain(testId, 0.436f)
+            assertEquals(0.44f, sounds.gainFor(testId))
+
+            // Snapping back to 100% removes the override entry
+            sounds.setGain(testId, 1.002f)
+            assertFalse(sounds.hasCustomGain(testId))
+            assertEquals(1.0f, sounds.gainFor(testId))
+
+            // Filter classification
+            val f = com.engineerclient.visual.SoundManagerScreen.Companion
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.BLOCKS, f.classifyFilter("block.stone.break"))
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.MOBS, f.classifyFilter("entity.ender_dragon.growl"))
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.WORLD, f.classifyFilter("ambient.cave"))
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.WORLD, f.classifyFilter("music.game"))
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.WORLD, f.classifyFilter("weather.rain"))
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.ITEMS, f.classifyFilter("item.armor.equip_diamond"))
+            assertEquals(com.engineerclient.visual.SoundManagerScreen.Filter.UI_OTHER, f.classifyFilter("ui.button.click"))
+
+            // Display formatting
+            assertEquals("Ender Dragon — Growl", f.formatSoundName("entity.ender_dragon.growl"))
+            assertEquals("Stone — Break", f.formatSoundName("block.stone.break"))
+            assertEquals("Button — Click", f.formatSoundName("ui.button.click"))
+        } finally {
+            if (hadPrev) sounds.setGain(testId, prevGain) else sounds.resetGain(testId)
+        }
+    }
+
+    @Test
+    fun autoSprintMixinRegisteredAndRandomStuffSprintsReflectsToggle() {
+        val mixinsJson = com.google.gson.JsonParser.parseString(
+            java.nio.file.Files.readString(java.nio.file.Path.of("res/engineerclient.mixins.json"))
+        ).asJsonObject
+        val clients = mixinsJson.getAsJsonArray("client").map { it.asString }
+        assertTrue("AutoSprintMixin" in clients, "Expected AutoSprintMixin in res/engineerclient.mixins.json")
+
+        val rs = com.engineerclient.misc.RandomStuff
+        val autoSprintSetting = rs.settings.first { it.name == "Auto Sprint" } as adm.ec.settings.impl.BooleanSetting
+        val prevEnabled = rs.enabled
+        val prevAuto = autoSprintSetting.value
+        try {
+            rs.setEnabled(false)
+            autoSprintSetting.value = true
+            assertFalse(rs.sprints())
+            rs.setEnabled(true)
+            autoSprintSetting.value = false
+            assertFalse(rs.sprints())
+            autoSprintSetting.value = true
+            assertTrue(rs.sprints())
+        } finally {
+            autoSprintSetting.value = prevAuto
+            rs.setEnabled(prevEnabled)
+        }
+    }
+
+    @Test
+    fun stormTimersStripFormattingCompensatePingAndSuppressLegacyStormInfo() {
+        // MessageEvent strips MC § color codes so exact boss chat matches never miss.
+        val msg = adm.ec.events.MessageEvent.Chat(
+            net.minecraft.network.chat.Component.literal("§c⚠ Storm is enraged! ⚠")
+        )
+        assertEquals("⚠ Storm is enraged! ⚠", msg.text)
+
+        val tt = com.engineerclient.dungeon.TickTimers
+        adm.ec.features.ModuleManager.register(tt)
+        val prevTtEnabled = tt.enabled
+        val stormHud = adm.kit.HudEngine.byKey("storminfo.storm")
+        val prevStormInfoEn = adm.features.storm.StormInfo.enabled
+        val prevStormHudToggle = adm.features.storm.StormInfo.timerHud
+        try {
+            adm.ec.utils.ServerUtils.reset()
+            com.engineerclient.dungeon.F7Boss.resetForTest()
+            tt.resetForTest()
+            tt.setEnabled(true)
+            adm.features.storm.StormInfo.enabled = true
+            adm.features.storm.StormInfo.settings["timerHud"]?.load("true")
+
+            // Legacy StormInfo HUD must yield when Tick Timers is enabled.
+            assertNotNull(stormHud)
+            assertFalse(stormHud.enabledWhen())
+
+            // Simulate 100ms ping -> pingTicks = 2.
+            adm.ec.utils.ServerUtils.onPing(100)
+            assertEquals(2, adm.ec.utils.ServerUtils.pingTicks)
+
+            // Storm starts at serverTick 100 -> stormStart = 99.
+            adm.ec.utils.ServerUtils.serverTicks = 100L
+            com.engineerclient.dungeon.F7Boss.feedLineForTest("§4[BOSS] Storm§f: Pathetic Maxor, just like expected.", 100)
+            tt.handleChatForTest("§4[BOSS] Storm§f: Pathetic Maxor, just like expected.")
+            assertEquals(99, com.engineerclient.dungeon.F7Boss.stormStart)
+
+            // Giga title "3" at tick 200 -> strikes at 200 + (3-1)*25 + 20 = 270; ping-adjusted left = 270 - 2 - 200 = 68.
+            adm.ec.utils.ServerUtils.serverTicks = 200L
+            tt.handleGigaTitleForTest("§c§l3")
+            assertEquals(68, tt.gigaTicksLeftForTest())
+
+            // Storm enraged captured at tick 720 -> stormDiedTicks = 720 - 99 - 1 = 620.
+            adm.ec.utils.ServerUtils.serverTicks = 720L
+            com.engineerclient.dungeon.F7Boss.feedLineForTest("§c⚠ Storm is enraged! ⚠", 720)
+            // Even if client thread processes chat 3 ticks later (tick 723), arrival tick 720 wins.
+            adm.ec.utils.ServerUtils.serverTicks = 723L
+            tt.handleChatForTest("§c⚠ Storm is enraged! ⚠")
+            assertEquals(620, tt.stormDiedTicksForTest())
+        } finally {
+            tt.resetForTest()
+            com.engineerclient.dungeon.F7Boss.resetForTest()
+            adm.ec.utils.ServerUtils.reset()
+            tt.setEnabled(prevTtEnabled)
+            adm.features.storm.StormInfo.enabled = prevStormInfoEn
+            adm.features.storm.StormInfo.settings["timerHud"]?.load(prevStormHudToggle.toString())
+        }
+    }
+
+    @Test
+    fun croesusRecognizesViewsPricesItemsAndGuardsRerolls() {
+        val c = adm.ec.features.dungeon.Croesus
+        assertEquals(adm.ec.features.dungeon.Croesus.View.MENU, c.classifyView("Croesus"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.MENU, c.classifyView("§8(1/2) Croesus"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.RUN, c.classifyView("The Catacombs - Floor VII"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.RUN, c.classifyView("Master Catacombs - Floor VII"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.REWARD_CHEST, c.classifyView("Bedrock Chest"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.REWARD_CHEST, c.classifyView("Wood Chest"))
+        assertEquals(adm.ec.features.dungeon.Croesus.View.OTHER, c.classifyView("Auction House"))
+
+        try {
+            com.engineerclient.skyblock.ItemWorth.setTestPrices(
+                lbinMap = mapOf(
+                    "SPIRIT;4" to 12_000_000.0,
+                    "NECRON_HANDLE" to 550_000_000.0,
+                ),
+                bazaarMap = mapOf(
+                    "ENCHANTMENT_ULTIMATE_LEGION_5" to 42_000_000.0,
+                    "ESSENCE_WITHER" to 1_500.0,
+                    "SHARD_WITHER" to 250_000.0,
+                ),
+                itemsByName = mapOf("Necron's Handle" to "NECRON_HANDLE"),
+            )
+
+            val legPet = net.minecraft.network.chat.Component.literal("[Lvl 1] Spirit")
+                .withStyle { it.withColor(net.minecraft.network.chat.TextColor.fromLegacyFormat(net.minecraft.ChatFormatting.GOLD)) }
+            assertEquals(12_000_000.0 to false, c.priceContentLine("[Lvl 1] Spirit", legPet, true, emptySet()))
+            assertEquals(42_000_000.0 to false, c.priceContentLine("Enchanted Book (Legion V)", null, true, emptySet()))
+            assertEquals(15_000.0 to false, c.priceContentLine("Wither Essence x10", null, true, emptySet()))
+            assertEquals(0.0 to false, c.priceContentLine("Wither Essence x10", null, false, emptySet()))
+            assertEquals(250_000.0 to false, c.priceContentLine("Wither Shard", null, true, emptySet()))
+            assertEquals(550_000_000.0 to false, c.priceContentLine("Necron's Handle", null, true, emptySet()))
+            assertEquals(0.0 to true, c.priceContentLine("Necron's Handle", null, true, setOf("necron_handle")))
+
+            assertTrue(c.shouldBlockReroll(guardOn = true, thresholdCoins = 5_000_000.0, profitCoins = 12_000_000.0, ctrlDown = false))
+            assertFalse(c.shouldBlockReroll(guardOn = true, thresholdCoins = 5_000_000.0, profitCoins = 12_000_000.0, ctrlDown = true))
+            assertFalse(c.shouldBlockReroll(guardOn = true, thresholdCoins = 5_000_000.0, profitCoins = 4_999_999.0, ctrlDown = false))
+        } finally {
+            com.engineerclient.skyblock.ItemWorth.clearTestPrices()
+        }
+    }
+
+    @Test
+    fun dungeonMapTracksRemoteTeammatesAndColorsUndiscoveredRoomsDifferently() {
+        val tracker = adm.ec.features.map.DungeonMapItemTracker
+        val dp = adm.line.DungeonParty
+        try {
+            dp.reset()
+            tracker.reset()
+
+            // Tab lines with extra symbols/ranks parse cleanly into DungeonParty.
+            dp.readTabLine("✦ [420] [MVP+] Alice (Mage XL)")
+            dp.readTabLine("[399] Bob (Archer XXXV)")
+            assertNotNull(dp.find("Alice"))
+            assertNotNull(dp.find("Bob"))
+
+            // Build a 128x128 map: Entrance (30) at (22, 22), explored brown room (63) at (42, 22),
+            // undiscovered gray '?' room (85) at (62, 22), and undiscovered black '?' pixel (119) at (82, 22).
+            val colors = ByteArray(128 * 128)
+            fun fillSquare(x0: Int, z0: Int, size: Int, col: Byte) {
+                for (z in z0 until z0 + size) for (x in x0 until x0 + size) colors[z * 128 + x] = col
+            }
+            fillSquare(22, 22, 16, 30)
+            fillSquare(42, 22, 16, 63)
+            fillSquare(62, 22, 16, 85)
+            fillSquare(82, 22, 16, 119)
+            assertTrue(tracker.processPixels(colors))
+            assertEquals(2, tracker.currentStartX)
+            assertEquals(2, tracker.currentStartZ)
+            assertEquals(16, tracker.currentRoomSize)
+
+            // Cell indices: i = (px - 2) / 20, j = (pz - 2) / 20
+            val entCell = 1 * 6 + 1
+            val brownCell = 2 * 6 + 1
+            val grayCell = 3 * 6 + 1
+            val blackCell = 4 * 6 + 1
+            assertTrue(tracker.isCellOnMap(entCell) && tracker.isCellExplored(entCell))
+            assertTrue(tracker.isCellOnMap(brownCell) && tracker.isCellExplored(brownCell))
+            assertTrue(tracker.isCellOnMap(grayCell) && !tracker.isCellExplored(grayCell))
+            assertEquals(adm.ec.skyblock.MapCheckmark.UNEXPLORED, tracker.checkmarkOfCell(grayCell))
+            assertTrue(tracker.isCellOnMap(blackCell) && !tracker.isCellExplored(blackCell))
+
+            // Remote teammate decoration matching (Bob is NOT in livePositions).
+            val decAlice = adm.ec.features.map.DungeonMapItemTracker.RawDecoration(x = -40, y = -40, rot = 0, isSelfFrame = false)
+            val decBob = adm.ec.features.map.DungeonMapItemTracker.RawDecoration(x = 40, y = 40, rot = 4, isSelfFrame = false)
+            val selfFrame = adm.ec.features.map.DungeonMapItemTracker.RawDecoration(x = -80, y = -80, rot = 8, isSelfFrame = true)
+            val (aliceWX, aliceWZ, _) = tracker.decorationToWorld(decAlice.x, decAlice.y, decAlice.rot)
+            val matched = tracker.matchDecorationsToParty(
+                decorations = listOf(selfFrame, decAlice, decBob),
+                livingMates = listOf("Alice", "Bob"),
+                livePositions = mapOf("alice" to (aliceWX + 1.0 to aliceWZ + 1.0)),
+            )
+            assertEquals(2, matched.size)
+            assertEquals(aliceWX + 1.0, matched.getValue("Alice").worldX, 1e-4)
+            assertEquals(90f, matched.getValue("Bob").yaw, 1e-4f)
+            assertTrue(adm.ec.features.map.MapGeometry.isInsideGrid(matched.getValue("Bob").worldX, matched.getValue("Bob").worldZ))
+        } finally {
+            tracker.reset()
+            dp.reset()
+        }
+    }
+
+    @Test
+    fun phoenixProcMatchesVariantsAndNotifiesLikeBonzo() {
+        val inv = adm.ec.features.dungeon.InvincibilityTimer
+        val prevEnabled = inv.enabled
+        val prevHook = inv.alertHookForTest
+        val prevLive = adm.line.Encoder.live
+        try {
+            adm.line.Encoder.live = false
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX, inv.matchProcMessage("Your Phoenix Pet saved you from certain death!"))
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX, inv.matchProcMessage("§eYour §r§cPhoenix Pet §r§esaved you from certain death!"))
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX, inv.matchProcMessage("Your \ue068 Phoenix Pet saved you from certain death!"))
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX, inv.matchProcMessage("Your [Lvl 100] Phoenix Pet saved you from certain death!"))
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.BONZO_MASK, inv.matchProcMessage("§aYour §r§9\ue068 Bonzo's Mask §r§asaved your life!"))
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.BONZO_MASK, inv.matchProcMessage("Your Bonzo's Mask saved your life!"))
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.SPIRIT_MASK, inv.matchProcMessage("§6Second Wind Activated§r§a! Your Spirit Mask saved your life!"))
+            assertEquals(null, inv.matchProcMessage("Party > Bob: Your Phoenix Pet saved you from certain death!"))
+
+            // Legacy fallback Masks feature matches the same variants.
+            adm.features.masks.Masks.reset()
+            assertEquals("Phoenix", adm.features.masks.Masks.readChat("Your \ue068 Phoenix Pet saved you from certain death!", 1000L))
+            assertTrue(adm.features.masks.Masks.phoenixReadyAtMs == 1000L + adm.features.masks.Masks.PHOENIX_CD_MS)
+
+            // Triggering Phoenix fires the on-screen alert hook, sets active immunity + cooldown, and marks MasksUsed.
+            inv.resetTimers()
+            com.engineerclient.misc.MasksUsed.clearUsed()
+            inv.setEnabled(true)
+            var captured: Triple<adm.ec.features.dungeon.InvincibilityTimer.ProcType, String, String>? = null
+            inv.alertHookForTest = { proc, title, sub -> captured = Triple(proc, title, sub) }
+            inv.triggerProc(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX)
+            assertNotNull(captured)
+            assertEquals(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX, captured.first)
+            assertTrue(captured.second.contains("Phoenix Pet"))
+            assertTrue(captured.third.contains("PROCCED!"))
+            assertTrue(inv.activeRemainingSeconds(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX) > 0.0)
+            assertTrue(inv.remainingSeconds(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX) > 0.0)
+            assertTrue(com.engineerclient.misc.MasksUsed.shows(adm.ec.features.dungeon.InvincibilityTimer.ProcType.PHOENIX.ordinal, true))
+        } finally {
+            adm.line.Encoder.live = prevLive
+            inv.alertHookForTest = prevHook
+            inv.resetTimers()
+            com.engineerclient.misc.MasksUsed.clearUsed()
+            adm.features.masks.Masks.reset()
+            inv.setEnabled(prevEnabled)
+        }
+    }
+
+    @Test
+    fun playerDisplayPuaAndUnicodeParsingFilteringStatsAndHealthMana() {
+        val pd = adm.ec.features.player.PlayerDisplay
+        val abl = adm.ec.skyblock.ActionBarListener
+        val hm = com.engineerclient.misc.HealthMana
+        val prevEnabled = pd.enabled
+        val prevIcons = (pd.settings.first { it.name == "Show Icons" } as adm.ec.settings.impl.BooleanSetting).value
+        val prevSepOv = (pd.settings.first { it.name == "Separate Overflow Mana" } as adm.ec.settings.impl.BooleanSetting).value
+        val prevHideZero = (pd.settings.first { it.name == "Hide 0 Overflow" } as adm.ec.settings.impl.BooleanSetting).value
+        val prevHealthColor = (pd.settings.first { it.name == "Health Color" } as adm.ec.settings.impl.ColorSetting).value
+        val prevManaColor = (pd.settings.first { it.name == "Mana Color" } as adm.ec.settings.impl.ColorSetting).value
+        val hideNames = listOf("Hide Health", "Hide Mana", "Hide Overflow Mana", "Hide Defense", "Hide Vitality", "Hide Secrets")
+        val prevHides = hideNames.associateWith { n -> (pd.settings.first { it.name == n } as adm.ec.settings.impl.BooleanSetting).value }
+        val prevArea = adm.ec.skyblock.LocationUtils.simOverrideArea
+        val prevSb = adm.ec.skyblock.LocationUtils.simOverrideSkyblock
+        val prevLive = adm.line.Encoder.live
+        val prevLowHide = hm.hideThresholdHash()
+        val prevHideLowSetting = (hm.run {
+            val f = this::class.java.getDeclaredField("hideUnlessLowSetting").apply { isAccessible = true }
+            f.get(this) as adm.ec.settings.impl.BooleanSetting
+        })
+        val prevHideLowVal = prevHideLowSetting.value
+        val prevThreshSetting = (hm.run {
+            val f = this::class.java.getDeclaredField("thresholdSetting").apply { isAccessible = true }
+            f.get(this) as adm.ec.settings.impl.NumberSetting<Int>
+        })
+        val prevThreshVal = prevThreshSetting.value
+
+        try {
+            abl.reset()
+            adm.line.Encoder.live = false
+            // 1. PUA parsing works even when PlayerDisplay is disabled.
+            pd.setEnabled(false)
+            val puaBar = net.minecraft.network.chat.Component.empty()
+                .append(net.minecraft.network.chat.Component.literal("2,450/2,450\uE010").withStyle(net.minecraft.ChatFormatting.RED))
+                .append(net.minecraft.network.chat.Component.literal("     "))
+                .append(net.minecraft.network.chat.Component.literal("1,340\uE008").withStyle(net.minecraft.ChatFormatting.GREEN))
+                .append(net.minecraft.network.chat.Component.literal("     "))
+                .append(net.minecraft.network.chat.Component.literal("1,820/2,000\uE003  600\uE017").withStyle(net.minecraft.ChatFormatting.AQUA))
+                .append(net.minecraft.network.chat.Component.literal("     "))
+                .append(net.minecraft.network.chat.Component.literal("142/150\uE028").withStyle(net.minecraft.ChatFormatting.DARK_RED))
+            pd.filterOverlayMessage(puaBar)
+            assertEquals(2450, abl.currentHealth)
+            assertEquals(2450, abl.maxHealth)
+            assertEquals(1340, abl.currentDefense)
+            assertEquals(1820, abl.currentMana)
+            assertEquals(2000, abl.maxMana)
+            assertEquals(600, abl.overflowMana)
+            assertEquals(142, abl.currentVitality)
+            assertEquals(150, abl.maxVitality)
+            assertTrue(abl.isVitalityShown)
+            assertTrue(abl.hasRecentSkyblockBar())
+
+            // Secrets replace Defense; Defense must be preserved, and mana w/o overflow resets overflowMana to 0.
+            val secBar = "2,300/2,450\uE010     2/5 Secrets     1,900/2,000\uE003     69\uE027     10⁑     T3!     -42 Mana (Rapid-fire)     +163.7 Combat (1,560,940/2,000,000)"
+            pd.filterActionBarPlain(secBar)
+            assertEquals(2300, abl.currentHealth)
+            assertEquals(1340, abl.currentDefense)
+            assertEquals(1900, abl.currentMana)
+            assertEquals(0, abl.overflowMana)
+            assertEquals(2, abl.secretsFound)
+            assertEquals(5, abl.secretsTotal)
+            assertEquals(69, abl.trueDefense)
+            assertEquals(10, abl.armorStacks)
+            assertEquals(3, abl.terminatorStage)
+            assertTrue(abl.shown(adm.ec.skyblock.ActionBarListener.Stat.SECRETS))
+            assertTrue(abl.shown(adm.ec.skyblock.ActionBarListener.Stat.MANA_USE))
+            assertTrue(abl.shown(adm.ec.skyblock.ActionBarListener.Stat.SKILL_XP))
+
+            // 2. Classic Unicode icons parse cleanly too.
+            val uniBar = "1,500/3,000❤ +120     900❈ Defense     1,000/1,500✎ Mana 450ʬ     120♨ Vitality"
+            pd.filterActionBarPlain(uniBar)
+            assertEquals(1500, abl.currentHealth)
+            assertEquals(3000, abl.maxHealth)
+            assertEquals(900, abl.currentDefense)
+            assertEquals(1000, abl.currentMana)
+            assertEquals(1500, abl.maxMana)
+            assertEquals(450, abl.overflowMana)
+            assertEquals(120, abl.currentVitality)
+            assertEquals(120, abl.maxVitality)
+
+            // 3. Filtering strips PUA & Unicode segments (including overflow independently of mana, and extra stats).
+            pd.setEnabled(true)
+            (pd.settings.first { it.name == "Hide Defense" } as adm.ec.settings.impl.BooleanSetting).value = true
+            (pd.settings.first { it.name == "Hide Overflow Mana" } as adm.ec.settings.impl.BooleanSetting).value = true
+            (pd.settings.first { it.name == "Hide Secrets" } as adm.ec.settings.impl.BooleanSetting).value = true
+            val puaOut = pd.filterOverlayMessage(
+                net.minecraft.network.chat.Component.empty()
+                    .append(net.minecraft.network.chat.Component.literal("2,450/2,450\uE010").withStyle(net.minecraft.ChatFormatting.RED))
+                    .append(net.minecraft.network.chat.Component.literal("     1,340\uE008     2/5 Secrets     1,820/2,000\uE003  600\uE017"))
+            )
+            assertNotNull(puaOut)
+            assertTrue(puaOut.string.contains("2,450/2,450\uE010"))
+            assertTrue(puaOut.string.contains("1,820/2,000\uE003"))
+            assertFalse(puaOut.string.contains("1,340\uE008"))
+            assertFalse(puaOut.string.contains("Secrets"))
+            assertFalse(puaOut.string.contains("600\uE017"))
+
+            // All hidden -> returns null.
+            (pd.settings.first { it.name == "Hide Health" } as adm.ec.settings.impl.BooleanSetting).value = true
+            (pd.settings.first { it.name == "Hide Mana" } as adm.ec.settings.impl.BooleanSetting).value = true
+            assertEquals(null, pd.filterOverlayMessage(net.minecraft.network.chat.Component.literal("2,450/2,450\uE010     1,820/2,000\uE003")))
+
+            // 4. Stats HUD still displays all stats even when Hide Health/Mana/Defense are enabled, formats commas, respects showIcons & hideZeroOverflow.
+            (pd.settings.first { it.name == "Show Icons" } as adm.ec.settings.impl.BooleanSetting).value = false
+            (pd.settings.first { it.name == "Separate Overflow Mana" } as adm.ec.settings.impl.BooleanSetting).value = false
+            (pd.settings.first { it.name == "Hide 0 Overflow" } as adm.ec.settings.impl.BooleanSetting).value = true
+            pd.filterActionBarPlain("2,450/2,450\uE010     1,340\uE008     1,820/2,000\uE003")
+            val statsNoIcons = pd.buildStatsLines(example = false).map { it.first }
+            assertTrue(statsNoIcons.any { it == "2,450/2,450" }, "Expected comma HP without icon: $statsNoIcons")
+            assertTrue(statsNoIcons.any { it == "1,340 Def" }, "Expected comma Def without icon: $statsNoIcons")
+            assertTrue(statsNoIcons.any { it == "1,820/2,000" }, "Expected Mana without +0 overflow or icon: $statsNoIcons")
+            assertTrue(statsNoIcons.none { it.contains('✦') || it.contains('ʬ') || it.contains('❤') }, "No icons expected when showIcons=false: $statsNoIcons")
+
+            // 5. All 7 individual HUDs + HealthMana bars are registered and live-wired.
+            val hudNames = pd.settings.filterIsInstance<adm.ec.settings.impl.HUDSetting>().map { it.name }.toSet()
+            for (expected in listOf("Health HUD", "Mana HUD", "Overflow Mana HUD", "Defense HUD", "Vitality HUD", "EHP HUD", "Speed HUD", "Stats HUD")) {
+                assertTrue(expected in hudNames, "Missing PlayerDisplay HUD: $expected")
+            }
+            hm.install()
+            val hudNamesAfter = pd.settings.filterIsInstance<adm.ec.settings.impl.HUDSetting>().map { it.name }.toSet()
+            assertTrue("Health Bar HUD" in hudNamesAfter, "HealthMana Health Bar HUD should be registered")
+            assertTrue("Mana Bar HUD" in hudNamesAfter, "HealthMana Mana Bar HUD should be registered")
+            prevHideLowSetting.value = true
+            prevThreshSetting.value = 50
+            abl.currentHealth = 2000
+            abl.maxHealth = 2000
+            assertTrue(hm.hidesHealth())
+            abl.currentHealth = 500
+            assertFalse(hm.hidesHealth())
+
+            // 6. LocationUtils.isInSkyblock accepts SKYBLOCK even with unknown/newer island mode.
+            adm.ec.skyblock.LocationUtils.setSimOverride(null, null)
+            adm.line.Core.read(1, adm.line.SessionLocation("mini1A", "SKYBLOCK", null, "foraging_2", null))
+            assertTrue(adm.ec.skyblock.LocationUtils.isInSkyblock)
+            assertEquals(adm.ec.skyblock.Island.Galatea, adm.ec.skyblock.LocationUtils.currentArea)
+
+            // 7. Legacy config import restores individual PlayerDisplay HUDs.
+            val dir = java.nio.file.Files.createTempDirectory("ec-pd-full")
+            try {
+                val admDir = dir.resolve("adm")
+                java.nio.file.Files.createDirectories(admDir)
+                java.nio.file.Files.writeString(
+                    admDir.resolve("adm-config.json"),
+                    """[{"name":"Player Display","enabled":true,"settings":{"Health HUD":{"x":123,"y":45,"scale":1.5,"enabled":true}}}]""",
+                )
+                adm.ec.features.ModuleManager.register(pd)
+                val migrated = adm.ec.features.ModuleManager.importLegacyConfig(dir)
+                assertTrue(migrated >= 1)
+                val healthHudSetting = pd.settings.first { it.name == "Health HUD" } as adm.ec.settings.impl.HUDSetting
+                assertTrue(healthHudSetting.value.enabled)
+                assertEquals(123, healthHudSetting.value.x)
+                assertEquals(45, healthHudSetting.value.y)
+            } finally {
+                dir.toFile().deleteRecursively()
+            }
+        } finally {
+            adm.line.Core.reset()
+            adm.ec.skyblock.LocationUtils.setSimOverride(prevArea, prevSb)
+            adm.line.Encoder.live = prevLive
+            prevHideLowSetting.value = prevHideLowVal
+            prevThreshSetting.value = prevThreshVal
+            (pd.settings.first { it.name == "Show Icons" } as adm.ec.settings.impl.BooleanSetting).value = prevIcons
+            (pd.settings.first { it.name == "Separate Overflow Mana" } as adm.ec.settings.impl.BooleanSetting).value = prevSepOv
+            (pd.settings.first { it.name == "Hide 0 Overflow" } as adm.ec.settings.impl.BooleanSetting).value = prevHideZero
+            (pd.settings.first { it.name == "Health Color" } as adm.ec.settings.impl.ColorSetting).value = prevHealthColor
+            (pd.settings.first { it.name == "Mana Color" } as adm.ec.settings.impl.ColorSetting).value = prevManaColor
+            prevHides.forEach { (n, v) -> (pd.settings.first { it.name == n } as adm.ec.settings.impl.BooleanSetting).value = v }
+            pd.setEnabled(prevEnabled)
+            abl.reset()
+        }
+    }
 }

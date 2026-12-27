@@ -111,6 +111,7 @@ object DungeonMap : Module(
     private var bakedPaletteHash = 0L
     private var bakedPredictionOff = true
     private val playerMarkers = ArrayList<MapPlayerMarker>(8)
+    private val skinCache = HashMap<String, Identifier>(8)
     private var mimicCell = -1
     private var hudRegistered = false
     private const val INFO_FOOTER_H = 22
@@ -118,6 +119,7 @@ object DungeonMap : Module(
     private val hudFeature = object : Feature("ec_dungeon_map_hud", enabled) {}
 
     init {
+        DungeonMapItemTracker.install()
         on<LevelEvent.Load> { reset() }
         on<LevelEvent.Unload> { reset() }
         onToggle { on ->
@@ -175,6 +177,7 @@ object DungeonMap : Module(
         bakedPaletteHash = 0L
         mimicCell = -1
         playerMarkers.clear()
+        skinCache.clear()
         doorGraph.reset()
         socketParser.reset()
         DungeonMapItemTracker.reset()
@@ -320,19 +323,22 @@ object DungeonMap : Module(
         }
 
         val hasMap = DungeonMapItemTracker.hasMapData
+        val drawnCells = BooleanArray(36)
         for (room in Dungeon.rooms) {
             val baseKind = MapRoomKind.fromCatalogueType(room.kind.type)
             val isEntrance = baseKind == MapRoomKind.ENTRANCE
-            val onMap = !legit || isEntrance || (hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells))
-            if (!onMap) continue
-            val explored = !legit || isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
+            val onMap = isEntrance || (hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells))
+            if (legit && !onMap) continue
+            val explored = isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
             val isMimic = explored && mimicCell >= 0 && mimicCell in room.cells
             val col = when {
-                !explored -> palette.roomUnknown
                 isMimic -> palette.roomColor(MapRoomKind.MIMIC)
-                else -> palette.roomColor(baseKind)
+                explored -> palette.roomColor(baseKind)
+                onMap -> if (!legit && baseKind == MapRoomKind.BLOOD) dimArgb(palette.roomBlood) else palette.roomUnknown
+                else -> if (baseKind == MapRoomKind.BLOOD) dimArgb(palette.roomBlood) else palette.roomPending
             }
             for (n in room.cells) {
+                if (n in 0..35) drawnCells[n] = true
                 val i = n / 6
                 val j = n % 6
                 val x = MapGeometry.cellPixelOrigin(i)
@@ -345,6 +351,18 @@ object DungeonMap : Module(
                 if (east && south && cells[n + 7] === room) {
                     img.fillRect(x + MapGeometry.CELL_PX, z + MapGeometry.CELL_PX, MapGeometry.GAP_PX, MapGeometry.GAP_PX, col)
                 }
+            }
+        }
+        // Draw undiscovered '?' rooms (or any map-visible cells) not yet scanned into Dungeon.rooms.
+        if (hasMap) {
+            for (n in 0 until 36) {
+                if (drawnCells[n] || !DungeonMapItemTracker.isCellOnMap(n)) continue
+                val i = n / 6
+                val j = n % 6
+                val x = MapGeometry.cellPixelOrigin(i)
+                val z = MapGeometry.cellPixelOrigin(j)
+                val col = if (DungeonMapItemTracker.isCellExplored(n)) palette.roomNormal else palette.roomUnknown
+                img.fillRect(x, z, MapGeometry.CELL_PX, MapGeometry.CELL_PX, col)
             }
         }
 
@@ -387,13 +405,15 @@ object DungeonMap : Module(
         for (room in Dungeon.rooms) {
             if (room.cells.isEmpty()) continue
             val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
-            if (legit && !isEntrance && (!hasMap || !DungeonMapItemTracker.isRoomExplored(room.cells))) continue
+            val explored = isEntrance || (hasMap && DungeonMapItemTracker.isRoomExplored(room.cells))
+            if (legit && !explored) continue
             val label = SampleMapLayout.formatRoomLabel(option, room.kind.name, room.kind.secrets.coerceAtLeast(0)) ?: continue
             val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
-            val textCol = when (cm) {
-                MapCheckmark.GREEN -> 0xFF55FF55.toInt()
-                MapCheckmark.WHITE -> 0xFFFFFFFF.toInt()
-                MapCheckmark.FAILED -> 0xFFFF5555.toInt()
+            val textCol = when {
+                !explored -> 0xFF999999.toInt()
+                cm == MapCheckmark.GREEN -> 0xFF55FF55.toInt()
+                cm == MapCheckmark.WHITE -> 0xFFFFFFFF.toInt()
+                cm == MapCheckmark.FAILED -> 0xFFFF5555.toInt()
                 else -> 0xFFEEEEEE.toInt()
             }
             var sx = 0f
@@ -425,19 +445,23 @@ object DungeonMap : Module(
     private fun drawCheckmarks(g: GuiGraphicsExtractor, legit: Boolean) {
         val font = mc.font
         val hasMap = DungeonMapItemTracker.hasMapData
+        val coveredCells = BooleanArray(36)
         for (room in Dungeon.rooms) {
             if (room.cells.isEmpty()) continue
+            for (c in room.cells) if (c in 0..35) coveredCells[c] = true
             val isEntrance = room.kind.type.equals("entrance", ignoreCase = true)
             if (isEntrance) continue
-            val onMap = !legit || (hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells))
-            if (!onMap) continue
+            val onMap = hasMap && DungeonMapItemTracker.isRoomOnMap(room.cells)
+            if (legit && !onMap) continue
+            val explored = hasMap && DungeonMapItemTracker.isRoomExplored(room.cells)
             val cm = DungeonMapItemTracker.roomCheckmark(room.cells)
-            val (glyph, col) = when (cm) {
-                MapCheckmark.GREEN -> "✓" to 0xFF55FF55.toInt()
-                MapCheckmark.WHITE -> "✓" to 0xFFFFFFFF.toInt()
-                MapCheckmark.FAILED -> "✕" to 0xFFFF5555.toInt()
-                MapCheckmark.UNEXPLORED -> "?" to 0xFFAAAAAA.toInt()
-                MapCheckmark.NONE -> continue
+            val (glyph, col) = when {
+                !explored && onMap -> "?" to 0xFFAAAAAA.toInt()
+                cm == MapCheckmark.GREEN -> "✓" to 0xFF55FF55.toInt()
+                cm == MapCheckmark.WHITE -> "✓" to 0xFFFFFFFF.toInt()
+                cm == MapCheckmark.FAILED -> "✕" to 0xFFFF5555.toInt()
+                cm == MapCheckmark.UNEXPLORED -> "?" to 0xFFAAAAAA.toInt()
+                else -> continue
             }
             var sx = 0f
             var sz = 0f
@@ -457,6 +481,30 @@ object DungeonMap : Module(
                 g.pose().popMatrix()
             }
         }
+        if (hasMap) {
+            for (n in 0 until 36) {
+                if (coveredCells[n] || !DungeonMapItemTracker.isCellOnMap(n) || DungeonMapItemTracker.isCellExplored(n)) continue
+                val cx = MapGeometry.cellPixelOrigin(n / 6) + MapGeometry.CELL_PX * 0.5f
+                val cz = MapGeometry.cellPixelOrigin(n % 6) + MapGeometry.CELL_PX * 0.5f
+                g.pose().pushMatrix()
+                try {
+                    g.pose().translate(cx, cz)
+                    g.pose().scale(0.85f, 0.85f)
+                    val tw = font.width("?")
+                    g.text(font, "?", -tw / 2, -font.lineHeight / 2, 0xFFAAAAAA.toInt(), true)
+                } finally {
+                    g.pose().popMatrix()
+                }
+            }
+        }
+    }
+
+    private fun dimArgb(rgba: Int): Int {
+        val a = rgba and 0xFF000000.toInt()
+        val r = ((rgba ushr 16) and 0xFF) / 2
+        val g = ((rgba ushr 8) and 0xFF) / 2
+        val b = (rgba and 0xFF) / 2
+        return a or (r shl 16) or (g shl 8) or b
     }
 
     private fun drawMapInfo(g: GuiGraphicsExtractor, palette: MapPalette, size: Int) {
@@ -500,7 +548,8 @@ object DungeonMap : Module(
         val level = mc.level ?: return
         val self = mc.player
         val party = DungeonParty.members
-        val selfName = Core.youName
+        val selfName = Core.youName.ifEmpty { self?.gameProfile?.name.orEmpty() }
+        val seenNames = HashSet<String>(8)
 
         for (player in level.players()) {
             val isSelf = player === self
@@ -516,6 +565,11 @@ object DungeonMap : Module(
             val member = DungeonParty.find(pName) ?: if (isSelf && selfName.isNotEmpty()) DungeonParty.find(selfName) else null
             val clazz = member?.clazz.orEmpty()
             val skin = (player as? AbstractClientPlayer)?.skin?.body()?.texturePath()
+            if (skin != null && pName.isNotEmpty()) skinCache[pName.lowercase()] = skin
+            if (!isSelf && pName.isNotEmpty()) {
+                DungeonMapItemTracker.recordLiveTeammate(pName, px, pz, yaw)
+            }
+            seenNames += pName.lowercase()
             val isLcm = clazz.equals("mage", ignoreCase = true) && !isSelf
             playerMarkers += MapPlayerMarker(
                 name = pName,
@@ -528,6 +582,33 @@ object DungeonMap : Module(
                 isDead = member?.dead == true,
                 skinId = skin,
             )
+        }
+
+        // Fall back to Hypixel dungeon map decorations for living teammates outside entity tracking distance.
+        if (showTeammates.value) {
+            val conn = mc.connection
+            for (member in party.values) {
+                if (member.dead) continue
+                val key = member.name.lowercase()
+                if (key in seenNames || (selfName.isNotEmpty() && member.name.equals(selfName, ignoreCase = true))) continue
+                val tracked = DungeonMapItemTracker.trackedTeammate(member.name) ?: continue
+                if (!MapGeometry.isInsideGrid(tracked.worldX, tracked.worldZ)) continue
+                val skin = skinCache[key] ?: conn?.getPlayerInfo(member.name)?.skin?.body()?.texturePath()?.also {
+                    skinCache[key] = it
+                }
+                seenNames += key
+                playerMarkers += MapPlayerMarker(
+                    name = member.name,
+                    worldX = tracked.worldX,
+                    worldZ = tracked.worldZ,
+                    yaw = tracked.yaw,
+                    classColorRgba = SampleMapLayout.classColor(member.clazz),
+                    isSelf = false,
+                    isLcm = member.clazz.equals("mage", ignoreCase = true),
+                    isDead = false,
+                    skinId = skin,
+                )
+            }
         }
 
         if (playerMarkers.none { it.isSelf }) {

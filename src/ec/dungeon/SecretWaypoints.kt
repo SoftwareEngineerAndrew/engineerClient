@@ -55,6 +55,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
 import kotlin.math.abs
 
+// Visual style credit: "Devonian" style and fitted "Small Boxes" secret waypoints inspired by Devonian by Synnerz (github.com/Synnerz/devonian). Clean-room implementation.
 object SecretWaypoints {
     private val dropdown = DropdownSetting("Waypoints", desc = "Boxes every secret in the clear.")
     private val show = BooleanSetting("Secret Waypoints", false, desc = "Boxes every secret in the clear.").withDependency { dropdown.value }

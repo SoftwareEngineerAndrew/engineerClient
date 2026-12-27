@@ -16,6 +16,7 @@ import adm.ec.features.impl.dungeon.map.DungeonMap
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
 // ADM map grid 20 px: room 16 + 4 gap, door 8 across gap. Custom room/door sizes keep grid 20 (bigger room = smaller gap); doors span whole gap. LCM Style keeps ADM sizes.
+// Visual style credit: Map grid and padding layout inspired by Odin by odtheking (github.com/odtheking/Odin) and dtMap (DTM / LCM Style) by rice.who (ricedotwho, github.com/ricedotwho/dtMap). Clean-room implementation.
 object MapSizes {
     const val TILE = 20
     const val DEFAULT_ROOM = 16

@@ -6,6 +6,7 @@ import adm.kit.HudEngine
 import adm.kit.HudPhase
 import adm.line.ChatMsg
 import adm.line.ChatPlain
+import adm.line.ChatRef
 import adm.line.Core
 import adm.line.Login
 import adm.line.TextPlain
@@ -14,9 +15,9 @@ object Masks : Feature("masks") {
     val hud by toggle("Cooldown HUD", true, moveable = true)
     val procTitle by toggle("Proc title alert", true)
 
-    private val BONZO_RE = Regex("""Your (?:⚚ )?Bonzo's Mask saved your life!""")
-    private val SPIRIT_RE = Regex("""Second Wind Activated! Your Spirit Mask saved your life!""")
-    private val PHOENIX_RE = Regex("""Your Phoenix Pet saved you from certain death!""")
+    private val BONZO_RE = Regex("""^Your\s+(?:[^\n:]{1,24}\s+)?Bonzo's Mask\s+saved your life!$""", RegexOption.IGNORE_CASE)
+    private val SPIRIT_RE = Regex("""^Second Wind Activated!\s*Your\s+(?:[^\n:]{1,24}\s+)?Spirit Mask\s+saved your life!$""", RegexOption.IGNORE_CASE)
+    private val PHOENIX_RE = Regex("""^Your\s+(?:[^\n:]{1,24}\s+)?Phoenix Pet\s+saved you from certain death!$""", RegexOption.IGNORE_CASE)
 
     const val BONZO_CD_MS = 180_000L
     const val SPIRIT_CD_MS = 30_000L
@@ -55,6 +56,7 @@ object Masks : Feature("masks") {
         on<Login> { reset() }
         on<ChatPlain> { e -> handle(TextPlain.strip(e.text ?: "")) }
         on<ChatMsg> { e -> if (e.overlay == 0) handle(TextPlain.strip(TextPlain.blob(e.data))) }
+        on<ChatRef> { e -> Core.chatLine(e.id)?.let { handle(it) } }
 
         hudElement(
             id = "masks",

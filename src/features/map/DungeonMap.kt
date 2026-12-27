@@ -19,6 +19,7 @@ import kotlin.math.sin
 
 // The map is drawn into a small texture only when core's map changes (~100 times a run), and each frame is that one
 // texture and your dot: nothing per room, nothing allocated.
+// Visual style credit: "bettermap" map style option inspired by BetterMap by Soopyboo32 and BetterMap contributors (github.com/BetterMap/BetterMap). Clean-room implementation.
 object DungeonMap : Feature("map") {
     val style by choice("style", listOf("adm", "classic", "bettermap"))
     val mapPrediction by toggle("map prediction", false)

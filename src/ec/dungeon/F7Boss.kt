@@ -45,6 +45,7 @@ object F7Boss {
     val ticks: Int get() = ServerUtils.serverTicks.toInt()
 
     @Volatile var stormAt: Int? = null; private set
+    @Volatile var stormEnragedAt: Int? = null; private set
     @Volatile var goldorAt: Int? = null; private set
     @Volatile var coreOpen = false; private set
     @Volatile var ended = false; private set
@@ -66,10 +67,14 @@ object F7Boss {
 
     private fun reset() {
         stormFix = 0
-        stormAt = null; goldorAt = null; coreOpen = false; ended = false; phase = M7Phases.Unknown
+        stormAt = null; stormEnragedAt = null; goldorAt = null; coreOpen = false; ended = false; phase = M7Phases.Unknown
         steps.clear()
         syncPillars()
     }
+
+    internal fun resetForTest() = reset()
+
+    internal fun feedLineForTest(text: String, tick: Int) = line(adm.line.TextPlain.strip(text), P3Progress.parse(adm.line.TextPlain.strip(text)), tick)
 
     // pillar steps only matter while stormStart != null: block updates are off the bus otherwise
     private fun syncPillars() {
@@ -78,17 +83,18 @@ object F7Boss {
 
     private object Pillars
 
-    private fun line(s: String, task: P3Progress.Task?) {
+    private fun line(s: String, task: P3Progress.Task?, arrivedAt: Int) {
         when (s) {
             MAXOR_START -> { reset(); phase = M7Phases.P1 }
-            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear(); phase = M7Phases.P2; syncPillars() }
-            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks; phase = M7Phases.P3; syncPillars() }
+            STORM_START -> { stormAt = arrivedAt; stormEnragedAt = null; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear(); phase = M7Phases.P2; syncPillars() }
+            STORM_ENRAGED -> { if (stormEnragedAt == null) stormEnragedAt = arrivedAt }
+            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = arrivedAt; phase = M7Phases.P3; syncPillars() }
             CORE_OPEN -> coreOpen = true
             in NECRON_START -> phase = M7Phases.P4
             SplitTracker.RELICS_PLACED -> phase = M7Phases.P5
             else -> if (s.endsWith(RUN_END)) ended = true
         }
-        P3Progress.line(s, task)
+        runCatching { P3Progress.line(s, task) }
     }
 
     private fun wanted(s: String): Boolean {
@@ -97,6 +103,7 @@ object F7Boss {
             '?' -> s == GOLDOR_START || s == SplitTracker.RELICS_PLACED
             '!' -> s == CORE_OPEN || s == GATE || s == MAXOR_START
             '.' -> s == STORM_START || s in NECRON_START
+            '⚠' -> s == STORM_ENRAGED
             '<' -> s.endsWith(RUN_END)
             else -> false
         }
@@ -125,17 +132,18 @@ object F7Boss {
         val text = EventDispatcher.chatText(p)
         val task = P3Progress.parse(text)
         if ((task == null && !wanted(text)) || !firstTake(p)) return
-        pending.add(text to task)
+        val arrivedAt = ticks
+        pending.add(Triple(text, task, arrivedAt))
         mc.execute { drain() }
     }
 
-    private val pending = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, P3Progress.Task?>>()
+    private val pending = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, P3Progress.Task?, Int>>()
 
     // 26.x: chat pkts on own queue, may run before take()'s posted task
     fun drain() {
         while (true) {
-            val (text, task) = pending.poll() ?: return
-            EngineerClient.safely("f7 boss chat") { line(text, task) }
+            val (text, task, arrivedAt) = pending.poll() ?: return
+            EngineerClient.safely("f7 boss chat") { line(text, task, arrivedAt) }
         }
     }
 

@@ -9,6 +9,7 @@ import kotlin.math.floor
 import kotlin.math.min
 
 // Noamm + Soshimee solver looks, on terminal's own grid (Numbers 2x5), from each handler's looks.
+// Visual style credit: Noamm terminal GUI style inspired by NoammAddons by Noamm9 (github.com/Noamm9/NoammAddons); Soshimee terminal GUI style inspired by Soshimee Addons by soshimee (github.com/soshimee/soshimeeaddons). Clean-room implementation.
 internal object TermStyles {
     private const val SLOT = 16f
 
