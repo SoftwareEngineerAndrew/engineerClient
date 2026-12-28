@@ -83,6 +83,15 @@ object Etherwarp : Module(
     fun customSoundSettings(): Triple<String, Float, Float> =
         Triple(etherwarpSound, etherwarpSoundVolume.toFloat(), etherwarpSoundPitch.toFloat())
 
+    internal fun handleSoundPacket(packet: ClientboundSoundPacket): Pair<Boolean, Boolean> {
+        val s = packet.sound.value()
+        if (s != SoundEvents.ENDER_DRAGON_HURT || kotlin.math.abs(packet.pitch - 34f / 63f) > 0.05f) {
+            return false to false
+        }
+        val alreadyPlayed = com.engineerclient.misc.EtherSound.swallow(packet)
+        return true to !alreadyPlayed
+    }
+
     private const val MAX_DISTANCE = 61.0
     private const val SNEAK_EYE_OFFSET = TeleportLaw.SNEAK_EYE
     private const val STAND_EYE_OFFSET = TeleportLaw.STAND_EYE
@@ -150,11 +159,9 @@ object Etherwarp : Module(
 
         onReceive<ClientboundSoundPacket> { ev: PacketEvent.Receive ->
             if (!customSounds) return@onReceive
-            val s = sound.value()
-            if (s == SoundEvents.ENDER_DRAGON_HURT && kotlin.math.abs(pitch - 34f / 63f) < 0.05f) {
-                ev.cancel()
-                playSoundSettings(customSoundSettings())
-            }
+            val (cancel, playCustom) = handleSoundPacket(this)
+            if (cancel) ev.cancel()
+            if (playCustom) playSoundSettings(customSoundSettings())
         }
 
         on<LevelEvent.Load> {

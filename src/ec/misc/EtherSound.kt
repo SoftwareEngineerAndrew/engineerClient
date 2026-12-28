@@ -1,6 +1,5 @@
 package com.engineerclient.misc
 
-import adm.ec.features.impl.render.Etherwarp
 import adm.ec.utils.playSoundAtPlayer
 import adm.ec.utils.playSoundSettings
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
@@ -15,7 +14,7 @@ object EtherSound {
     enum class Kind { ETHER, AOTV, HYPE }
 
     private enum class Server(val matches: (ClientboundSoundPacket) -> Boolean) {
-        DRAGON({ it.sound.value() == SoundEvents.ENDER_DRAGON_HURT && Math.abs(it.pitch - PITCH) <= 0.01f }),
+        DRAGON({ it.sound.value() == SoundEvents.ENDER_DRAGON_HURT && Math.abs(it.pitch - PITCH) <= 0.05f }),
         TELEPORT({ it.sound.value() == SoundEvents.ENDERMAN_TELEPORT && it.volume == 1f && it.pitch == 1f }),
         EXPLODE({ it.sound.value() == SoundEvents.GENERIC_EXPLODE.value() && it.volume == 1f && it.pitch == 1f }),
     }

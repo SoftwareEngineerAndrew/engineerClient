@@ -4367,4 +4367,106 @@ class FeaturesTest {
         assertTrue(dh.isFairyExitWhileOutsideFairy(fairy, blood, beforeFairy))
         assertFalse(dh.isFairyExitWhileOutsideFairy(fairy, blood, fairy))
     }
+
+    @Test
+    fun etherwarpNoDoubleDingAndM7WitherDragons() {
+        net.minecraft.SharedConstants.tryDetectVersion()
+        net.minecraft.server.Bootstrap.bootStrap()
+
+        // 1. Etherwarp double-ding fix: when EtherSound owes a 0-ping DRAGON sound, Etherwarp cancels without replaying.
+        com.engineerclient.misc.EtherSound.clear()
+        val ew = adm.ec.features.player.Etherwarp
+        val dragonHolder = net.minecraft.core.Holder.direct(net.minecraft.sounds.SoundEvents.ENDER_DRAGON_HURT)
+        val exactPkt = net.minecraft.network.protocol.game.ClientboundSoundPacket(
+            dragonHolder, net.minecraft.sounds.SoundSource.HOSTILE, 0.0, 0.0, 0.0, 1f, 34f / 63f, 0L,
+        )
+        val approxPkt = net.minecraft.network.protocol.game.ClientboundSoundPacket(
+            dragonHolder, net.minecraft.sounds.SoundSource.HOSTILE, 0.0, 0.0, 0.0, 1f, 0.54f, 0L,
+        )
+
+        com.engineerclient.misc.EtherSound.played(com.engineerclient.misc.EtherSound.Kind.ETHER)
+        assertEquals(true to false, ew.handleSoundPacket(exactPkt), "0-ping sound already played -> must cancel without playing custom sound twice")
+        assertEquals(true to true, ew.handleSoundPacket(exactPkt), "No owed sound -> must cancel and play custom sound once")
+
+        com.engineerclient.misc.EtherSound.played(com.engineerclient.misc.EtherSound.Kind.ETHER)
+        assertTrue(com.engineerclient.misc.EtherSound.swallow(approxPkt), "Pitch 0.54f within 0.05 tolerance must be swallowed")
+        com.engineerclient.misc.EtherSound.clear()
+
+        // 2. WitherDragons enabled by default with all 4 HUDs enabled and visible in HudEngine.
+        val wd = adm.ec.features.boss.WitherDragons
+        assertTrue(wd.enabled, "WitherDragons should be enabled by default")
+        val requiredHuds = listOf("Dragon Timer HUD", "Arrow Stack Countdown", "Last Breath Status", "Last Breath Countdown")
+        for (hudName in requiredHuds) {
+            val s = wd.settings.firstOrNull { it.name == hudName } as? adm.ec.settings.impl.HUDSetting
+            assertNotNull(s, "Missing WitherDragons HUD setting: $hudName")
+            assertTrue(s.hud.enabled, "WitherDragons HUD '$hudName' should be enabled by default")
+            val kitHud = adm.kit.HudEngine.all.firstOrNull { it.label == "Wither Dragons: $hudName" }
+            assertNotNull(kitHud, "HUD '$hudName' missing from HudEngine.all")
+            assertTrue(kitHud.activeInGame(), "HUD '$hudName' should be active in HUD Editor")
+        }
+
+        // 3. Flame spawn detection (normal y=19 & HIGH y=27), respawn after death, and strict rejection of bad packets.
+        try {
+            wd.resetState()
+            fun flame(x: Double, y: Double, z: Double, count: Int = 20, speed: Float = 0f, dx: Float = 2f, dy: Float = 3f, dz: Float = 2f) =
+                net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket(
+                    net.minecraft.core.particles.ParticleTypes.FLAME, false, false, x, y, z, dx, dy, dz, speed, count,
+                )
+
+            // Reject invalid count / speed / y
+            assertEquals(null, wd.handleSpawnParticle(flame(56.0, 19.0, 125.0, count = 19), p5Override = true))
+            assertEquals(null, wd.handleSpawnParticle(flame(56.0, 19.0, 125.0, speed = 0.1f), p5Override = true))
+            assertEquals(null, wd.handleSpawnParticle(flame(56.0, 22.0, 125.0), p5Override = true))
+
+            // Accept all 5 dragons (including HIGH y=27.0)
+            assertEquals(adm.ec.features.boss.WitherDragons.Dragon.PURPLE, wd.handleSpawnParticle(flame(56.0, 19.0, 125.0), p5Override = true))
+            assertEquals(adm.ec.features.boss.WitherDragons.Dragon.BLUE, wd.handleSpawnParticle(flame(84.0, 27.0, 94.0), p5Override = true))
+            assertEquals(adm.ec.features.boss.WitherDragons.Dragon.RED, wd.handleSpawnParticle(flame(27.0, 19.0, 59.0), p5Override = true))
+            assertEquals(adm.ec.features.boss.WitherDragons.Dragon.GREEN, wd.handleSpawnParticle(flame(27.0, 27.0, 94.0), p5Override = true))
+            assertEquals(adm.ec.features.boss.WitherDragons.Dragon.ORANGE, wd.handleSpawnParticle(flame(85.0, 19.0, 56.0), p5Override = true))
+
+            // Respawn after death
+            wd.markDeadForTest(adm.ec.features.boss.WitherDragons.Dragon.RED)
+            assertEquals(adm.ec.features.boss.WitherDragons.DragonState.DEAD, wd.stateOfForTest(adm.ec.features.boss.WitherDragons.Dragon.RED))
+            assertEquals(adm.ec.features.boss.WitherDragons.Dragon.RED, wd.handleSpawnParticle(flame(27.0, 19.0, 59.0), p5Override = true))
+
+            // 4. Split targeting gives distinct dragons for early vs later classes across dual-spawn pairs.
+            val prevSplit = wd.split
+            val prevLater = wd.laterDragonClasses
+            try {
+                wd.settings.first { it.name == "Split" }.let { (it as adm.ec.settings.impl.BooleanSetting).value = true }
+                wd.settings.first { it.name == "Later Dragon Classes" }.let { (it as adm.ec.settings.impl.StringSelectorSetting).value = "Healer & Tank" }
+
+                val pairs = listOf(
+                    Triple(adm.ec.features.boss.WitherDragons.Dragon.RED, adm.ec.features.boss.WitherDragons.Dragon.ORANGE, flame(27.0, 19.0, 59.0) to flame(85.0, 19.0, 56.0)),
+                    Triple(adm.ec.features.boss.WitherDragons.Dragon.PURPLE, adm.ec.features.boss.WitherDragons.Dragon.GREEN, flame(56.0, 19.0, 125.0) to flame(27.0, 19.0, 94.0)),
+                    Triple(adm.ec.features.boss.WitherDragons.Dragon.PURPLE, adm.ec.features.boss.WitherDragons.Dragon.RED, flame(56.0, 19.0, 125.0) to flame(27.0, 19.0, 59.0)),
+                )
+                for ((d1, d2, pkts) in pairs) {
+                    wd.resetState()
+                    wd.handleSpawnParticle(pkts.first, p5Override = true)
+                    wd.handleSpawnParticle(pkts.second, p5Override = true)
+                    val arch = wd.computeTargetDragon(adm.ec.skyblock.DungeonClass.ARCHER)
+                    val heal = wd.computeTargetDragon(adm.ec.skyblock.DungeonClass.HEALER)
+                    assertNotNull(arch)
+                    assertNotNull(heal)
+                    assertTrue(arch != heal, "Split failed for $d1+$d2: archer=$arch healer=$heal")
+                }
+            } finally {
+                wd.settings.first { it.name == "Split" }.let { (it as adm.ec.settings.impl.BooleanSetting).value = prevSplit }
+                wd.settings.first { it.name == "Later Dragon Classes" }.let { (it as adm.ec.settings.impl.StringSelectorSetting).value = prevLater }
+            }
+        } finally {
+            wd.resetState()
+        }
+
+        // 5. StackPlan & ArrowFlight ballistics produce valid run timing and pitch for M7 approach distances.
+        val pitch = adm.ec.features.boss.ArrowFlight.boxPitch(h = 24.0, dy = 9.0)
+        assertNotNull(pitch, "ArrowFlight.boxPitch should return valid pitch for M7 range")
+        val sp = adm.ec.features.boss.StackPlan()
+        sp.build(dy = 9.0, half = 8.0, attr = 0.45)
+        val runAt = sp.plan(ticks = 60, d0 = 24.0, earliest = 0, standShots = true)
+        assertTrue(runAt >= 0, "Expected valid run-start tick >= 0, got $runAt")
+        assertTrue(sp.stacked > 0, "Expected stacked shots > 0, got ${sp.stacked}")
+    }
 }
